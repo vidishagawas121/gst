@@ -98,7 +98,7 @@ export function generateDocumentPdfBuffer(
   const hasCustomLogoOverride = typeof printOptions?.customLogo === 'string';
   const rawLogoSource = hasCustomLogoOverride
     ? printOptions?.customLogo || ''
-    : !isCustomName && company && 'logoUrl' in company && typeof company.logoUrl === 'string'
+    : company && 'logoUrl' in company && typeof company.logoUrl === 'string'
       ? company.logoUrl
       : '';
   let customLogoBuf: Buffer | null = null;

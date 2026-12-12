@@ -161,15 +161,17 @@ export const Layout: React.FC = () => {
   const [logoSaving, setLogoSaving] = useState(false);
   const canEditLogo = hasPermission('settings', 'edit');
 
+  const targetCompanyId = activeCompany?._id || activeCompanyId;
+
   const handleCompanyLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !activeCompanyId) return;
+    if (!file || !targetCompanyId) return;
     setLogoSaving(true);
     try {
       const pngDataUrl = await resizeImageFileToDataUrl(file, 240);
-      await api.put(`/companies/${activeCompanyId}`, { logoUrl: pngDataUrl });
-      updateCompanyLogo(activeCompanyId, pngDataUrl);
+      await api.put(`/companies/${targetCompanyId}`, { logoUrl: pngDataUrl });
+      updateCompanyLogo(targetCompanyId, pngDataUrl);
     } catch {
       // ignore invalid image or save errors
     } finally {
@@ -178,11 +180,11 @@ export const Layout: React.FC = () => {
   };
 
   const handleRemoveCompanyLogo = async () => {
-    if (!activeCompanyId) return;
+    if (!targetCompanyId) return;
     setLogoSaving(true);
     try {
-      await api.put(`/companies/${activeCompanyId}`, { logoUrl: '' });
-      updateCompanyLogo(activeCompanyId, '');
+      await api.put(`/companies/${targetCompanyId}`, { logoUrl: '' });
+      updateCompanyLogo(targetCompanyId, '');
     } catch {
       // ignore
     } finally {

@@ -1641,7 +1641,7 @@ export const InvoiceDetailPage: React.FC = () => {
         ? ''
         : defaultCompanyAddress;
   const effectiveLogo =
-    printCfg.customLogo !== null ? printCfg.customLogo : (!isCustomCompany && company?.logoUrl ? company.logoUrl : '');
+    printCfg.customLogo !== null ? printCfg.customLogo : company?.logoUrl || '';
 
   const buildPdfParams = (size: 'A4' | 'A5' | '80MM' | '58MM', includeAuth = true) => {
     const qs = new URLSearchParams({

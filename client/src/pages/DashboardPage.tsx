@@ -78,9 +78,9 @@ export const DashboardPage: React.FC = () => {
         }
       />
 
-      {/* Top Section: 8 Summary Cards (Left) + Latest Invoice History (Right) */}
+      {/* Top Section: Latest Invoice History first on mobile; 8 Summary Cards (Left) + Latest Invoice History (Right) on desktop */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        <div className="xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="order-2 xl:order-1 xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {kpis.map((k) => {
             const Icon = k.icon;
             return (
@@ -102,7 +102,7 @@ export const DashboardPage: React.FC = () => {
           })}
         </div>
 
-        <Card className="xl:col-span-4 p-4 flex flex-col">
+        <Card className="order-1 xl:order-2 xl:col-span-4 p-4 flex flex-col">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-[#0f2942]" />

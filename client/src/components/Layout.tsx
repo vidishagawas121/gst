@@ -273,34 +273,38 @@ export const Layout: React.FC = () => {
           className="hidden"
           onChange={handleCompanyLogoUpload}
         />
-        <div className="h-14 px-3.5 flex items-center justify-between border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
-            <button
-              type="button"
-              onClick={() => canEditLogo && logoInputRef.current?.click()}
-              disabled={!canEditLogo || logoSaving}
-              title={canEditLogo ? (activeCompany?.logoUrl ? 'Click to change logo' : 'Click to upload logo') : 'Company Logo'}
-              className={`relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden transition ${
-                activeCompany?.logoUrl
-                  ? 'bg-white border border-white/20 p-0.5'
-                  : 'bg-sky-500/20 border border-sky-400/30 hover:border-sky-300'
-              } ${canEditLogo ? 'cursor-pointer' : 'cursor-default'}`}
-            >
-              {activeCompany?.logoUrl ? (
-                <img src={activeCompany.logoUrl} alt="Company logo" className="w-full h-full object-contain" />
-              ) : (
-                <Package className="w-4 h-4 text-sky-300" />
-              )}
-            </button>
-            {!collapsed && (
+        <div
+          className={`h-14 flex items-center border-b border-white/10 shrink-0 ${
+            collapsed ? 'px-2 justify-center' : 'px-3.5 justify-between'
+          }`}
+        >
+          {!collapsed && (
+            <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
+              <button
+                type="button"
+                onClick={() => canEditLogo && logoInputRef.current?.click()}
+                disabled={!canEditLogo || logoSaving}
+                title={canEditLogo ? (activeCompany?.logoUrl ? 'Click to change logo' : 'Click to upload logo') : 'Company Logo'}
+                className={`relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden transition ${
+                  activeCompany?.logoUrl
+                    ? 'bg-white border border-white/20 p-0.5'
+                    : 'bg-sky-500/20 border border-sky-400/30 hover:border-sky-300'
+                } ${canEditLogo ? 'cursor-pointer' : 'cursor-default'}`}
+              >
+                {activeCompany?.logoUrl ? (
+                  <img src={activeCompany.logoUrl} alt="Company logo" className="w-full h-full object-contain" />
+                ) : (
+                  <Package className="w-4 h-4 text-sky-300" />
+                )}
+              </button>
               <Link to="/" className="truncate min-w-0">
                 <div className="text-sm font-bold tracking-wide text-white leading-tight truncate">Prj_shop ERP</div>
                 <div className="text-[10px] text-sky-200/80 uppercase tracking-wider truncate">
                   {activeCompany?.name || 'GST Ply & Timber'}
                 </div>
               </Link>
-            )}
-          </div>
+            </div>
+          )}
           <div className="flex items-center gap-1 shrink-0">
             {!collapsed && canEditLogo && (
               <button
@@ -322,6 +326,27 @@ export const Layout: React.FC = () => {
             </button>
           </div>
         </div>
+        {collapsed && (
+          <div className="py-2.5 border-b border-white/10 flex justify-center shrink-0">
+            <button
+              type="button"
+              onClick={() => canEditLogo && logoInputRef.current?.click()}
+              disabled={!canEditLogo || logoSaving}
+              title={canEditLogo ? (activeCompany?.logoUrl ? 'Click to change logo' : 'Click to upload logo') : 'Company Logo'}
+              className={`w-9 h-9 rounded-lg flex items-center justify-center overflow-hidden transition ${
+                activeCompany?.logoUrl
+                  ? 'bg-white border border-white/20 p-0.5'
+                  : 'bg-sky-500/20 border border-sky-400/30 hover:border-sky-300'
+              } ${canEditLogo ? 'cursor-pointer' : 'cursor-default'}`}
+            >
+              {activeCompany?.logoUrl ? (
+                <img src={activeCompany.logoUrl} alt="Company logo" className="w-full h-full object-contain" />
+              ) : (
+                <Package className="w-4 h-4 text-sky-300" />
+              )}
+            </button>
+          </div>
+        )}
 
         {!collapsed && (
           <div className="xl:hidden p-2.5 border-b border-white/10 space-y-2 bg-[#0b1f33]">
@@ -366,7 +391,10 @@ export const Layout: React.FC = () => {
               <div key={group.label}>
                 <button
                   onClick={() => (collapsed ? navigate(group.items[0].to) : toggleGroup(group.label))}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-semibold tracking-wider transition ${
+                  title={collapsed ? group.label : undefined}
+                  className={`w-full flex items-center py-2 rounded-lg text-xs font-semibold tracking-wider transition ${
+                    collapsed ? 'justify-center px-2' : 'justify-between px-2.5'
+                  } ${
                     hasActive ? 'bg-white/15 text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   }`}
                 >

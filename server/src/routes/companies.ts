@@ -7,6 +7,7 @@ import { Company } from '../models/Company.js';
 import { FinancialYear } from '../models/FinancialYear.js';
 import { Warehouse } from '../models/CatalogMasters.js';
 import { Setting } from '../models/SystemModels.js';
+import { User } from '../models/User.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { env } from '../config/env.js';
@@ -53,14 +54,23 @@ const companySchema = z.object({
   isActive: z.boolean().optional().default(true),
 });
 
+function assertCompanyAccess(req: any, targetCompanyId: string) {
+  if (req.user?.roleName === 'Super Admin') return;
+  if (!req.user?.companyIds?.includes(String(targetCompanyId))) {
+    throw new AppError('Access denied to this company', 403);
+  }
+}
+
 router.get('/profiles', (_req, res) => {
   res.json({ success: true, data: Object.values(INDUSTRY_PROFILES) });
 });
 
 router.get(
   '/',
-  asyncHandler(async (_req, res) => {
-    const companies = await Company.find({}).sort({ name: 1 }).lean();
+  asyncHandler(async (req, res) => {
+    const isSuperAdmin = req.user?.roleName === 'Super Admin';
+    const filter = isSuperAdmin ? {} : { _id: { $in: req.user?.companyIds || [] } };
+    const companies = await Company.find(filter).sort({ name: 1 }).lean();
     res.json({ success: true, data: companies });
   }),
 );
@@ -71,6 +81,9 @@ router.post(
   asyncHandler(async (req, res) => {
     const body = companySchema.parse(req.body);
     const company = await Company.create(body);
+    if (req.user?.roleName !== 'Super Admin' && req.user?.userId) {
+      await User.findByIdAndUpdate(req.user.userId, { $addToSet: { companyIds: company._id } });
+    }
     await Warehouse.create({
       companyId: company._id,
       code: 'SHOWROOM',
@@ -96,6 +109,7 @@ router.put(
   '/:id',
   requirePermission('settings', 'edit'),
   asyncHandler(async (req, res) => {
+    assertCompanyAccess(req, String(req.params.id));
     const body = companySchema.partial().parse(req.body);
     const updated = await Company.findByIdAndUpdate(req.params.id, body, { new: true });
     if (!updated) throw new AppError('Company not found', 404);
@@ -109,6 +123,7 @@ router.post(
   requirePermission('settings', 'edit'),
   upload.single('logo'),
   asyncHandler(async (req, res) => {
+    assertCompanyAccess(req, String(req.params.id));
     if (!req.file) throw new AppError('Logo file is required', 400);
     const logoUrl = `/uploads/${req.file.filename}`;
     const updated = await Company.findByIdAndUpdate(req.params.id, { logoUrl }, { new: true });
@@ -121,6 +136,7 @@ router.post(
 router.get(
   '/:companyId/financial-years',
   asyncHandler(async (req, res) => {
+    assertCompanyAccess(req, String(req.params.companyId));
     const list = await FinancialYear.find({ companyId: req.params.companyId }).sort({ startDate: -1 }).lean();
     res.json({ success: true, data: list });
   }),
@@ -130,6 +146,7 @@ router.post(
   '/:companyId/financial-years',
   requirePermission('settings', 'create'),
   asyncHandler(async (req, res) => {
+    assertCompanyAccess(req, String(req.params.companyId));
     const schema = z.object({
       label: z.string().min(4),
       startDate: z.string(),

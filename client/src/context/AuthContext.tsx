@@ -50,6 +50,9 @@ interface AuthContextType {
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (payload: {
+    businessName: string;
+    businessType: BusinessType;
+    gstin?: string;
     fullName: string;
     username: string;
     email?: string;
@@ -133,13 +136,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCompanies(nextCompanies);
       setFinancialYears(fys);
       writeSessionCache(token, data.user, nextCompanies, fys);
-      const compId = localStorage.getItem('erp_company_id') || data.activeCompanyId || data.companies?.[0]?._id || '';
+      const storedComp = localStorage.getItem('erp_company_id');
+      const compId =
+        (storedComp && nextCompanies.some((c: CompanyInfo) => c._id === storedComp) ? storedComp : '') ||
+        data.activeCompanyId ||
+        nextCompanies[0]?._id ||
+        '';
       if (compId) {
         localStorage.setItem('erp_company_id', compId);
         setActiveCompanyId(compId);
+      } else {
+        localStorage.removeItem('erp_company_id');
+        setActiveCompanyId('');
       }
+      const storedFy = localStorage.getItem('erp_fy_id');
       const fyId =
-        localStorage.getItem('erp_fy_id') ||
+        (storedFy && fys.some((f: FinancialYearInfo) => f._id === storedFy) ? storedFy : '') ||
         data.activeFinancialYearId ||
         fys.find((f: FinancialYearInfo) => f.isCurrent)?._id ||
         fys[0]?._id ||
@@ -147,6 +159,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (fyId) {
         localStorage.setItem('erp_fy_id', fyId);
         setActiveFyId(fyId);
+      } else {
+        localStorage.removeItem('erp_fy_id');
+        setActiveFyId('');
       }
     } catch (err: any) {
       const status = err?.response?.status;
@@ -190,6 +205,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const register = async (payload: {
+    businessName: string;
+    businessType: BusinessType;
+    gstin?: string;
     fullName: string;
     username: string;
     email?: string;
@@ -203,8 +221,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     api.post('/auth/logout').catch(() => {});
     localStorage.removeItem('erp_token');
+    localStorage.removeItem('erp_company_id');
+    localStorage.removeItem('erp_fy_id');
     localStorage.removeItem(SESSION_CACHE_KEY);
     setUser(null);
+    setCompanies([]);
+    setFinancialYears([]);
+    setActiveCompanyId('');
+    setActiveFyId('');
   };
 
   const setActiveCompany = async (companyId: string) => {

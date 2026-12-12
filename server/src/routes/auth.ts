@@ -7,6 +7,8 @@ import { User } from '../models/User.js';
 import { Role } from '../models/Role.js';
 import { Company } from '../models/Company.js';
 import { FinancialYear } from '../models/FinancialYear.js';
+import { Warehouse } from '../models/CatalogMasters.js';
+import { Setting } from '../models/SystemModels.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
@@ -19,6 +21,11 @@ const loginSchema = z.object({
 });
 
 const registerSchema = z.object({
+  businessName: z.string().trim().min(2, 'Business / Shop name must be at least 2 characters'),
+  businessType: z
+    .enum(['PLYWOOD_TIMBER', 'RETAIL_POS', 'PHARMA_FMCG', 'ELECTRONICS', 'SERVICES'])
+    .default('RETAIL_POS'),
+  gstin: z.string().trim().optional().default(''),
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
   username: z
     .string()
@@ -36,8 +43,15 @@ async function buildAuthSessionResponse(user: any, role: any) {
     expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'],
   });
 
-  const companies = await Company.find({ isActive: true }).lean();
-  const defaultCompanyId = user.defaultCompanyId || companies[0]?._id;
+  const isSuperAdmin = role?.name === 'Super Admin';
+  const companyFilter = isSuperAdmin
+    ? { isActive: true }
+    : { isActive: true, _id: { $in: user.companyIds || [] } };
+  const companies = await Company.find(companyFilter).sort({ name: 1 }).lean();
+  const defaultCompanyId =
+    user.defaultCompanyId && companies.some((c) => String(c._id) === String(user.defaultCompanyId))
+      ? user.defaultCompanyId
+      : companies[0]?._id;
   const financialYears = defaultCompanyId
     ? await FinancialYear.find({ companyId: defaultCompanyId }).sort({ startDate: -1 }).lean()
     : [];
@@ -102,11 +116,9 @@ router.post(
       throw new AppError('Username is already taken. Please choose another or sign in.', 409);
     }
 
-    // Grant full operational visibility so newly registered users can immediately view and work with company data
+    // Assign tenant-scoped Company Admin role (never Super Admin)
     let role: { _id: any; name: string; permissions: any[] } | null =
-      (await Role.findOne({ name: 'Company Admin' }).lean()) ||
-      (await Role.findOne({ name: 'Super Admin' }).lean()) ||
-      (await Role.findOne({}).lean());
+      (await Role.findOne({ name: 'Company Admin' }).lean()) || null;
     if (!role) {
       const createdRole = await Role.create({
         name: 'Company Admin',
@@ -126,10 +138,40 @@ router.post(
       };
     }
 
-    const companies = await Company.find({ isActive: true }).lean();
-    const adminUser = await User.findOne({ username: 'admin' }).select('defaultCompanyId').lean();
-    const defaultCompanyId = adminUser?.defaultCompanyId || companies[0]?._id;
-    const companyIds = companies.map((c) => c._id);
+    const cleanGstin = (body.gstin || '').toUpperCase().trim();
+    const stateCode = /^\d{2}/.test(cleanGstin) ? cleanGstin.slice(0, 2) : '27';
+
+    // Provision an isolated Company, Warehouse, Settings & Financial Year for this account
+    const company = await Company.create({
+      name: body.businessName,
+      businessType: body.businessType,
+      gstin: cleanGstin,
+      phone: body.phone || '',
+      email: body.email || '',
+      state: 'Maharashtra',
+      stateCode,
+      invoicePrefix: 'INV',
+      isActive: true,
+    });
+
+    const nowYear = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+    await Promise.all([
+      Warehouse.create({
+        companyId: company._id,
+        code: 'MAIN',
+        name: 'Main Store',
+        type: 'SHOWROOM',
+        isDefault: true,
+      }),
+      Setting.create({ companyId: company._id }),
+      FinancialYear.create({
+        companyId: company._id,
+        label: `${nowYear}-${String(nowYear + 1).slice(2)}`,
+        startDate: new Date(`${nowYear}-04-01`),
+        endDate: new Date(`${nowYear + 1}-03-31`),
+        isCurrent: true,
+      }),
+    ]);
 
     const passwordHash = await bcrypt.hash(body.password, 10);
     const user = await User.create({
@@ -139,8 +181,8 @@ router.post(
       phone: body.phone || '',
       passwordHash,
       roleId: role._id,
-      companyIds,
-      defaultCompanyId,
+      companyIds: [company._id],
+      defaultCompanyId: company._id,
       isActive: true,
       mustChangePassword: false,
       lastLoginAt: new Date(),
@@ -150,7 +192,7 @@ router.post(
       req,
       userId: user._id,
       username: user.username,
-      companyId: defaultCompanyId,
+      companyId: company._id as any,
       action: 'REGISTER',
       module: 'auth',
       recordId: String(user._id),
@@ -179,7 +221,11 @@ router.get(
   authenticate,
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.user!.userId).select('-passwordHash').lean();
-    const companies = await Company.find({ isActive: true }).lean();
+    const isSuperAdmin = req.user!.roleName === 'Super Admin';
+    const companyFilter = isSuperAdmin
+      ? { isActive: true }
+      : { isActive: true, _id: { $in: req.user!.companyIds || [] } };
+    const companies = await Company.find(companyFilter).sort({ name: 1 }).lean();
     const activeCompanyId = req.companyId || companies[0]?._id;
     const financialYears = activeCompanyId
       ? await FinancialYear.find({ companyId: activeCompanyId }).sort({ startDate: -1 }).lean()
@@ -255,8 +301,10 @@ router.get(
   '/users',
   authenticate,
   requirePermission('settings', 'view'),
-  asyncHandler(async (_req, res) => {
-    const users = await User.find({}).select('-passwordHash').populate('roleId', 'name').sort({ username: 1 }).lean();
+  asyncHandler(async (req, res) => {
+    const isSuperAdmin = req.user!.roleName === 'Super Admin';
+    const filter = isSuperAdmin ? {} : { companyIds: { $in: req.user!.companyIds || [] } };
+    const users = await User.find(filter).select('-passwordHash').populate('roleId', 'name').sort({ username: 1 }).lean();
     res.json({ success: true, data: users });
   }),
 );
@@ -277,6 +325,23 @@ router.post(
       defaultCompanyId: z.string().optional(),
     });
     const body = schema.parse(req.body);
+    const isSuperAdmin = req.user!.roleName === 'Super Admin';
+    if (!isSuperAdmin) {
+      const targetRole = await Role.findById(body.roleId).lean();
+      if (targetRole?.name === 'Super Admin') {
+        throw new AppError('Only Super Admin can assign Super Admin role', 403);
+      }
+    }
+    const allowedSet = new Set(req.user!.companyIds);
+    const requestedComps = body.companyIds?.length
+      ? body.companyIds.filter((cid) => isSuperAdmin || allowedSet.has(String(cid)))
+      : req.companyId
+        ? [String(req.companyId)]
+        : [];
+    const defaultComp =
+      body.defaultCompanyId && (isSuperAdmin || allowedSet.has(String(body.defaultCompanyId)))
+        ? body.defaultCompanyId
+        : requestedComps[0] || req.companyId;
     const passwordHash = await bcrypt.hash(body.password, 10);
     const created = await User.create({
       username: body.username.toLowerCase().trim(),
@@ -285,8 +350,8 @@ router.post(
       phone: body.phone || '',
       passwordHash,
       roleId: body.roleId,
-      companyIds: body.companyIds || (req.companyId ? [req.companyId] : []),
-      defaultCompanyId: body.defaultCompanyId || req.companyId,
+      companyIds: requestedComps,
+      defaultCompanyId: defaultComp,
       isActive: true,
     });
     await logAudit({ req, action: 'CREATE', module: 'users', recordId: String(created._id) });
@@ -310,6 +375,17 @@ router.put(
     const body = schema.parse(req.body);
     const user = await User.findById(req.params.id);
     if (!user) throw new AppError('User not found', 404);
+    const isSuperAdmin = req.user!.roleName === 'Super Admin';
+    if (!isSuperAdmin) {
+      const sharesCompany = (user.companyIds || []).some((cid) => req.user!.companyIds.includes(String(cid)));
+      if (!sharesCompany) throw new AppError('Access denied to user outside your company', 403);
+      if (body.roleId) {
+        const targetRole = await Role.findById(body.roleId).lean();
+        if (targetRole?.name === 'Super Admin') {
+          throw new AppError('Only Super Admin can assign Super Admin role', 403);
+        }
+      }
+    }
     if (body.fullName !== undefined) user.fullName = body.fullName;
     if (body.email !== undefined) user.email = body.email;
     if (body.phone !== undefined) user.phone = body.phone;

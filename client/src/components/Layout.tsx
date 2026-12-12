@@ -147,6 +147,7 @@ export const Layout: React.FC = () => {
     companies,
     financialYears,
     activeCompany,
+    industryProfile,
     activeCompanyId,
     activeFyId,
     setActiveCompany,
@@ -298,9 +299,11 @@ export const Layout: React.FC = () => {
                 )}
               </button>
               <Link to="/" className="truncate min-w-0">
-                <div className="text-sm font-bold tracking-wide text-white leading-tight truncate">Prj_shop ERP</div>
+                <div className="text-sm font-bold tracking-wide text-white leading-tight truncate">
+                  {activeCompany?.name || 'SmartGST ERP'}
+                </div>
                 <div className="text-[10px] text-sky-200/80 uppercase tracking-wider truncate">
-                  {activeCompany?.name || 'GST Ply & Timber'}
+                  {industryProfile?.shortLabel || 'Billing & Inventory'}
                 </div>
               </Link>
             </div>

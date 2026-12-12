@@ -245,7 +245,7 @@ export const WarehousesPage: React.FC<{ focusType?: 'GODOWN' | 'RACK' }> = ({ fo
     <div>
       <PageHeader
         title={focusType === 'RACK' ? 'Rack & Thappi Management' : 'Godown & Showroom Management'}
-        subtitle="Configure physical storage locations for plywood, timber, and hardware stock"
+        subtitle="Configure physical storage locations for your business inventory"
       />
       <Card className="p-4 space-y-4">
         <form

@@ -753,7 +753,7 @@ export const CatalogSubMasterPage: React.FC<{ kind: 'brands' | 'types' | 'sizes'
     ];
     return (
       <div>
-        <PageHeader title="Units & Measurements" subtitle="Configured measurement formulas for plywood, timber, and hardware" />
+        <PageHeader title="Units & Measurements" subtitle="Configured measurement formulas and billing units" />
         <PageTabs
           tabs={[
             { label: 'Brands', to: '/masters/brands' },

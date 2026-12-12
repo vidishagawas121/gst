@@ -1,14 +1,20 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Package, Lock, Mail, Phone, User, UserPlus } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Building2, Lock, Mail, Package, Phone, User, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
-import { Button, InputField, Modal } from '../components/UI';
+import { BusinessType, INDUSTRY_PROFILES } from '../lib/industryProfiles';
+import { Button, InputField, Modal, SelectField } from '../components/UI';
 
 export const LoginPage: React.FC = () => {
   const { login, register } = useAuth();
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [businessName, setBusinessName] = useState('');
+  const [businessType, setBusinessType] = useState<BusinessType>('RETAIL_POS');
+  const [gstin, setGstin] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -39,12 +45,16 @@ export const LoginPage: React.FC = () => {
       setSubmitting(true);
       try {
         await register({
+          businessName: businessName.trim(),
+          businessType,
+          gstin: gstin.trim() || undefined,
           fullName: fullName.trim(),
           username: username.trim(),
           email: email.trim() || undefined,
           phone: phone.trim() || undefined,
           password,
         });
+        qc.clear();
         navigate('/');
       } catch (err: any) {
         setError(err.response?.data?.message || 'Failed to create account');
@@ -57,6 +67,7 @@ export const LoginPage: React.FC = () => {
     setSubmitting(true);
     try {
       await login(username, password);
+      qc.clear();
       navigate('/');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Invalid credentials');
@@ -71,6 +82,8 @@ export const LoginPage: React.FC = () => {
     setForgotMsg(data.message);
   };
 
+  const selectedProfile = INDUSTRY_PROFILES[businessType];
+
   return (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm p-6 sm:p-7">
@@ -79,8 +92,8 @@ export const LoginPage: React.FC = () => {
             <Package className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-slate-900">Prj_shop GST ERP</h1>
-            <p className="text-xs text-slate-500">Plywood, Timber & Hardware Billing Suite</p>
+            <h1 className="text-lg font-bold text-slate-900">SmartGST ERP</h1>
+            <p className="text-xs text-slate-500">Multi-Industry GST Billing, Inventory &amp; Accounts</p>
           </div>
         </div>
 
@@ -107,23 +120,52 @@ export const LoginPage: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === 'signup' && (
-            <div className="relative">
-              <InputField
-                label="Full Name *"
-                placeholder="Enter your full name"
-                required
-                minLength={2}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
-              <User className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
-            </div>
+            <>
+              <div className="relative">
+                <InputField
+                  label="Business / Shop Name *"
+                  placeholder="e.g. Sharma Electronics, CarePlus Pharma"
+                  required
+                  minLength={2}
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                />
+                <Building2 className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+              </div>
+
+              <div>
+                <SelectField
+                  label="Business Type *"
+                  value={businessType}
+                  onChange={(e) => setBusinessType(e.target.value as BusinessType)}
+                >
+                  {Object.values(INDUSTRY_PROFILES).map((prof) => (
+                    <option key={prof.id} value={prof.id}>
+                      {prof.label}
+                    </option>
+                  ))}
+                </SelectField>
+                <p className="text-[11px] text-slate-500 mt-1">{selectedProfile.description}</p>
+              </div>
+
+              <div className="relative">
+                <InputField
+                  label="Owner Full Name *"
+                  placeholder="Enter your full name"
+                  required
+                  minLength={2}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
+                <User className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+              </div>
+            </>
           )}
 
           <div className="relative">
             <InputField
               label={mode === 'signup' ? 'Username *' : 'Username'}
-              placeholder={mode === 'signup' ? 'Choose a username (e.g. rahul)' : 'Enter username (e.g. admin)'}
+              placeholder={mode === 'signup' ? 'Choose a username (e.g. rahul)' : 'Enter your username'}
               required
               minLength={mode === 'signup' ? 3 : 1}
               value={username}
@@ -133,27 +175,35 @@ export const LoginPage: React.FC = () => {
           </div>
 
           {mode === 'signup' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="relative">
-                <InputField
-                  label="Email"
-                  type="email"
-                  placeholder="Optional email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-                <Mail className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="relative">
+                  <InputField
+                    label="Email"
+                    type="email"
+                    placeholder="Optional email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <Mail className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+                </div>
+                <div className="relative">
+                  <InputField
+                    label="Mobile No."
+                    placeholder="Optional phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                  <Phone className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+                </div>
               </div>
-              <div className="relative">
-                <InputField
-                  label="Mobile No."
-                  placeholder="Optional phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-                <Phone className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
-              </div>
-            </div>
+              <InputField
+                label="GSTIN (optional)"
+                placeholder="Leave blank if unregistered / non-GST"
+                value={gstin}
+                onChange={(e) => setGstin(e.target.value.toUpperCase())}
+              />
+            </>
           )}
 
           <div className="relative">
@@ -191,10 +241,10 @@ export const LoginPage: React.FC = () => {
           <Button type="submit" className="w-full py-2.5" disabled={submitting}>
             {submitting
               ? mode === 'signup'
-                ? 'Creating account...'
+                ? 'Setting up your workspace...'
                 : 'Signing in...'
               : mode === 'signup'
-                ? 'Create Account & Continue'
+                ? 'Create My Business Account'
                 : 'Sign In'}
           </Button>
         </form>
@@ -210,7 +260,7 @@ export const LoginPage: React.FC = () => {
                 onClick={() => switchMode('signup')}
                 className="text-[#0f2942] font-medium hover:underline cursor-pointer"
               >
-                New user? Create account
+                New business? Create account
               </button>
             </>
           ) : (

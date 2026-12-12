@@ -64,6 +64,7 @@ router.get(
         { $expr: { $and: [{ $gt: ['$minStockLevel', 0] }, { $lte: ['$currentStock', '$minStockLevel'] }] } },
       ],
     })
+      .select('_id productCode name brand currentStock minStockLevel unit')
       .sort({ currentStock: 1 })
       .lean();
     res.json({ success: true, data: products });

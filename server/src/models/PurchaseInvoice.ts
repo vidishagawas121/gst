@@ -88,6 +88,7 @@ const PurchaseInvoiceSchema = new Schema<IPurchaseInvoice>(
 );
 
 PurchaseInvoiceSchema.index({ companyId: 1, financialYearId: 1, purchaseNumber: 1 }, { unique: true });
+PurchaseInvoiceSchema.index({ companyId: 1, financialYearId: 1, status: 1, purchaseDate: -1 });
 
 export const PurchaseInvoice = mongoose.model<IPurchaseInvoice>('PurchaseInvoice', PurchaseInvoiceSchema);
 

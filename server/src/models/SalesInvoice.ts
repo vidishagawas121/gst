@@ -166,5 +166,6 @@ const SalesInvoiceSchema = new Schema<ISalesInvoice>(
 );
 
 SalesInvoiceSchema.index({ companyId: 1, financialYearId: 1, invoiceNumber: 1 }, { unique: true });
+SalesInvoiceSchema.index({ companyId: 1, financialYearId: 1, status: 1, createdAt: -1, invoiceDate: -1 });
 
 export const SalesInvoice = mongoose.model<ISalesInvoice>('SalesInvoice', SalesInvoiceSchema);

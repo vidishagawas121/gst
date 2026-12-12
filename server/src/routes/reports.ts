@@ -27,39 +27,91 @@ router.get(
     todayStart.setHours(0, 0, 0, 0);
 
     const [
-      salesTotals,
-      purchaseTotals,
-      todaySalesAgg,
-      todayPurchaseAgg,
+      salesFacetRes,
+      purchaseFacetRes,
       custLedAgg,
       supLedAgg,
-      products,
+      productFacetRes,
       recentSales,
       recentPurchases,
-      monthlySales,
-      monthlyPurchases,
-      topCustomers,
-      topProducts,
-      categorySales,
-      pendingPayments,
-      pendingReceipts,
       recentActivities,
     ] = await Promise.all([
       SalesInvoice.aggregate([
         { $match: matchFy },
-        { $group: { _id: null, total: { $sum: '$grandTotal' }, taxable: { $sum: '$taxableTotal' }, profit: { $sum: '$estimatedProfit' }, count: { $sum: 1 } } },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  total: { $sum: '$grandTotal' },
+                  taxable: { $sum: '$taxableTotal' },
+                  profit: { $sum: '$estimatedProfit' },
+                  count: { $sum: 1 },
+                },
+              },
+            ],
+            today: [
+              { $match: { invoiceDate: { $gte: todayStart } } },
+              { $group: { _id: null, total: { $sum: '$grandTotal' } } },
+            ],
+            monthly: [
+              {
+                $group: {
+                  _id: { year: { $year: '$invoiceDate' }, month: { $month: '$invoiceDate' } },
+                  sales: { $sum: '$grandTotal' },
+                },
+              },
+              { $sort: { '_id.year': 1, '_id.month': 1 } },
+            ],
+            topCustomers: [
+              { $group: { _id: '$customerName', total: { $sum: '$grandTotal' }, count: { $sum: 1 } } },
+              { $sort: { total: -1 } },
+              { $limit: 5 },
+            ],
+            topProducts: [
+              { $unwind: '$items' },
+              { $group: { _id: '$items.productName', revenue: { $sum: '$items.totalAmount' }, qty: { $sum: '$items.quantity' } } },
+              { $sort: { revenue: -1 } },
+              { $limit: 5 },
+            ],
+            slabs: [
+              { $unwind: '$items' },
+              { $group: { _id: '$items.gstPercent', value: { $sum: '$items.taxableValue' } } },
+              { $sort: { _id: 1 } },
+            ],
+          },
+        },
       ]),
       PurchaseInvoice.aggregate([
         { $match: matchFy },
-        { $group: { _id: null, total: { $sum: '$grandTotal' }, taxable: { $sum: '$taxableTotal' }, count: { $sum: 1 } } },
-      ]),
-      SalesInvoice.aggregate([
-        { $match: { ...matchFy, invoiceDate: { $gte: todayStart } } },
-        { $group: { _id: null, total: { $sum: '$grandTotal' } } },
-      ]),
-      PurchaseInvoice.aggregate([
-        { $match: { ...matchFy, purchaseDate: { $gte: todayStart } } },
-        { $group: { _id: null, total: { $sum: '$grandTotal' } } },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  total: { $sum: '$grandTotal' },
+                  taxable: { $sum: '$taxableTotal' },
+                  count: { $sum: 1 },
+                },
+              },
+            ],
+            today: [
+              { $match: { purchaseDate: { $gte: todayStart } } },
+              { $group: { _id: null, total: { $sum: '$grandTotal' } } },
+            ],
+            monthly: [
+              {
+                $group: {
+                  _id: { year: { $year: '$purchaseDate' }, month: { $month: '$purchaseDate' } },
+                  purchases: { $sum: '$grandTotal' },
+                },
+              },
+              { $sort: { '_id.year': 1, '_id.month': 1 } },
+            ],
+          },
+        },
       ]),
       CustomerLedger.aggregate([
         { $match: { companyId: req.companyId } },
@@ -69,66 +121,71 @@ router.get(
         { $match: { companyId: req.companyId } },
         { $group: { _id: null, dr: { $sum: '$debit' }, cr: { $sum: '$credit' } } },
       ]),
-      Product.find({ companyId: req.companyId, isActive: true })
-        .select('productCode name brand currentStock minStockLevel purchaseRate salesRate')
-        .lean(),
+      Product.aggregate([
+        { $match: { companyId: req.companyId, isActive: true } },
+        {
+          $facet: {
+            stockValue: [
+              {
+                $group: {
+                  _id: null,
+                  value: {
+                    $sum: {
+                      $multiply: [
+                        { $max: [{ $ifNull: ['$currentStock', 0] }, 0] },
+                        { $cond: [{ $gt: ['$purchaseRate', 0] }, '$purchaseRate', { $ifNull: ['$salesRate', 0] }] },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+            lowStock: [
+              { $match: { minStockLevel: { $gt: 0 }, $expr: { $lte: ['$currentStock', '$minStockLevel'] } } },
+              { $limit: 8 },
+              { $project: { _id: 1, name: 1, minStockLevel: 1, currentStock: 1 } },
+            ],
+          },
+        },
+      ]),
       SalesInvoice.find({
         companyId: req.companyId,
         financialYearId: req.financialYearId,
         status: { $in: ['FINALIZED', 'DRAFT'] },
       })
+        .select('_id invoiceNumber invoiceDate customerName grandTotal billType status printConfig.customCompanyName')
         .sort({ createdAt: -1, invoiceDate: -1, invoiceSeq: -1 })
         .limit(8)
         .lean(),
-      PurchaseInvoice.find(matchFy).sort({ purchaseDate: -1 }).limit(6).lean(),
-      SalesInvoice.aggregate([
-        { $match: matchFy },
-        {
-          $group: {
-            _id: { year: { $year: '$invoiceDate' }, month: { $month: '$invoiceDate' } },
-            sales: { $sum: '$grandTotal' },
-          },
-        },
-        { $sort: { '_id.year': 1, '_id.month': 1 } },
-      ]),
-      PurchaseInvoice.aggregate([
-        { $match: matchFy },
-        {
-          $group: {
-            _id: { year: { $year: '$purchaseDate' }, month: { $month: '$purchaseDate' } },
-            purchases: { $sum: '$grandTotal' },
-          },
-        },
-        { $sort: { '_id.year': 1, '_id.month': 1 } },
-      ]),
-      SalesInvoice.aggregate([
-        { $match: matchFy },
-        { $group: { _id: '$customerName', total: { $sum: '$grandTotal' }, count: { $sum: 1 } } },
-        { $sort: { total: -1 } },
-        { $limit: 5 },
-      ]),
-      SalesInvoice.aggregate([
-        { $match: matchFy },
-        { $unwind: '$items' },
-        { $group: { _id: '$items.productName', revenue: { $sum: '$items.totalAmount' }, qty: { $sum: '$items.quantity' } } },
-        { $sort: { revenue: -1 } },
-        { $limit: 5 },
-      ]),
-      SalesInvoice.aggregate([
-        { $match: matchFy },
-        { $unwind: '$items' },
-        { $group: { _id: '$items.gstPercent', value: { $sum: '$items.taxableValue' } } },
-        { $sort: { _id: 1 } },
-      ]),
-      PurchaseInvoice.find({ ...matchFy, balanceAmount: { $gt: 0.01 } }).sort({ purchaseDate: 1 }).limit(5).lean(),
-      SalesInvoice.find({ ...matchFy, balanceAmount: { $gt: 0.01 } }).sort({ invoiceDate: 1 }).limit(5).lean(),
-      AuditLog.find({ companyId: req.companyId }).sort({ timestamp: -1 }).limit(8).lean(),
+      PurchaseInvoice.find(matchFy)
+        .select('_id purchaseNumber purchaseDate supplierName grandTotal')
+        .sort({ purchaseDate: -1 })
+        .limit(6)
+        .lean(),
+      AuditLog.find({ companyId: req.companyId })
+        .select('_id username action module timestamp')
+        .sort({ timestamp: -1 })
+        .limit(8)
+        .lean(),
     ]);
 
-    const currentStockValue = round2(
-      products.reduce((s, p) => s + Math.max(0, p.currentStock || 0) * (p.purchaseRate || p.salesRate || 0), 0),
-    );
-    const lowStockProducts = products.filter((p) => p.minStockLevel > 0 && p.currentStock <= p.minStockLevel).slice(0, 8);
+    const sf = salesFacetRes[0] || {};
+    const pf = purchaseFacetRes[0] || {};
+    const prf = productFacetRes[0] || {};
+
+    const salesTotals = sf.totals || [];
+    const todaySalesAgg = sf.today || [];
+    const monthlySales = sf.monthly || [];
+    const topCustomers = sf.topCustomers || [];
+    const topProducts = sf.topProducts || [];
+    const categorySales = sf.slabs || [];
+
+    const purchaseTotals = pf.totals || [];
+    const todayPurchaseAgg = pf.today || [];
+    const monthlyPurchases = pf.monthly || [];
+
+    const currentStockValue = round2(prf.stockValue?.[0]?.value || 0);
+    const lowStockProducts = prf.lowStock || [];
 
     // Merge monthly sales and purchases
     const monthMap = new Map<string, { month: string; sales: number; purchases: number }>();
@@ -159,15 +216,15 @@ router.get(
       },
       charts: {
         monthly: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
-        topCustomers: topCustomers.map((c) => ({ name: c._id, total: round2(c.total), count: c.count })),
-        topProducts: topProducts.map((p) => ({ name: p._id, revenue: round2(p.revenue), qty: p.qty })),
-        salesByGstSlab: categorySales.map((s) => ({ name: `${s._id}% GST`, value: round2(s.value) })),
+        topCustomers: topCustomers.map((c: any) => ({ name: c._id, total: round2(c.total), count: c.count })),
+        topProducts: topProducts.map((p: any) => ({ name: p._id, revenue: round2(p.revenue), qty: p.qty })),
+        salesByGstSlab: categorySales.map((s: any) => ({ name: `${s._id}% GST`, value: round2(s.value) })),
       },
       recentSales,
       recentPurchases,
       lowStockProducts,
-      pendingPayments,
-      pendingReceipts,
+      pendingPayments: [],
+      pendingReceipts: [],
       recentActivities,
     });
   }),

@@ -14,14 +14,13 @@ export async function connectDB(uri = env.mongoUri): Promise<void> {
       dns.setServers(['1.1.1.1', '8.8.8.8']);
     }
     connectPromise = mongoose
-      .connect(uri, { serverSelectionTimeoutMS: 10000 })
+      .connect(uri, { serverSelectionTimeoutMS: 10000, maxPoolSize: 10 })
       .catch((err) => {
         connectPromise = null;
         throw err;
       });
   }
   await connectPromise;
-  await detectTransactionSupport();
 }
 
 async function detectTransactionSupport(): Promise<boolean> {

@@ -27,21 +27,74 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR } from '../lib/format';
+import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, PageHeader } from '../components/UI';
 
 const COLORS = ['#0f2942', '#0284c7', '#059669', '#d97706', '#7c3aed'];
 
+function readDashboardCache(key: string) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const DashboardPage: React.FC = () => {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['dashboard'],
-    queryFn: async () => (await api.get('/reports/dashboard')).data,
+  const { activeCompanyId, activeFyId } = useAuth();
+  const cacheKey = `erp_dash_${activeCompanyId || 'default'}_${activeFyId || 'default'}`;
+
+  const { data, isLoading, isFetching, error } = useQuery({
+    queryKey: ['dashboard', activeCompanyId, activeFyId],
+    queryFn: async () => {
+      const resp = (await api.get('/reports/dashboard')).data;
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(resp));
+      } catch {
+        // ignore quota errors
+      }
+      return resp;
+    },
+    initialData: () => readDashboardCache(cacheKey),
+    initialDataUpdatedAt: 0,
   });
 
-  if (isLoading) {
-    return <div className="p-8 text-sm text-slate-500">Loading live dashboard metrics from MongoDB...</div>;
+  if (isLoading && !data) {
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="space-y-2">
+            <div className="h-6 w-40 bg-slate-200 rounded" />
+            <div className="h-3.5 w-72 bg-slate-200 rounded" />
+          </div>
+          <div className="flex gap-2">
+            <div className="h-9 w-36 bg-slate-200 rounded-lg" />
+            <div className="h-9 w-32 bg-slate-200 rounded-lg" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="order-2 xl:order-1 xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-24 bg-white border border-slate-200 rounded-xl p-3.5 space-y-2">
+                <div className="h-3 w-20 bg-slate-200 rounded" />
+                <div className="h-5 w-28 bg-slate-200 rounded" />
+                <div className="h-2.5 w-16 bg-slate-100 rounded" />
+              </div>
+            ))}
+          </div>
+          <div className="order-1 xl:order-2 xl:col-span-4 h-56 bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
+            <div className="h-4 w-32 bg-slate-200 rounded" />
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-10 bg-slate-100 rounded-lg" />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   }
 
-  if (error || !data) {
+  if ((error && !data) || !data) {
     return (
       <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
         Failed to load dashboard data. Please check backend connectivity.
@@ -67,7 +120,11 @@ export const DashboardPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="ERP Dashboard"
-        subtitle="Live financial, GST billing, and inventory metrics for the selected Company & Financial Year"
+        subtitle={
+          isFetching
+            ? 'Live financial, GST billing, and inventory metrics · Syncing latest...'
+            : 'Live financial, GST billing, and inventory metrics for the selected Company & Financial Year'
+        }
         actions={
           <>
             <Link to="/sales/new">

@@ -206,7 +206,7 @@ export const Layout: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 overflow-x-hidden">
+    <div className="min-h-screen flex bg-slate-50 overflow-x-clip">
       {/* Mobile overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 bg-slate-900/40 z-30 lg:hidden" onClick={() => setMobileOpen(false)} />
@@ -214,7 +214,7 @@ export const Layout: React.FC = () => {
 
       {/* Left Sidebar */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen bg-[#0f2942] text-slate-100 flex flex-col transition-all duration-200 ${
+        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen shrink-0 bg-[#0f2942] text-slate-100 flex flex-col transition-all duration-200 ${
           collapsed ? 'w-16' : 'w-64'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
@@ -321,7 +321,7 @@ export const Layout: React.FC = () => {
         </nav>
 
         {!collapsed && (
-          <div className="p-3 border-t border-white/10 text-[11px] text-slate-300 flex items-center justify-between">
+          <div className="p-3 border-t border-white/10 text-[11px] text-slate-300 flex items-center justify-between shrink-0">
             <span className="truncate">{user?.fullName}</span>
             <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">{user?.role?.name}</span>
           </div>

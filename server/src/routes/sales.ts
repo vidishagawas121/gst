@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { z } from 'zod';
 import fs from 'fs';
 import path from 'path';
+import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { SalesInvoice } from '../models/SalesInvoice.js';
 import { SalesReturn } from '../models/SalesReturn.js';
@@ -24,6 +25,56 @@ import { calculateInvoiceTotals, round2 } from '../utils/gstCalculator.js';
 import { numberToWordsINR } from '../utils/numberToWords.js';
 
 const router = Router();
+
+// Public-capable PDF Download / Share Endpoint (supports ?share=<jwt> for WhatsApp recipients)
+router.get(
+  '/:id/pdf',
+  asyncHandler(async (req, res, next) => {
+    const shareToken = typeof req.query.share === 'string' ? req.query.share : '';
+    if (shareToken) {
+      try {
+        const payload = jwt.verify(shareToken, env.jwtSecret) as {
+          purpose?: string;
+          invoiceId?: string;
+          companyId?: string;
+        };
+        if (
+          payload.purpose !== 'invoice_pdf' ||
+          payload.invoiceId !== req.params.id ||
+          !payload.companyId ||
+          !Types.ObjectId.isValid(payload.companyId)
+        ) {
+          throw new AppError('Invalid or expired PDF share link', 401);
+        }
+        req.companyId = new Types.ObjectId(payload.companyId);
+        return next();
+      } catch {
+        throw new AppError('Invalid or expired PDF share link', 401);
+      }
+    }
+    return authenticate(req, res, (authErr) => {
+      if (authErr) return next(authErr);
+      return requireContext(req, res, (ctxErr) => {
+        if (ctxErr) return next(ctxErr);
+        return requirePermission('sales', 'print')(req, res, next);
+      });
+    });
+  }),
+  asyncHandler(async (req, res) => {
+    const inv = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+    if (!inv) throw new AppError('Invoice not found', 404);
+    const company = await Company.findById(req.companyId).lean();
+    const { pdfBuffer } = await buildInvoicePdfForRequest(inv, company, req.query as Record<string, unknown>);
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="${inv.invoiceNumber}.pdf"`,
+    );
+    res.send(pdfBuffer);
+  }),
+);
+
 router.use(authenticate, requireContext);
 
 const lineItemZod = z.object({
@@ -907,21 +958,6 @@ router.patch(
   }),
 );
 
-// PDF Download (A4, A5, 80MM, 58MM)
-router.get(
-  '/:id/pdf',
-  requirePermission('sales', 'print'),
-  asyncHandler(async (req, res) => {
-    const inv = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
-    if (!inv) throw new AppError('Invoice not found', 404);
-    const company = await Company.findById(req.companyId).lean();
-    const { pdfBuffer } = await buildInvoicePdfForRequest(inv, company, req.query as Record<string, unknown>);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${inv.invoiceNumber}.pdf"`);
-    res.send(pdfBuffer);
-  }),
-);
-
 // WhatsApp PDF Share & Cloud API Dispatch
 router.post(
   '/:id/whatsapp',
@@ -938,24 +974,42 @@ router.post(
     if (!phone) throw new AppError('Customer WhatsApp/phone number is required', 400);
     if (phone.length === 10) phone = `91${phone}`;
 
-    const { pdfBuffer, showGst, showCompany, customCompanyName } = await buildInvoicePdfForRequest(
+    const { pdfBuffer, size, showGst, showCompany, customCompanyName } = await buildInvoicePdfForRequest(
       inv,
       company,
       (req.body || {}) as Record<string, unknown>,
     );
 
+    const shareToken = jwt.sign(
+      {
+        purpose: 'invoice_pdf',
+        invoiceId: String(inv._id),
+        companyId: String(req.companyId),
+      },
+      env.jwtSecret,
+      { expiresIn: '30d' },
+    );
+    const fwdProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const origin = fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl;
+    const publicPdfUrl = `${origin}/api/sales/${inv._id}/pdf?share=${encodeURIComponent(shareToken)}&size=${size}`;
+
     const sellerLabel = showCompany ? customCompanyName || company?.name || '' : '';
     const docLabel = showGst ? 'Tax Invoice' : 'Bill / Memo';
     const fromClause = sellerLabel ? ` from ${sellerLabel}` : '';
-    const message = `Hello ${inv.customerName}, please find attached your ${docLabel} ${inv.invoiceNumber} dated ${new Date(
+    const message = `Hello ${inv.customerName}, your ${docLabel} ${inv.invoiceNumber} dated ${new Date(
       inv.invoiceDate,
-    ).toLocaleDateString('en-IN')} for INR ${inv.grandTotal.toFixed(2)}${fromClause}. Balance due: INR ${inv.balanceAmount.toFixed(2)}. Thank you!`;
+    ).toLocaleDateString('en-IN')} for INR ${inv.grandTotal.toFixed(2)}${fromClause} is ready. Balance due: INR ${inv.balanceAmount.toFixed(2)}.\n\nDownload Invoice PDF: ${publicPdfUrl}`;
 
     const fileName = `${inv.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-    const invoicesDir = path.join(env.uploadsDir, 'invoices');
-    fs.mkdirSync(invoicesDir, { recursive: true });
-    fs.writeFileSync(path.join(invoicesDir, fileName), pdfBuffer);
-    const pdfPath = `/uploads/invoices/${fileName}`;
+    try {
+      const invoicesDir = path.join(env.uploadsDir, 'invoices');
+      fs.mkdirSync(invoicesDir, { recursive: true });
+      fs.writeFileSync(path.join(invoicesDir, fileName), pdfBuffer);
+    } catch {
+      // ignore ephemeral storage errors
+    }
+    const pdfPath = publicPdfUrl;
 
     // If WhatsApp Business Cloud API / Gateway is configured, send the PDF document directly
     if (env.whatsappApiUrl && env.whatsappApiToken) {

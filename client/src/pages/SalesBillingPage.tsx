@@ -1380,8 +1380,27 @@ export const InvoiceDetailPage: React.FC = () => {
     return qs.toString();
   };
 
-  const downloadPdf = (size: 'A4' | 'A5' | '80MM' | '58MM') => {
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+  };
+
+  const previewPdf = (size: 'A4' | 'A5' | '80MM' | '58MM') => {
     window.open(`/api/sales/${id}/pdf?${buildPdfParams(size, true)}`, '_blank');
+  };
+
+  const downloadPdfFile = async (size: 'A4' | 'A5' | '80MM' | '58MM') => {
+    const resp = await api.get(`/sales/${id}/pdf?${buildPdfParams(size, false)}&download=1`, {
+      responseType: 'blob',
+    });
+    const pdfBlob = new Blob([resp.data], { type: 'application/pdf' });
+    triggerBlobDownload(pdfBlob, `${inv?.invoiceNumber || 'invoice'}.pdf`);
   };
 
   const waMut = useMutation({
@@ -1444,21 +1463,14 @@ export const InvoiceDetailPage: React.FC = () => {
           }
         }
 
-        // Fallback: auto-download the PDF file and open WhatsApp chat
-        const blobUrl = URL.createObjectURL(pdfBlob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        // Auto-download the PDF file and open WhatsApp chat (with direct PDF link inside message)
+        triggerBlobDownload(pdfBlob, fileName);
 
         if (res.whatsappUrl) {
           window.open(res.whatsappUrl, '_blank');
         }
         setWaStatus(
-          `Downloaded ${fileName} and opened WhatsApp chat — drop/attach the downloaded PDF directly into the chat. (Configure WHATSAPP_API_URL in server .env for 1-click automated Cloud API PDF delivery.)`,
+          `Downloaded ${fileName} to your device and opened WhatsApp with a direct PDF download link in the message (you can also drag/attach ${fileName} directly into the chat).`,
         );
       } catch {
         if (res.whatsappUrl) window.open(res.whatsappUrl, '_blank');
@@ -1492,8 +1504,11 @@ export const InvoiceDetailPage: React.FC = () => {
             <Button variant="outline" onClick={() => window.print()}>
               <Printer className="w-4 h-4" /> Print
             </Button>
-            <Button variant="outline" onClick={() => downloadPdf(paperSize)}>
-              <FileDown className="w-4 h-4" /> PDF ({paperSize})
+            <Button variant="outline" onClick={() => previewPdf(paperSize)}>
+              <Printer className="w-4 h-4" /> Preview PDF
+            </Button>
+            <Button variant="outline" onClick={() => downloadPdfFile(paperSize)}>
+              <FileDown className="w-4 h-4" /> Download PDF ({paperSize})
             </Button>
             <Button
               variant="outline"
@@ -1835,9 +1850,16 @@ export const InvoiceDetailPage: React.FC = () => {
             <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
               <p>{waStatus}</p>
               <div className="flex flex-wrap gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => downloadPdfFile(paperSize)}
+                  className="font-semibold underline cursor-pointer"
+                >
+                  Download PDF
+                </button>
                 {waPdfUrl && (
                   <a href={waPdfUrl} target="_blank" rel="noreferrer" className="font-semibold underline">
-                    Open Saved PDF
+                    Open PDF Link
                   </a>
                 )}
                 {waResult && (

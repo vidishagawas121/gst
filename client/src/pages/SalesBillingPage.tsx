@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, Search, Trash2, X, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
-import { formatDateIN, formatINR, toInputDate } from '../lib/format';
+import { formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField } from '../components/UI';
 
@@ -1640,6 +1640,8 @@ export const InvoiceDetailPage: React.FC = () => {
       : isCustomCompany
         ? ''
         : defaultCompanyAddress;
+  const effectiveLogo =
+    printCfg.customLogo !== null ? printCfg.customLogo : (!isCustomCompany && company?.logoUrl ? company.logoUrl : '');
 
   const buildPdfParams = (size: 'A4' | 'A5' | '80MM' | '58MM', includeAuth = true) => {
     const qs = new URLSearchParams({
@@ -1690,35 +1692,21 @@ export const InvoiceDetailPage: React.FC = () => {
     }
   };
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 240;
-        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, w, h);
-        const pngDataUrl = canvas.toDataURL('image/png');
-        updatePrintCfg((c) => ({
-          ...c,
-          customLogo: pngDataUrl,
-          customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
-          showCompany: true,
-        }));
-      };
-      if (typeof reader.result === 'string') img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const pngDataUrl = await resizeImageFileToDataUrl(file, 240);
+      updatePrintCfg((c) => ({
+        ...c,
+        customLogo: pngDataUrl,
+        customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+        showCompany: true,
+      }));
+    } catch {
+      // ignore invalid image
+    }
   };
 
   const previewPdf = async (size: 'A4' | 'A5' | '80MM' | '58MM') => {
@@ -1754,7 +1742,7 @@ export const InvoiceDetailPage: React.FC = () => {
         ...(printCfg.customCompanyAddress !== null
           ? { customCompanyAddress: printCfg.customCompanyAddress }
           : {}),
-        ...(printCfg.customLogo ? { customLogo: printCfg.customLogo } : {}),
+        ...(printCfg.customLogo !== null ? { customLogo: printCfg.customLogo } : {}),
       });
       return data;
     },
@@ -1963,13 +1951,13 @@ export const InvoiceDetailPage: React.FC = () => {
               className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
             >
               <ImagePlus className="w-3.5 h-3.5 text-[#0f2942]" />
-              {printCfg.customLogo ? 'Change Logo' : 'Add Logo'}
+              {effectiveLogo ? 'Change Logo' : 'Add Logo'}
             </button>
-            {printCfg.customLogo && (
+            {effectiveLogo && (
               <button
                 type="button"
-                onClick={() => updatePrintCfg((c) => ({ ...c, customLogo: null }))}
-                title="Remove logo"
+                onClick={() => updatePrintCfg((c) => ({ ...c, customLogo: '' }))}
+                title="Remove logo from this invoice"
                 className="inline-flex items-center gap-0.5 px-2 py-1 text-xs text-red-600 bg-white border border-red-200 rounded-md hover:bg-red-50 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" /> Remove
@@ -1983,7 +1971,7 @@ export const InvoiceDetailPage: React.FC = () => {
       <Card className={`print-container p-3.5 sm:p-6 mx-auto ${paperSize === 'A5' ? 'max-w-xl text-xs' : 'max-w-4xl text-sm'}`}>
         <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start border-b-2 border-[#0f2942] pb-4 mb-4 gap-3 sm:gap-4">
           <div className="flex-1 min-w-0 flex items-start gap-3">
-            {printCfg.showCompany && printCfg.customLogo ? (
+            {printCfg.showCompany && effectiveLogo ? (
               <div className="relative group shrink-0">
                 <button
                   type="button"
@@ -1992,15 +1980,15 @@ export const InvoiceDetailPage: React.FC = () => {
                   className="block rounded-lg border border-slate-200 bg-white p-1 hover:border-[#0f2942] cursor-pointer print:border-none print:p-0"
                 >
                   <img
-                    src={printCfg.customLogo}
+                    src={effectiveLogo}
                     alt="Business logo"
                     className="w-14 h-14 object-contain rounded"
                   />
                 </button>
                 <button
                   type="button"
-                  onClick={() => updatePrintCfg((c) => ({ ...c, customLogo: null }))}
-                  title="Remove logo"
+                  onClick={() => updatePrintCfg((c) => ({ ...c, customLogo: '' }))}
+                  title="Remove logo from this invoice"
                   className="no-print absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow hover:bg-red-700 cursor-pointer"
                 >
                   <X className="w-2.5 h-2.5" />

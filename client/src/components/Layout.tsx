@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -20,9 +20,12 @@ import {
   KeyRound,
   Building2,
   Calendar,
+  ImagePlus,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
+import { resizeImageFileToDataUrl } from '../lib/format';
 import { Modal, InputField, Button } from './UI';
 
 interface NavGroup {
@@ -139,10 +142,53 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 export const Layout: React.FC = () => {
-  const { user, companies, financialYears, activeCompanyId, activeFyId, setActiveCompany, setActiveFy, logout } =
-    useAuth();
+  const {
+    user,
+    companies,
+    financialYears,
+    activeCompany,
+    activeCompanyId,
+    activeFyId,
+    setActiveCompany,
+    setActiveFy,
+    updateCompanyLogo,
+    hasPermission,
+    logout,
+  } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [logoSaving, setLogoSaving] = useState(false);
+  const canEditLogo = hasPermission('settings', 'edit');
+
+  const handleCompanyLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeCompanyId) return;
+    setLogoSaving(true);
+    try {
+      const pngDataUrl = await resizeImageFileToDataUrl(file, 240);
+      await api.put(`/companies/${activeCompanyId}`, { logoUrl: pngDataUrl });
+      updateCompanyLogo(activeCompanyId, pngDataUrl);
+    } catch {
+      // ignore invalid image or save errors
+    } finally {
+      setLogoSaving(false);
+    }
+  };
+
+  const handleRemoveCompanyLogo = async () => {
+    if (!activeCompanyId) return;
+    setLogoSaving(true);
+    try {
+      await api.put(`/companies/${activeCompanyId}`, { logoUrl: '' });
+      updateCompanyLogo(activeCompanyId, '');
+    } catch {
+      // ignore
+    } finally {
+      setLogoSaving(false);
+    }
+  };
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -218,25 +264,61 @@ export const Layout: React.FC = () => {
           collapsed ? 'w-16' : 'w-64'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
+        <input
+          ref={logoInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleCompanyLogoUpload}
+        />
         <div className="h-14 px-3.5 flex items-center justify-between border-b border-white/10 shrink-0">
-          <Link to="/" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center shrink-0">
-              <Package className="w-4 h-4 text-sky-300" />
-            </div>
+          <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
+            <button
+              type="button"
+              onClick={() => canEditLogo && logoInputRef.current?.click()}
+              disabled={!canEditLogo || logoSaving}
+              title={canEditLogo ? (activeCompany?.logoUrl ? 'Click to change logo' : 'Click to upload logo') : 'Company Logo'}
+              className={`relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden transition ${
+                activeCompany?.logoUrl
+                  ? 'bg-white border border-white/20 p-0.5'
+                  : 'bg-sky-500/20 border border-sky-400/30 hover:border-sky-300'
+              } ${canEditLogo ? 'cursor-pointer' : 'cursor-default'}`}
+            >
+              {activeCompany?.logoUrl ? (
+                <img src={activeCompany.logoUrl} alt="Company logo" className="w-full h-full object-contain" />
+              ) : (
+                <Package className="w-4 h-4 text-sky-300" />
+              )}
+            </button>
             {!collapsed && (
-              <div className="truncate">
-                <div className="text-sm font-bold tracking-wide text-white leading-tight">Prj_shop ERP</div>
-                <div className="text-[10px] text-sky-200/80 uppercase tracking-wider">GST Ply & Timber</div>
-              </div>
+              <Link to="/" className="truncate min-w-0">
+                <div className="text-sm font-bold tracking-wide text-white leading-tight truncate">Prj_shop ERP</div>
+                <div className="text-[10px] text-sky-200/80 uppercase tracking-wider truncate">
+                  {activeCompany?.name || 'GST Ply & Timber'}
+                </div>
+              </Link>
             )}
-          </Link>
-          <button
-            onClick={() => setCollapsed((c) => !c)}
-            className="hidden lg:flex p-1.5 rounded-md hover:bg-white/10 text-slate-300"
-            title="Toggle Sidebar"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {!collapsed && canEditLogo && (
+              <button
+                type="button"
+                onClick={() => logoInputRef.current?.click()}
+                disabled={logoSaving}
+                title={activeCompany?.logoUrl ? 'Change business logo' : 'Upload business logo'}
+                className="p-1.5 rounded-md hover:bg-white/10 text-sky-200 hover:text-white cursor-pointer"
+              >
+                <ImagePlus className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              onClick={() => setCollapsed((c) => !c)}
+              className="hidden lg:flex p-1.5 rounded-md hover:bg-white/10 text-slate-300 cursor-pointer"
+              title="Toggle Sidebar"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {!collapsed && (
@@ -427,8 +509,43 @@ export const Layout: React.FC = () => {
             )}
           </div>
 
-          {/* Company & FY Switcher + Notifications + User */}
+          {/* Company & FY Switcher + Logo + Notifications + User */}
           <div className="flex items-center gap-2 shrink-0">
+            {canEditLogo && (
+              <div className="flex items-center gap-1 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  disabled={logoSaving}
+                  title={activeCompany?.logoUrl ? 'Change business logo' : 'Upload business logo'}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-[#0f2942] cursor-pointer"
+                >
+                  {activeCompany?.logoUrl ? (
+                    <img
+                      src={activeCompany.logoUrl}
+                      alt="Logo"
+                      className="w-4 h-4 object-contain rounded bg-white border border-slate-200"
+                    />
+                  ) : (
+                    <ImagePlus className="w-3.5 h-3.5 text-[#0f2942]" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {logoSaving ? 'Saving...' : activeCompany?.logoUrl ? 'Change Logo' : 'Add Logo'}
+                  </span>
+                </button>
+                {activeCompany?.logoUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveCompanyLogo}
+                    disabled={logoSaving}
+                    title="Remove business logo"
+                    className="p-0.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
             <div className="hidden xl:flex items-center gap-1.5 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
               <Building2 className="w-3.5 h-3.5 text-slate-500" />
               <select

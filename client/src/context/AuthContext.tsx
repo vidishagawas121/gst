@@ -59,6 +59,7 @@ interface AuthContextType {
   logout: () => void;
   setActiveCompany: (companyId: string) => Promise<void>;
   setActiveFy: (fyId: string) => void;
+  updateCompanyLogo: (companyId: string, logoUrl: string) => void;
   refreshSession: () => Promise<void>;
   hasPermission: (module: string, action?: string) => boolean;
 }
@@ -173,6 +174,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.location.reload();
   };
 
+  const updateCompanyLogo = (companyId: string, logoUrl: string) => {
+    setCompanies((prev) => prev.map((c) => (c._id === companyId ? { ...c, logoUrl } : c)));
+  };
+
   const hasPermission = (module: string, action = 'view') => {
     if (!user?.role) return false;
     if (user.role.name === 'Super Admin') return true;
@@ -199,6 +204,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         setActiveCompany,
         setActiveFy,
+        updateCompanyLogo,
         refreshSession,
         hasPermission,
       }}

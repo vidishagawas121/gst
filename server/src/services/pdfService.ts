@@ -67,6 +67,7 @@ export interface CompanyPrintInfo {
   gstin?: string;
   bankDetails?: string;
   signatoryLabel?: string;
+  logoUrl?: string;
 }
 
 export type PaperSizeOption = 'A4' | 'A5' | '80MM' | '58MM';
@@ -94,9 +95,15 @@ export function generateDocumentPdfBuffer(
   const defaultAddr = [company?.addressLine1, company?.addressLine2].filter(Boolean).join(', ');
   const effectiveCompanyAddress = hasCustomAddress ? customCompanyAddress : isCustomName ? '' : defaultAddr;
 
+  const hasCustomLogoOverride = typeof printOptions?.customLogo === 'string';
+  const rawLogoSource = hasCustomLogoOverride
+    ? printOptions?.customLogo || ''
+    : !isCustomName && company && 'logoUrl' in company && typeof company.logoUrl === 'string'
+      ? company.logoUrl
+      : '';
   let customLogoBuf: Buffer | null = null;
-  if (typeof printOptions?.customLogo === 'string' && printOptions.customLogo.startsWith('data:image/')) {
-    const b64 = printOptions.customLogo.split(',')[1];
+  if (rawLogoSource.startsWith('data:image/')) {
+    const b64 = rawLogoSource.split(',')[1];
     if (b64) {
       try {
         customLogoBuf = Buffer.from(b64, 'base64');
@@ -187,8 +194,10 @@ export function generateDocumentPdfBuffer(
         path.resolve(process.cwd(), '../..', 'LOGO.jpg'),
       ];
       const logoPath = logoCandidates.find((p) => fs.existsSync(p));
+      const explicitlyRemovedLogo = hasCustomLogoOverride && !rawLogoSource;
       const useCustomLogo = Boolean(customLogoBuf);
-      const useDefaultLogo = !useCustomLogo && !isCustomName && Boolean(effectiveCompanyName) && Boolean(logoPath);
+      const useDefaultLogo =
+        !explicitlyRemovedLogo && !useCustomLogo && !isCustomName && Boolean(effectiveCompanyName) && Boolean(logoPath);
       const hasLogo = useCustomLogo || useDefaultLogo;
       const logoSize = isSmall ? 38 : 50;
       const headerTopY = doc.y;

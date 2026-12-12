@@ -48,6 +48,7 @@ const companySchema = z.object({
   phone: z.string().optional().default(''),
   email: z.string().optional().default(''),
   signatoryLabel: z.string().optional().default(''),
+  logoUrl: z.string().max(1_000_000).optional(),
   invoicePrefix: z.string().optional().default('INV'),
   isActive: z.boolean().optional().default(true),
 });

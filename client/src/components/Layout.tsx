@@ -307,15 +307,28 @@ export const Layout: React.FC = () => {
           )}
           <div className="flex items-center gap-1 shrink-0">
             {!collapsed && canEditLogo && (
-              <button
-                type="button"
-                onClick={() => logoInputRef.current?.click()}
-                disabled={logoSaving}
-                title={activeCompany?.logoUrl ? 'Change business logo' : 'Upload business logo'}
-                className="p-1.5 rounded-md hover:bg-white/10 text-sky-200 hover:text-white cursor-pointer"
-              >
-                <ImagePlus className="w-3.5 h-3.5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  disabled={logoSaving}
+                  title={activeCompany?.logoUrl ? 'Change business logo' : 'Upload business logo'}
+                  className="p-1.5 rounded-md hover:bg-white/10 text-sky-200 hover:text-white cursor-pointer"
+                >
+                  <ImagePlus className="w-3.5 h-3.5" />
+                </button>
+                {activeCompany?.logoUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveCompanyLogo}
+                    disabled={logoSaving}
+                    title="Remove business logo"
+                    className="p-1 rounded-md hover:bg-white/10 text-slate-300 hover:text-red-300 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </>
             )}
             <button
               onClick={() => setCollapsed((c) => !c)}
@@ -539,43 +552,8 @@ export const Layout: React.FC = () => {
             )}
           </div>
 
-          {/* Company & FY Switcher + Logo + Notifications + User */}
+          {/* Company & FY Switcher + Notifications + User */}
           <div className="flex items-center gap-2 shrink-0">
-            {canEditLogo && (
-              <div className="flex items-center gap-1 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  disabled={logoSaving}
-                  title={activeCompany?.logoUrl ? 'Change business logo' : 'Upload business logo'}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-[#0f2942] cursor-pointer"
-                >
-                  {activeCompany?.logoUrl ? (
-                    <img
-                      src={activeCompany.logoUrl}
-                      alt="Logo"
-                      className="w-4 h-4 object-contain rounded bg-white border border-slate-200"
-                    />
-                  ) : (
-                    <ImagePlus className="w-3.5 h-3.5 text-[#0f2942]" />
-                  )}
-                  <span className="hidden sm:inline">
-                    {logoSaving ? 'Saving...' : activeCompany?.logoUrl ? 'Change Logo' : 'Add Logo'}
-                  </span>
-                </button>
-                {activeCompany?.logoUrl && (
-                  <button
-                    type="button"
-                    onClick={handleRemoveCompanyLogo}
-                    disabled={logoSaving}
-                    title="Remove business logo"
-                    className="p-0.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            )}
             <div className="hidden xl:flex items-center gap-1.5 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
               <Building2 className="w-3.5 h-3.5 text-slate-500" />
               <select

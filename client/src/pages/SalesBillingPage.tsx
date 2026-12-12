@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Copy, FileDown, MessageCircle, Plus, Printer, Search, Trash2, XCircle } from 'lucide-react';
@@ -1197,6 +1197,12 @@ export const SalesRegisterPage: React.FC = () => {
                     <Badge tone={inv.billType === 'NON_GST' ? 'slate' : 'blue'}>
                       {inv.billType === 'NON_GST' ? 'Non-GST' : 'GST'}
                     </Badge>
+                    {inv.printConfig?.customCompanyName && (
+                      <Badge tone="slate">{inv.printConfig.customCompanyName}</Badge>
+                    )}
+                    {inv.printConfig?.showCompany === false && !inv.printConfig?.customCompanyName && (
+                      <Badge tone="slate">No Header</Badge>
+                    )}
                   </td>
                   <td className="py-2.5 px-3">{formatDateIN(inv.invoiceDate)}</td>
                   <td className="py-2.5 px-3 font-medium">{inv.customerName}</td>
@@ -1261,6 +1267,9 @@ export const InvoiceDetailPage: React.FC = () => {
     customCompanyName: null,
     customCompanyAddress: null,
   });
+  const [printSaveState, setPrintSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const loadedInvIdRef = useRef<string>('');
+  const dirtyPrintRef = useRef(false);
   const [waModal, setWaModal] = useState(false);
   const [waPhone, setWaPhone] = useState('');
   const [waResult, setWaResult] = useState('');
@@ -1278,18 +1287,54 @@ export const InvoiceDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!inv) return;
+    if (loadedInvIdRef.current === inv._id) return;
+    loadedInvIdRef.current = inv._id;
+    dirtyPrintRef.current = false;
     const gstOn = inv.billType !== 'NON_GST' && inv.showGstInPrint !== false;
+    const saved = inv.printConfig || {};
+    const savedCustomName =
+      saved.customCompanyName !== undefined ? saved.customCompanyName : null;
     setPrintCfg({
-      showGst: gstOn,
-      showHsn: gstOn,
-      showSize: true,
-      showConsignee: Boolean(inv.consigneeName),
-      showBank: gstOn,
-      showCompany: gstOn,
-      customCompanyName: null,
-      customCompanyAddress: null,
+      showGst: typeof saved.showGst === 'boolean' ? saved.showGst : gstOn,
+      showHsn: typeof saved.showHsn === 'boolean' ? saved.showHsn : gstOn,
+      showSize: typeof saved.showSize === 'boolean' ? saved.showSize : true,
+      showConsignee:
+        typeof saved.showConsignee === 'boolean' ? saved.showConsignee : Boolean(inv.consigneeName),
+      showBank: typeof saved.showBank === 'boolean' ? saved.showBank : gstOn,
+      showCompany:
+        typeof saved.showCompany === 'boolean'
+          ? saved.showCompany
+          : gstOn || Boolean((savedCustomName || '').trim()),
+      customCompanyName: savedCustomName,
+      customCompanyAddress:
+        saved.customCompanyAddress !== undefined ? saved.customCompanyAddress : null,
     });
+    setPrintSaveState('idle');
   }, [inv]);
+
+  type PrintCfgState = typeof printCfg;
+  const updatePrintCfg = (updater: (prev: PrintCfgState) => PrintCfgState) => {
+    dirtyPrintRef.current = true;
+    setPrintCfg(updater);
+  };
+
+  useEffect(() => {
+    if (!id || !dirtyPrintRef.current) return;
+    setPrintSaveState('saving');
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.patch(`/sales/${id}/print-config`, printCfg);
+        dirtyPrintRef.current = false;
+        setPrintSaveState('saved');
+        qc.setQueryData(['sales-invoice', id], data.data);
+        qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+        qc.invalidateQueries({ queryKey: ['dashboard'] });
+      } catch {
+        setPrintSaveState('idle');
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [id, printCfg, qc]);
 
   const cancelMut = useMutation({
     mutationFn: async () => api.post(`/sales/${id}/cancel`, { reason: cancelReason }),
@@ -1474,14 +1519,18 @@ export const InvoiceDetailPage: React.FC = () => {
 
       {/* Tally-style F12 Print Configuration Bar */}
       <Card className="no-print p-3 bg-slate-50 flex flex-wrap items-center gap-4 text-xs">
-        <span className="font-bold text-slate-700 uppercase tracking-wider">Tally Print Configuration:</span>
+        <div className="flex items-center gap-2">
+          <span className="font-bold text-slate-700 uppercase tracking-wider">Tally Print Configuration:</span>
+          {printSaveState === 'saving' && <span className="text-[11px] text-amber-600 font-medium">Saving...</span>}
+          {printSaveState === 'saved' && <span className="text-[11px] text-emerald-700 font-medium">Auto-saved</span>}
+        </div>
         <label className="inline-flex items-center gap-1.5 cursor-pointer">
           <input
             type="checkbox"
             checked={printCfg.showGst}
             onChange={(e) => {
               const on = e.target.checked;
-              setPrintCfg((c) => ({
+              updatePrintCfg((c) => ({
                 ...c,
                 showGst: on,
                 showHsn: on,
@@ -1496,24 +1545,24 @@ export const InvoiceDetailPage: React.FC = () => {
           <input
             type="checkbox"
             checked={printCfg.showCompany}
-            onChange={(e) => setPrintCfg((c) => ({ ...c, showCompany: e.target.checked }))}
+            onChange={(e) => updatePrintCfg((c) => ({ ...c, showCompany: e.target.checked }))}
           />
           Show Company Name
         </label>
         <label className="inline-flex items-center gap-1.5 cursor-pointer">
-          <input type="checkbox" checked={printCfg.showHsn} onChange={(e) => setPrintCfg((c) => ({ ...c, showHsn: e.target.checked }))} />
+          <input type="checkbox" checked={printCfg.showHsn} onChange={(e) => updatePrintCfg((c) => ({ ...c, showHsn: e.target.checked }))} />
           Show HSN
         </label>
         <label className="inline-flex items-center gap-1.5 cursor-pointer">
-          <input type="checkbox" checked={printCfg.showSize} onChange={(e) => setPrintCfg((c) => ({ ...c, showSize: e.target.checked }))} />
+          <input type="checkbox" checked={printCfg.showSize} onChange={(e) => updatePrintCfg((c) => ({ ...c, showSize: e.target.checked }))} />
           Show Size / Sq.Mtr
         </label>
         <label className="inline-flex items-center gap-1.5 cursor-pointer">
-          <input type="checkbox" checked={printCfg.showConsignee} onChange={(e) => setPrintCfg((c) => ({ ...c, showConsignee: e.target.checked }))} />
+          <input type="checkbox" checked={printCfg.showConsignee} onChange={(e) => updatePrintCfg((c) => ({ ...c, showConsignee: e.target.checked }))} />
           Show Consignee
         </label>
         <label className="inline-flex items-center gap-1.5 cursor-pointer">
-          <input type="checkbox" checked={printCfg.showBank} onChange={(e) => setPrintCfg((c) => ({ ...c, showBank: e.target.checked }))} />
+          <input type="checkbox" checked={printCfg.showBank} onChange={(e) => updatePrintCfg((c) => ({ ...c, showBank: e.target.checked }))} />
           Show Bank Details
         </label>
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:ml-auto">
@@ -1525,7 +1574,7 @@ export const InvoiceDetailPage: React.FC = () => {
               value={printCfg.customCompanyName ?? ''}
               onChange={(e) => {
                 const val = e.target.value;
-                setPrintCfg((c) => ({
+                updatePrintCfg((c) => ({
                   ...c,
                   customCompanyName: val,
                   showCompany: val.trim() ? true : c.showCompany,
@@ -1542,7 +1591,7 @@ export const InvoiceDetailPage: React.FC = () => {
               value={printCfg.customCompanyAddress ?? ''}
               onChange={(e) => {
                 const val = e.target.value;
-                setPrintCfg((c) => ({
+                updatePrintCfg((c) => ({
                   ...c,
                   customCompanyAddress: val,
                   showCompany: val.trim() ? true : c.showCompany,
@@ -1564,7 +1613,7 @@ export const InvoiceDetailPage: React.FC = () => {
                   type="text"
                   value={displayCompanyName}
                   onChange={(e) =>
-                    setPrintCfg((c) => ({
+                    updatePrintCfg((c) => ({
                       ...c,
                       customCompanyName: e.target.value,
                     }))
@@ -1578,7 +1627,7 @@ export const InvoiceDetailPage: React.FC = () => {
                   type="text"
                   value={displayCompanyAddress}
                   onChange={(e) =>
-                    setPrintCfg((c) => ({
+                    updatePrintCfg((c) => ({
                       ...c,
                       customCompanyAddress: e.target.value,
                     }))

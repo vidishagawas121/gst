@@ -17,6 +17,16 @@ export interface ISalesInvoice extends Document {
   supplyType: 'INTRA_STATE' | 'INTER_STATE';
   billType: 'GST' | 'NON_GST';
   showGstInPrint: boolean;
+  printConfig?: {
+    showGst?: boolean;
+    showHsn?: boolean;
+    showSize?: boolean;
+    showConsignee?: boolean;
+    showBank?: boolean;
+    showCompany?: boolean;
+    customCompanyName?: string | null;
+    customCompanyAddress?: string | null;
+  };
   paymentMode: 'CASH' | 'CREDIT';
   salesman?: string;
   site?: string;
@@ -92,6 +102,16 @@ const SalesInvoiceSchema = new Schema<ISalesInvoice>(
     supplyType: { type: String, enum: ['INTRA_STATE', 'INTER_STATE'], default: 'INTRA_STATE' },
     billType: { type: String, enum: ['GST', 'NON_GST'], default: 'GST', index: true },
     showGstInPrint: { type: Boolean, default: true },
+    printConfig: {
+      showGst: { type: Boolean },
+      showHsn: { type: Boolean },
+      showSize: { type: Boolean },
+      showConsignee: { type: Boolean },
+      showBank: { type: Boolean },
+      showCompany: { type: Boolean },
+      customCompanyName: { type: String, default: null },
+      customCompanyAddress: { type: String, default: null },
+    },
     paymentMode: { type: String, enum: ['CASH', 'CREDIT'], default: 'CREDIT' },
     salesman: { type: String, default: '' },
     site: { type: String, default: '' },

@@ -310,6 +310,7 @@ router.get(
         { customerName: { $regex: search, $options: 'i' } },
         { customerGstin: { $regex: search, $options: 'i' } },
         { site: { $regex: search, $options: 'i' } },
+        { 'printConfig.customCompanyName': { $regex: search, $options: 'i' } },
       ];
     }
 
@@ -797,20 +798,39 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
   const rawSize = String(params.size || 'A4').toUpperCase();
   const size: 'A4' | 'A5' | '80MM' | '58MM' =
     rawSize === 'A5' || rawSize === '80MM' || rawSize === '58MM' ? rawSize : 'A4';
-  const defaultGstPrint = inv.billType !== 'NON_GST' && inv.showGstInPrint !== false;
+  const savedCfg = inv.printConfig || {};
+  const defaultGstPrint =
+    typeof savedCfg.showGst === 'boolean'
+      ? savedCfg.showGst
+      : inv.billType !== 'NON_GST' && inv.showGstInPrint !== false;
   const showGst = parseBoolParam(params.showGst, defaultGstPrint);
   const customCompanyName =
-    typeof params.customCompanyName === 'string' ? params.customCompanyName.trim() : undefined;
+    typeof params.customCompanyName === 'string'
+      ? params.customCompanyName.trim()
+      : typeof savedCfg.customCompanyName === 'string'
+        ? savedCfg.customCompanyName.trim()
+        : undefined;
   const customCompanyAddress =
-    typeof params.customCompanyAddress === 'string' ? params.customCompanyAddress.trim() : undefined;
-  const showCompany = parseBoolParam(params.showCompany, showGst || Boolean(customCompanyName));
+    typeof params.customCompanyAddress === 'string'
+      ? params.customCompanyAddress.trim()
+      : typeof savedCfg.customCompanyAddress === 'string'
+        ? savedCfg.customCompanyAddress.trim()
+        : undefined;
+  const defaultShowCompany =
+    typeof savedCfg.showCompany === 'boolean'
+      ? savedCfg.showCompany
+      : showGst || Boolean(customCompanyName);
+  const showCompany = parseBoolParam(params.showCompany, defaultShowCompany);
 
   const printOpts = {
     showGst,
-    showHsn: parseBoolParam(params.showHsn, showGst),
-    showBank: parseBoolParam(params.showBank, showGst),
-    showConsignee: parseBoolParam(params.showConsignee, true),
-    showSize: parseBoolParam(params.showSize, true),
+    showHsn: parseBoolParam(params.showHsn, typeof savedCfg.showHsn === 'boolean' ? savedCfg.showHsn : showGst),
+    showBank: parseBoolParam(params.showBank, typeof savedCfg.showBank === 'boolean' ? savedCfg.showBank : showGst),
+    showConsignee: parseBoolParam(
+      params.showConsignee,
+      typeof savedCfg.showConsignee === 'boolean' ? savedCfg.showConsignee : true,
+    ),
+    showSize: parseBoolParam(params.showSize, typeof savedCfg.showSize === 'boolean' ? savedCfg.showSize : true),
     showCompany,
     customCompanyName,
     customCompanyAddress,
@@ -854,6 +874,38 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
 
   return { pdfBuffer, size, showGst, showCompany, customCompanyName };
 }
+
+// Auto-save Tally Print Configuration & Custom Header Name/Address per Invoice
+const printConfigZod = z.object({
+  showGst: z.boolean(),
+  showHsn: z.boolean(),
+  showSize: z.boolean(),
+  showConsignee: z.boolean(),
+  showBank: z.boolean(),
+  showCompany: z.boolean(),
+  customCompanyName: z.string().nullable().optional().default(null),
+  customCompanyAddress: z.string().nullable().optional().default(null),
+});
+
+router.patch(
+  '/:id/print-config',
+  requirePermission('sales', 'create'),
+  asyncHandler(async (req, res) => {
+    const body = printConfigZod.parse(req.body);
+    const updated = await SalesInvoice.findOneAndUpdate(
+      { _id: req.params.id, companyId: req.companyId },
+      {
+        $set: {
+          printConfig: body,
+          showGstInPrint: body.showGst,
+        },
+      },
+      { new: true },
+    ).lean();
+    if (!updated) throw new AppError('Invoice not found', 404);
+    res.json({ success: true, data: updated });
+  }),
+);
 
 // PDF Download (A4, A5, 80MM, 58MM)
 router.get(

@@ -126,6 +126,9 @@ export const DashboardPage: React.FC = () => {
                     <Badge tone={inv.billType === 'NON_GST' ? 'slate' : 'blue'}>
                       {inv.billType === 'NON_GST' ? 'Non-GST' : 'GST'}
                     </Badge>
+                    {inv.printConfig?.customCompanyName && (
+                      <Badge tone="slate">{inv.printConfig.customCompanyName}</Badge>
+                    )}
                     {idx === 0 && <Badge tone="green">New</Badge>}
                     {inv.status === 'DRAFT' && <Badge tone="amber">Draft</Badge>}
                   </div>

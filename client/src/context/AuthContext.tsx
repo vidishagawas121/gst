@@ -49,6 +49,13 @@ interface AuthContextType {
   activeFyId: string;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
+  register: (payload: {
+    fullName: string;
+    username: string;
+    email?: string;
+    phone?: string;
+    password: string;
+  }) => Promise<void>;
   logout: () => void;
   setActiveCompany: (companyId: string) => Promise<void>;
   setActiveFy: (fyId: string) => void;
@@ -108,8 +115,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshSession();
   }, []);
 
-  const login = async (username: string, password: string) => {
-    const { data } = await api.post('/auth/login', { username, password });
+  const applyAuthSession = (data: any) => {
     localStorage.setItem('erp_token', data.token);
     setUser(data.user);
     setCompanies(data.companies || []);
@@ -125,6 +131,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('erp_fy_id', fyId);
       setActiveFyId(fyId);
     }
+  };
+
+  const login = async (username: string, password: string) => {
+    const { data } = await api.post('/auth/login', { username, password });
+    applyAuthSession(data);
+  };
+
+  const register = async (payload: {
+    fullName: string;
+    username: string;
+    email?: string;
+    phone?: string;
+    password: string;
+  }) => {
+    const { data } = await api.post('/auth/register', payload);
+    applyAuthSession(data);
   };
 
   const logout = () => {
@@ -173,6 +195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeFyId,
         loading,
         login,
+        register,
         logout,
         setActiveCompany,
         setActiveFy,

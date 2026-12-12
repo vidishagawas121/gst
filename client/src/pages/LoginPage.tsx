@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Package, Lock, User } from 'lucide-react';
+import { Package, Lock, Mail, Phone, User, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { Button, InputField, Modal } from '../components/UI';
 
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, register } = useAuth();
   const navigate = useNavigate();
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -17,9 +22,38 @@ export const LoginPage: React.FC = () => {
   const [forgotUser, setForgotUser] = useState('');
   const [forgotMsg, setForgotMsg] = useState('');
 
+  const switchMode = (next: 'login' | 'signup') => {
+    setMode(next);
+    setError('');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (mode === 'signup') {
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await register({
+          fullName: fullName.trim(),
+          username: username.trim(),
+          email: email.trim() || undefined,
+          phone: phone.trim() || undefined,
+          password,
+        });
+        navigate('/');
+      } catch (err: any) {
+        setError(err.response?.data?.message || 'Failed to create account');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     setSubmitting(true);
     try {
       await login(username, password);
@@ -39,9 +73,9 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm p-7">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-xl bg-[#0f2942] flex items-center justify-center text-white">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm p-6 sm:p-7">
+        <div className="flex items-center gap-3 mb-5">
+          <div className="w-11 h-11 rounded-xl bg-[#0f2942] flex items-center justify-center text-white shrink-0">
             <Package className="w-6 h-6" />
           </div>
           <div>
@@ -50,43 +84,144 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mb-5 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => switchMode('login')}
+            className={`py-2 rounded-lg transition cursor-pointer ${
+              mode === 'login' ? 'bg-white text-[#0f2942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode('signup')}
+            className={`py-2 rounded-lg transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+              mode === 'signup' ? 'bg-white text-[#0f2942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5" /> Create Account
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          {mode === 'signup' && (
+            <div className="relative">
+              <InputField
+                label="Full Name *"
+                placeholder="Enter your full name"
+                required
+                minLength={2}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+              <User className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+            </div>
+          )}
+
           <div className="relative">
             <InputField
-              label="Username"
-              placeholder="Enter username (e.g. admin)"
+              label={mode === 'signup' ? 'Username *' : 'Username'}
+              placeholder={mode === 'signup' ? 'Choose a username (e.g. rahul)' : 'Enter username (e.g. admin)'}
               required
+              minLength={mode === 'signup' ? 3 : 1}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
             <User className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
           </div>
+
+          {mode === 'signup' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="relative">
+                <InputField
+                  label="Email"
+                  type="email"
+                  placeholder="Optional email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <Mail className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+              </div>
+              <div className="relative">
+                <InputField
+                  label="Mobile No."
+                  placeholder="Optional phone"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+                <Phone className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+              </div>
+            </div>
+          )}
+
           <div className="relative">
             <InputField
-              label="Password"
+              label={mode === 'signup' ? 'Password * (min 6 chars)' : 'Password'}
               type="password"
-              placeholder="Enter password"
+              placeholder={mode === 'signup' ? 'Create password' : 'Enter password'}
               required
+              minLength={mode === 'signup' ? 6 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
           </div>
 
+          {mode === 'signup' && (
+            <div className="relative">
+              <InputField
+                label="Confirm Password *"
+                type="password"
+                placeholder="Re-enter password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+              <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+            </div>
+          )}
+
           {error && (
             <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>
           )}
 
           <Button type="submit" className="w-full py-2.5" disabled={submitting}>
-            {submitting ? 'Signing in...' : 'Sign In'}
+            {submitting
+              ? mode === 'signup'
+                ? 'Creating account...'
+                : 'Signing in...'
+              : mode === 'signup'
+                ? 'Create Account & Continue'
+                : 'Sign In'}
           </Button>
         </form>
 
-        <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-          <button onClick={() => setForgotOpen(true)} className="text-[#0f2942] hover:underline">
-            Forgot password?
-          </button>
-          <span>Default: admin / Admin@123</span>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          {mode === 'login' ? (
+            <>
+              <button type="button" onClick={() => setForgotOpen(true)} className="text-[#0f2942] hover:underline cursor-pointer">
+                Forgot password?
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('signup')}
+                className="text-[#0f2942] font-medium hover:underline cursor-pointer"
+              >
+                New user? Create account
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className="text-[#0f2942] font-medium hover:underline cursor-pointer mx-auto"
+            >
+              Already have an account? Sign In
+            </button>
+          )}
         </div>
       </div>
 

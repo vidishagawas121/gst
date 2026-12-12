@@ -18,6 +18,47 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+const registerSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Username must be at least 3 characters')
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Username can only use letters, numbers, dots, underscores, or hyphens'),
+  email: z.string().trim().email('Please enter a valid email').optional().or(z.literal('')),
+  phone: z.string().trim().optional().default(''),
+  password: z.string().min(6, 'Password must be at least 6 characters'),
+});
+
+async function buildAuthSessionResponse(user: any, role: any) {
+  const token = jwt.sign({ userId: String(user._id) }, env.jwtSecret, {
+    expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'],
+  });
+
+  const companies = await Company.find({ isActive: true }).lean();
+  const defaultCompanyId = user.defaultCompanyId || companies[0]?._id;
+  const financialYears = defaultCompanyId
+    ? await FinancialYear.find({ companyId: defaultCompanyId }).sort({ startDate: -1 }).lean()
+    : [];
+
+  return {
+    success: true,
+    token,
+    user: {
+      id: user._id,
+      username: user.username,
+      fullName: user.fullName,
+      email: user.email,
+      mustChangePassword: user.mustChangePassword,
+      role: role ? { id: role._id, name: role.name, permissions: role.permissions } : null,
+      defaultCompanyId,
+    },
+    companies,
+    financialYears,
+  };
+}
+
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
@@ -36,10 +77,6 @@ router.post(
     user.lastLoginAt = new Date();
     await user.save();
 
-    const token = jwt.sign({ userId: String(user._id) }, env.jwtSecret, {
-      expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'],
-    });
-
     await logAudit({
       req,
       userId: user._id,
@@ -50,27 +87,76 @@ router.post(
       recordId: String(user._id),
     });
 
-    const companies = await Company.find({ isActive: true }).lean();
-    const defaultCompanyId = user.defaultCompanyId || companies[0]?._id;
-    const financialYears = defaultCompanyId
-      ? await FinancialYear.find({ companyId: defaultCompanyId }).sort({ startDate: -1 }).lean()
-      : [];
+    res.json(await buildAuthSessionResponse(user, role));
+  }),
+);
 
-    res.json({
-      success: true,
-      token,
-      user: {
-        id: user._id,
-        username: user.username,
-        fullName: user.fullName,
-        email: user.email,
-        mustChangePassword: user.mustChangePassword,
-        role: role ? { id: role._id, name: role.name, permissions: role.permissions } : null,
-        defaultCompanyId,
-      },
-      companies,
-      financialYears,
+router.post(
+  '/register',
+  asyncHandler(async (req, res) => {
+    const body = registerSchema.parse(req.body);
+    const normalizedUsername = body.username.toLowerCase().trim();
+
+    const existing = await User.findOne({ username: normalizedUsername }).lean();
+    if (existing) {
+      throw new AppError('Username is already taken. Please choose another or sign in.', 409);
+    }
+
+    // Grant full operational visibility so newly registered users can immediately view and work with company data
+    let role: { _id: any; name: string; permissions: any[] } | null =
+      (await Role.findOne({ name: 'Company Admin' }).lean()) ||
+      (await Role.findOne({ name: 'Super Admin' }).lean()) ||
+      (await Role.findOne({}).lean());
+    if (!role) {
+      const createdRole = await Role.create({
+        name: 'Company Admin',
+        description: 'Full access within assigned companies',
+        isSystem: true,
+        permissions: [
+          {
+            module: '*',
+            actions: ['view', 'create', 'edit', 'delete', 'print', 'export', 'approve', 'reports'],
+          },
+        ],
+      });
+      role = {
+        _id: createdRole._id,
+        name: createdRole.name,
+        permissions: createdRole.permissions,
+      };
+    }
+
+    const companies = await Company.find({ isActive: true }).lean();
+    const adminUser = await User.findOne({ username: 'admin' }).select('defaultCompanyId').lean();
+    const defaultCompanyId = adminUser?.defaultCompanyId || companies[0]?._id;
+    const companyIds = companies.map((c) => c._id);
+
+    const passwordHash = await bcrypt.hash(body.password, 10);
+    const user = await User.create({
+      username: normalizedUsername,
+      fullName: body.fullName,
+      email: body.email || '',
+      phone: body.phone || '',
+      passwordHash,
+      roleId: role._id,
+      companyIds,
+      defaultCompanyId,
+      isActive: true,
+      mustChangePassword: false,
+      lastLoginAt: new Date(),
     });
+
+    await logAudit({
+      req,
+      userId: user._id,
+      username: user.username,
+      companyId: defaultCompanyId,
+      action: 'REGISTER',
+      module: 'auth',
+      recordId: String(user._id),
+    });
+
+    res.status(201).json(await buildAuthSessionResponse(user, role));
   }),
 );
 

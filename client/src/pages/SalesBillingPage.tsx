@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Copy, FileDown, MessageCircle, Plus, Printer, Search, Trash2, XCircle } from 'lucide-react';
+import { Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, Search, Trash2, X, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -1537,6 +1537,7 @@ export const InvoiceDetailPage: React.FC = () => {
     showCompany: boolean;
     customCompanyName: string | null;
     customCompanyAddress: string | null;
+    customLogo: string | null;
   }>({
     showGst: true,
     showHsn: true,
@@ -1546,10 +1547,12 @@ export const InvoiceDetailPage: React.FC = () => {
     showCompany: true,
     customCompanyName: null,
     customCompanyAddress: null,
+    customLogo: null,
   });
   const [printSaveState, setPrintSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const loadedInvIdRef = useRef<string>('');
   const dirtyPrintRef = useRef(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
   const [waModal, setWaModal] = useState(false);
   const [waPhone, setWaPhone] = useState('');
   const [waResult, setWaResult] = useState('');
@@ -1588,6 +1591,7 @@ export const InvoiceDetailPage: React.FC = () => {
       customCompanyName: savedCustomName,
       customCompanyAddress:
         saved.customCompanyAddress !== undefined ? saved.customCompanyAddress : null,
+      customLogo: typeof saved.customLogo === 'string' ? saved.customLogo : null,
     });
     setPrintSaveState('idle');
   }, [inv]);
@@ -1671,11 +1675,59 @@ export const InvoiceDetailPage: React.FC = () => {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
   };
 
-  const previewPdf = (size: 'A4' | 'A5' | '80MM' | '58MM') => {
+  const flushPrintConfig = async () => {
+    if (!id || !dirtyPrintRef.current) return;
+    setPrintSaveState('saving');
+    try {
+      const { data } = await api.patch(`/sales/${id}/print-config`, printCfg);
+      dirtyPrintRef.current = false;
+      setPrintSaveState('saved');
+      qc.setQueryData(['sales-invoice', id], data.data);
+      qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    } catch {
+      setPrintSaveState('idle');
+    }
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 240;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, w, h);
+        const pngDataUrl = canvas.toDataURL('image/png');
+        updatePrintCfg((c) => ({
+          ...c,
+          customLogo: pngDataUrl,
+          customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+          showCompany: true,
+        }));
+      };
+      if (typeof reader.result === 'string') img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const previewPdf = async (size: 'A4' | 'A5' | '80MM' | '58MM') => {
+    await flushPrintConfig();
     window.open(`/api/sales/${id}/pdf?${buildPdfParams(size, true)}`, '_blank');
   };
 
   const downloadPdfFile = async (size: 'A4' | 'A5' | '80MM' | '58MM') => {
+    await flushPrintConfig();
     const resp = await api.get(`/sales/${id}/pdf?${buildPdfParams(size, false)}&download=1`, {
       responseType: 'blob',
     });
@@ -1702,6 +1754,7 @@ export const InvoiceDetailPage: React.FC = () => {
         ...(printCfg.customCompanyAddress !== null
           ? { customCompanyAddress: printCfg.customCompanyAddress }
           : {}),
+        ...(printCfg.customLogo ? { customLogo: printCfg.customLogo } : {}),
       });
       return data;
     },
@@ -1896,51 +1949,114 @@ export const InvoiceDetailPage: React.FC = () => {
               className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md w-full sm:w-52 focus:outline-none focus:border-[#0f2942]"
             />
           </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleLogoUpload}
+            />
+            <button
+              type="button"
+              onClick={() => logoInputRef.current?.click()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-[#0f2942]" />
+              {printCfg.customLogo ? 'Change Logo' : 'Add Logo'}
+            </button>
+            {printCfg.customLogo && (
+              <button
+                type="button"
+                onClick={() => updatePrintCfg((c) => ({ ...c, customLogo: null }))}
+                title="Remove logo"
+                className="inline-flex items-center gap-0.5 px-2 py-1 text-xs text-red-600 bg-white border border-red-200 rounded-md hover:bg-red-50 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> Remove
+              </button>
+            )}
+          </div>
         </div>
       </Card>
 
       {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
       <Card className={`print-container p-3.5 sm:p-6 mx-auto ${paperSize === 'A5' ? 'max-w-xl text-xs' : 'max-w-4xl text-sm'}`}>
         <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start border-b-2 border-[#0f2942] pb-4 mb-4 gap-3 sm:gap-4">
-          <div className="flex-1 min-w-0">
-            <input
-              type="text"
-              value={printCfg.showCompany ? displayCompanyName : ''}
-              onChange={(e) => {
-                const val = e.target.value;
-                updatePrintCfg((c) => ({
-                  ...c,
-                  customCompanyName: val,
-                  showCompany: val.trim() ? true : c.showCompany,
-                }));
-              }}
-              placeholder="Enter your business name"
-              title="Click to edit business name"
-              className={`text-lg font-bold text-[#0f2942] placeholder:text-slate-400 placeholder:font-medium bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full ${!printCfg.showCompany || !displayCompanyName.trim() ? 'print:hidden' : ''
-                }`}
-            />
-            <input
-              type="text"
-              value={printCfg.showCompany ? displayCompanyAddress : ''}
-              onChange={(e) => {
-                const val = e.target.value;
-                updatePrintCfg((c) => ({
-                  ...c,
-                  customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
-                  customCompanyAddress: val,
-                  showCompany: val.trim() ? true : c.showCompany,
-                }));
-              }}
-              placeholder="Enter your address"
-              title="Click to edit business address & phone"
-              className={`text-xs text-slate-600 placeholder:text-slate-400 bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full mt-1 ${!printCfg.showCompany || !displayCompanyAddress.trim() ? 'print:hidden' : ''
-                }`}
-            />
-            {printCfg.showCompany && printCfg.showGst && (
-              <p className="text-xs text-slate-700 mt-0.5">
-                GSTIN: <strong>{company?.gstin}</strong> · State: {company?.state} ({company?.stateCode})
-              </p>
+          <div className="flex-1 min-w-0 flex items-start gap-3">
+            {printCfg.showCompany && printCfg.customLogo ? (
+              <div className="relative group shrink-0">
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  title="Click to change logo"
+                  className="block rounded-lg border border-slate-200 bg-white p-1 hover:border-[#0f2942] cursor-pointer print:border-none print:p-0"
+                >
+                  <img
+                    src={printCfg.customLogo}
+                    alt="Business logo"
+                    className="w-14 h-14 object-contain rounded"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updatePrintCfg((c) => ({ ...c, customLogo: null }))}
+                  title="Remove logo"
+                  className="no-print absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow hover:bg-red-700 cursor-pointer"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => logoInputRef.current?.click()}
+                title="Click to upload business logo"
+                className="no-print w-16 h-14 shrink-0 border border-dashed border-slate-300 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-400 hover:border-[#0f2942] hover:text-[#0f2942] hover:bg-slate-50 transition cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4" />
+                <span>Add Logo</span>
+              </button>
             )}
+            <div className="flex-1 min-w-0">
+              <input
+                type="text"
+                value={printCfg.showCompany ? displayCompanyName : ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  updatePrintCfg((c) => ({
+                    ...c,
+                    customCompanyName: val,
+                    showCompany: val.trim() ? true : c.showCompany,
+                  }));
+                }}
+                placeholder="Enter your business name"
+                title="Click to edit business name"
+                className={`text-lg font-bold text-[#0f2942] placeholder:text-slate-400 placeholder:font-medium bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full ${!printCfg.showCompany || !displayCompanyName.trim() ? 'print:hidden' : ''
+                  }`}
+              />
+              <input
+                type="text"
+                value={printCfg.showCompany ? displayCompanyAddress : ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  updatePrintCfg((c) => ({
+                    ...c,
+                    customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+                    customCompanyAddress: val,
+                    showCompany: val.trim() ? true : c.showCompany,
+                  }));
+                }}
+                placeholder="Enter your address"
+                title="Click to edit business address & phone"
+                className={`text-xs text-slate-600 placeholder:text-slate-400 bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full mt-1 ${!printCfg.showCompany || !displayCompanyAddress.trim() ? 'print:hidden' : ''
+                  }`}
+              />
+              {printCfg.showCompany && printCfg.showGst && (
+                <p className="text-xs text-slate-700 mt-0.5">
+                  GSTIN: <strong>{company?.gstin}</strong> · State: {company?.state} ({company?.stateCode})
+                </p>
+              )}
+            </div>
           </div>
           <div className="text-left sm:text-right print:text-right shrink-0">
             <div className="inline-block px-3 py-1 bg-[#0f2942] text-white text-xs font-bold uppercase rounded">

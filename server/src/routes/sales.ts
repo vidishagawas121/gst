@@ -867,10 +867,16 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
       : typeof savedCfg.customCompanyAddress === 'string'
         ? savedCfg.customCompanyAddress.trim()
         : undefined;
+  const customLogo =
+    typeof params.customLogo === 'string'
+      ? params.customLogo
+      : typeof savedCfg.customLogo === 'string'
+        ? savedCfg.customLogo
+        : undefined;
   const defaultShowCompany =
     typeof savedCfg.showCompany === 'boolean'
       ? savedCfg.showCompany
-      : showGst || Boolean(customCompanyName);
+      : showGst || Boolean(customCompanyName) || Boolean(customLogo);
   const showCompany = parseBoolParam(params.showCompany, defaultShowCompany);
 
   const printOpts = {
@@ -885,6 +891,7 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
     showCompany,
     customCompanyName,
     customCompanyAddress,
+    customLogo,
   };
 
   const pdfBuffer = await generateDocumentPdfBuffer(
@@ -936,6 +943,7 @@ const printConfigZod = z.object({
   showCompany: z.boolean(),
   customCompanyName: z.string().nullable().optional().default(null),
   customCompanyAddress: z.string().nullable().optional().default(null),
+  customLogo: z.string().max(1_000_000).nullable().optional().default(null),
 });
 
 router.patch(

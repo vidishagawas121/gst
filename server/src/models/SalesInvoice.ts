@@ -26,6 +26,7 @@ export interface ISalesInvoice extends Document {
     showCompany?: boolean;
     customCompanyName?: string | null;
     customCompanyAddress?: string | null;
+    customLogo?: string | null;
   };
   paymentMode: 'CASH' | 'CREDIT';
   salesman?: string;
@@ -111,6 +112,7 @@ const SalesInvoiceSchema = new Schema<ISalesInvoice>(
       showCompany: { type: Boolean },
       customCompanyName: { type: String, default: null },
       customCompanyAddress: { type: String, default: null },
+      customLogo: { type: String, default: null },
     },
     paymentMode: { type: String, enum: ['CASH', 'CREDIT'], default: 'CREDIT' },
     salesman: { type: String, default: '' },

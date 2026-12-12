@@ -16,6 +16,7 @@ export interface PdfPrintOptions {
   showCompany?: boolean;
   customCompanyName?: string;
   customCompanyAddress?: string;
+  customLogo?: string;
 }
 
 export interface PrintableDocument {
@@ -93,6 +94,18 @@ export function generateDocumentPdfBuffer(
   const defaultAddr = [company?.addressLine1, company?.addressLine2].filter(Boolean).join(', ');
   const effectiveCompanyAddress = hasCustomAddress ? customCompanyAddress : isCustomName ? '' : defaultAddr;
 
+  let customLogoBuf: Buffer | null = null;
+  if (typeof printOptions?.customLogo === 'string' && printOptions.customLogo.startsWith('data:image/')) {
+    const b64 = printOptions.customLogo.split(',')[1];
+    if (b64) {
+      try {
+        customLogoBuf = Buffer.from(b64, 'base64');
+      } catch {
+        customLogoBuf = null;
+      }
+    }
+  }
+
   if (paperSize === '80MM' || paperSize === '58MM') {
     const receiptWidth = paperSize === '58MM' ? 164 : 226;
     return new Promise((resolve, reject) => {
@@ -107,6 +120,14 @@ export function generateDocumentPdfBuffer(
 
       const w = receiptWidth - 20;
       if (showCompany) {
+        if (customLogoBuf) {
+          try {
+            doc.image(customLogoBuf, (receiptWidth - 36) / 2, doc.y, { fit: [36, 36], align: 'center' });
+            doc.moveDown(2.6);
+          } catch {
+            // ignore invalid image
+          }
+        }
         if (effectiveCompanyName) {
           doc.font('Helvetica-Bold').fontSize(paperSize === '58MM' ? 9 : 11).text(effectiveCompanyName, { align: 'center', width: w });
         }
@@ -166,17 +187,27 @@ export function generateDocumentPdfBuffer(
         path.resolve(process.cwd(), '../..', 'LOGO.jpg'),
       ];
       const logoPath = logoCandidates.find((p) => fs.existsSync(p));
-      const hasLogo = !isCustomName && Boolean(effectiveCompanyName) && Boolean(logoPath);
-      if (hasLogo && logoPath) {
+      const useCustomLogo = Boolean(customLogoBuf);
+      const useDefaultLogo = !useCustomLogo && !isCustomName && Boolean(effectiveCompanyName) && Boolean(logoPath);
+      const hasLogo = useCustomLogo || useDefaultLogo;
+      const logoSize = isSmall ? 38 : 50;
+      const headerTopY = doc.y;
+      if (useCustomLogo && customLogoBuf) {
         try {
-          doc.image(logoPath, left, doc.y, { width: isSmall ? 36 : 48 });
+          doc.image(customLogoBuf, left, headerTopY, { fit: [logoSize, logoSize] });
+        } catch {
+          // ignore invalid image
+        }
+      } else if (useDefaultLogo && logoPath) {
+        try {
+          doc.image(logoPath, left, headerTopY, { width: isSmall ? 36 : 48 });
         } catch {
           // ignore invalid image
         }
       }
 
-      const textX = hasLogo ? left + 56 : left;
-      const textW = hasLogo ? pageW - 56 : pageW;
+      const textX = hasLogo ? left + (isSmall ? 46 : 58) : left;
+      const textW = hasLogo ? pageW - (isSmall ? 46 : 58) : pageW;
 
       if (effectiveCompanyName) {
         doc
@@ -202,6 +233,9 @@ export function generateDocumentPdfBuffer(
             textX,
             doc.y + 1,
           );
+      }
+      if (hasLogo) {
+        doc.y = Math.max(doc.y, headerTopY + logoSize + 4);
       }
       doc.moveDown(0.6);
     }

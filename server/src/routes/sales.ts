@@ -1,0 +1,1331 @@
+import { Router } from 'express';
+import { Types } from 'mongoose';
+import { z } from 'zod';
+import fs from 'fs';
+import path from 'path';
+import { env } from '../config/env.js';
+import { SalesInvoice } from '../models/SalesInvoice.js';
+import { SalesReturn } from '../models/SalesReturn.js';
+import { DeliveryChallan, Estimate, Quotation } from '../models/Quotation.js';
+import { Company } from '../models/Company.js';
+import { Customer } from '../models/Customer.js';
+import { Product } from '../models/Product.js';
+import { NotificationLog, Setting } from '../models/SystemModels.js';
+import { Receipt } from '../models/AccountingModels.js';
+import { authenticate, requireContext, requirePermission } from '../middleware/auth.js';
+import { runWithTransaction } from '../config/db.js';
+import { getNextSequence } from '../services/counterService.js';
+import { applyStockChanges } from '../services/stockService.js';
+import { recordBalancedJournal, recordCustomerLedger } from '../services/ledgerService.js';
+import { logAudit } from '../services/auditService.js';
+import { generateDocumentPdfBuffer } from '../services/pdfService.js';
+import { AppError, asyncHandler } from '../utils/errors.js';
+import { calculateInvoiceTotals, round2 } from '../utils/gstCalculator.js';
+import { numberToWordsINR } from '../utils/numberToWords.js';
+
+const router = Router();
+router.use(authenticate, requireContext);
+
+const lineItemZod = z.object({
+  productId: z.string().optional(),
+  productCode: z.string().optional().default(''),
+  barcode: z.string().optional().default(''),
+  productName: z.string().min(1),
+  hsnCode: z.string().optional().default(''),
+  isService: z.boolean().optional().default(false),
+  unit: z.string().optional().default('Sq.Mtr.'),
+  mrp: z.coerce.number().optional().default(0),
+  batchNo: z.string().optional().default(''),
+  expiryDate: z.string().optional().or(z.date()).optional(),
+  serialNumbers: z.array(z.string()).optional().default([]),
+  warrantyMonths: z.coerce.number().optional().default(0),
+  sizeA: z.coerce.number().optional().default(0),
+  sizeB: z.coerce.number().optional().default(0),
+  sizeC: z.coerce.number().optional().default(0),
+  quantity: z.coerce.number().positive(),
+  freeQuantity: z.coerce.number().optional().default(0),
+  useSqMtr: z.boolean().optional(),
+  rate: z.coerce.number().min(0),
+  purchaseRate: z.coerce.number().optional().default(0),
+  discountPercent: z.coerce.number().optional().default(0),
+  discountAmount: z.coerce.number().optional().default(0),
+  additionalDiscountPercent: z.coerce.number().optional().default(0),
+  additionalDiscountAmount: z.coerce.number().optional().default(0),
+  gstPercent: z.coerce.number().min(0).default(18),
+  warehouseId: z.string().optional(),
+});
+
+const salesInvoiceZod = z.object({
+  invoiceDate: z.string().optional(),
+  customerId: z.string().optional(),
+  customerCode: z.string().optional().default(''),
+  customerName: z.string().min(1),
+  customerGstin: z.string().optional().default(''),
+  billingAddress: z.string().optional().default(''),
+  state: z.string().optional().default('Maharashtra'),
+  stateCode: z.string().optional().default('27'),
+  billType: z.enum(['GST', 'NON_GST']).optional().default('GST'),
+  showGstInPrint: z.boolean().optional(),
+  paymentMode: z.enum(['CASH', 'CREDIT']).default('CREDIT'),
+  salesman: z.string().optional().default(''),
+  site: z.string().optional().default(''),
+  deliveryAddress: z.string().optional().default(''),
+  deliveryAt: z.string().optional().default(''),
+  vehicleNo: z.string().optional().default(''),
+  transport: z.string().optional().default(''),
+  cartage: z.coerce.number().optional().default(0),
+  dcNo: z.string().optional().default(''),
+  dcDate: z.string().optional(),
+  consigneeName: z.string().optional().default(''),
+  consigneeAddress: z.string().optional().default(''),
+  consigneeState: z.string().optional().default(''),
+  consigneeGstin: z.string().optional().default(''),
+  consigneePlace: z.string().optional().default(''),
+  insurancePolicy: z.string().optional().default(''),
+  note: z.string().optional().default(''),
+  headerDiscountPercent: z.coerce.number().optional().default(0),
+  headerDiscountAmount: z.coerce.number().optional().default(0),
+  advance: z.coerce.number().optional().default(0),
+  status: z.enum(['DRAFT', 'FINALIZED']).optional().default('FINALIZED'),
+  sourceDocType: z.enum(['QUOTATION', 'ESTIMATE', 'CHALLAN']).optional(),
+  sourceDocId: z.string().optional(),
+  isRecurring: z.boolean().optional().default(false),
+  recurrenceInterval: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
+  nextBillingDate: z.string().optional(),
+  items: z.array(lineItemZod).min(1),
+});
+
+async function enrichLineItemsWithProductCost(companyId: Types.ObjectId, items: z.infer<typeof lineItemZod>[]) {
+  const result = [];
+  for (const item of items) {
+    let purchaseRate = item.purchaseRate || 0;
+    if (item.productId && Types.ObjectId.isValid(item.productId) && !purchaseRate) {
+      const prod = await Product.findOne({ _id: item.productId, companyId }).select('purchaseRate').lean();
+      if (prod) purchaseRate = prod.purchaseRate || 0;
+    }
+    result.push({ ...item, purchaseRate });
+  }
+  return result;
+}
+
+async function finalizeSalesEffects(params: {
+  invoice: any;
+  companyId: Types.ObjectId;
+  financialYearId: Types.ObjectId;
+  userId: Types.ObjectId;
+  allowNegativeStock: boolean;
+  trackInventory?: boolean;
+  session?: any;
+}) {
+  const { invoice } = params;
+  // 1. Deduct stock (skip services or if company profile disables inventory tracking or converted from challan)
+  let skipStock = params.trackInventory === false;
+  if (!skipStock && invoice.sourceDocType === 'CHALLAN' && invoice.sourceDocId) {
+    const ch = await DeliveryChallan.findById(invoice.sourceDocId).session(params.session || null).lean();
+    if (ch?.stockDeducted) skipStock = true;
+  }
+
+  if (!skipStock) {
+    const stockItems = invoice.items.filter((it: any) => !it.isService);
+    if (stockItems.length > 0) {
+      await applyStockChanges({
+        companyId: params.companyId,
+        financialYearId: params.financialYearId,
+        items: stockItems.map((it: any) => ({
+          productId: it.productId,
+          warehouseId: it.warehouseId,
+          quantity: (Number(it.quantity) || 0) + (Number(it.freeQuantity) || 0),
+          sqMtr: it.sqMtr,
+        })),
+        direction: 'OUT',
+        transactionType: 'SALE',
+        referenceType: 'SALES_INVOICE',
+        referenceId: invoice._id,
+        referenceNo: invoice.invoiceNumber,
+        date: invoice.invoiceDate,
+        userId: params.userId,
+        allowNegativeStock: params.allowNegativeStock,
+        session: params.session,
+      });
+    }
+  }
+
+  // Remove sold Serial/IMEI numbers from Product.serialNumbers if tracked
+  for (const it of invoice.items) {
+    if (it.productId && Array.isArray(it.serialNumbers) && it.serialNumbers.length > 0) {
+      await Product.updateOne(
+        { _id: it.productId, companyId: params.companyId },
+        { $pull: { serialNumbers: { $in: it.serialNumbers } } },
+        params.session ? { session: params.session } : undefined,
+      );
+    }
+  }
+
+  // 2. Customer ledger entry (Dr for invoice)
+  await recordCustomerLedger({
+    companyId: params.companyId,
+    financialYearId: params.financialYearId,
+    customerId: invoice.customerId,
+    customerName: invoice.customerName,
+    date: invoice.invoiceDate,
+    entryType: 'Dr',
+    amount: invoice.grandTotal,
+    referenceType: 'SALES_INVOICE',
+    referenceId: invoice._id,
+    referenceNo: invoice.invoiceNumber,
+    paymentMode: invoice.paymentMode,
+    site: invoice.site,
+    narration: `Sales Invoice ${invoice.invoiceNumber}`,
+    userId: params.userId,
+    session: params.session,
+  });
+
+  // If CASH or advance paid immediately, also record Cr receipt
+  const immediatePaid =
+    invoice.paymentMode === 'CASH' ? invoice.grandTotal : Math.min(invoice.grandTotal, invoice.advance || 0);
+  if (immediatePaid > 0) {
+    const { formattedNumber: recNo } = await getNextSequence(
+      params.companyId,
+      params.financialYearId,
+      'RECEIPT',
+      'REC',
+      params.session,
+    );
+    await Receipt.create(
+      [
+        {
+          companyId: params.companyId,
+          financialYearId: params.financialYearId,
+          receiptNumber: recNo,
+          receiptDate: invoice.invoiceDate,
+          customerId: invoice.customerId,
+          partyName: invoice.customerName,
+          amount: immediatePaid,
+          paymentMode: 'CASH',
+          salesInvoiceId: invoice._id,
+          site: invoice.site,
+          narration: `Receipt against ${invoice.invoiceNumber}`,
+          createdBy: params.userId,
+        },
+      ],
+      params.session ? { session: params.session } : undefined,
+    );
+
+    await recordCustomerLedger({
+      companyId: params.companyId,
+      financialYearId: params.financialYearId,
+      customerId: invoice.customerId,
+      customerName: invoice.customerName,
+      date: invoice.invoiceDate,
+      entryType: 'Cr',
+      amount: immediatePaid,
+      referenceType: 'RECEIPT',
+      referenceId: invoice._id,
+      referenceNo: recNo,
+      paymentMode: 'CASH',
+      site: invoice.site,
+      narration: `Payment received against ${invoice.invoiceNumber}`,
+      userId: params.userId,
+      session: params.session,
+    });
+  }
+
+  // 3. Balanced accounting journal entry
+  const receivableAcc = invoice.paymentMode === 'CASH' ? 'Cash-in-Hand' : `Customer: ${invoice.customerName}`;
+  await recordBalancedJournal({
+    companyId: params.companyId,
+    financialYearId: params.financialYearId,
+    date: invoice.invoiceDate,
+    sourceModule: 'SALES_INVOICE',
+    sourceId: invoice._id,
+    narration: `Sales Invoice ${invoice.invoiceNumber} - ${invoice.customerName}`,
+    lines: [
+      { accountName: receivableAcc, accountType: 'ASSET', debit: invoice.grandTotal, credit: 0 },
+      {
+        accountName: 'Sales Revenue',
+        accountType: 'INCOME',
+        debit: 0,
+        credit: round2(invoice.taxableTotal - (invoice.headerDiscountAmount || 0) + (invoice.cartage || 0) + (invoice.roundOff || 0)),
+      },
+      { accountName: 'Output CGST', accountType: 'TAX', debit: 0, credit: invoice.cgstTotal },
+      { accountName: 'Output SGST', accountType: 'TAX', debit: 0, credit: invoice.sgstTotal },
+      { accountName: 'Output IGST', accountType: 'TAX', debit: 0, credit: invoice.igstTotal },
+    ],
+    userId: params.userId,
+    session: params.session,
+  });
+}
+
+// Preview calculation
+router.post(
+  '/calculate',
+  asyncHandler(async (req, res) => {
+    const company = await Company.findById(req.companyId).lean();
+    const setting = await Setting.findOne({ companyId: req.companyId }).lean();
+    const isNonGst = req.body.billType === 'NON_GST';
+    const rawItems = (req.body.items || []).map((it: any) => (isNonGst ? { ...it, gstPercent: 0 } : it));
+    const calc = calculateInvoiceTotals({
+      items: rawItems,
+      companyStateCode: company?.stateCode || '27',
+      placeOfSupplyStateCode: req.body.stateCode || company?.stateCode || '27',
+      headerDiscountPercent: Number(req.body.headerDiscountPercent) || 0,
+      headerDiscountAmount: Number(req.body.headerDiscountAmount) || 0,
+      cartage: Number(req.body.cartage) || 0,
+      advance: Number(req.body.advance) || 0,
+      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
+    });
+    res.json({
+      success: true,
+      data: { ...calc, billType: isNonGst ? 'NON_GST' : 'GST', amountInWords: numberToWordsINR(calc.grandTotal) },
+    });
+  }),
+);
+
+// List Sales Invoices
+router.get(
+  '/',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const search = String(req.query.search || '').trim();
+    const status = String(req.query.status || '').trim();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+
+    const filter: Record<string, unknown> = {
+      companyId: req.companyId,
+      financialYearId: req.financialYearId,
+    };
+    if (status) filter.status = status;
+    if (req.query.billType) filter.billType = req.query.billType;
+    if (req.query.customerId) filter.customerId = req.query.customerId;
+    if (req.query.from || req.query.to) {
+      filter.invoiceDate = {
+        ...(req.query.from ? { $gte: new Date(String(req.query.from)) } : {}),
+        ...(req.query.to ? { $lte: new Date(String(req.query.to) + 'T23:59:59.999Z') } : {}),
+      };
+    }
+    if (search) {
+      filter.$or = [
+        { invoiceNumber: { $regex: search, $options: 'i' } },
+        { customerName: { $regex: search, $options: 'i' } },
+        { customerGstin: { $regex: search, $options: 'i' } },
+        { site: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      SalesInvoice.find(filter).sort({ invoiceDate: -1, invoiceSeq: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      SalesInvoice.countDocuments(filter),
+    ]);
+    res.json({ success: true, data: items, total, page, limit });
+  }),
+);
+
+// Warranty / Serial / IMEI Lookup
+router.get(
+  '/warranty-lookup',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const serial = String(req.query.serial || '').trim();
+    if (!serial) throw new AppError('Serial or IMEI number is required', 400);
+    const invoices = await SalesInvoice.find({
+      companyId: req.companyId,
+      status: 'FINALIZED',
+      'items.serialNumbers': { $regex: serial, $options: 'i' },
+    })
+      .sort({ invoiceDate: -1 })
+      .lean();
+    res.json({ success: true, data: invoices });
+  }),
+);
+
+// Recurring Invoices Due (Services Profile)
+router.get(
+  '/recurring/due',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const now = new Date();
+    const list = await SalesInvoice.find({
+      companyId: req.companyId,
+      isRecurring: true,
+      status: 'FINALIZED',
+      nextBillingDate: { $lte: now },
+    })
+      .sort({ nextBillingDate: 1 })
+      .lean();
+    res.json({ success: true, data: list });
+  }),
+);
+
+router.post(
+  '/recurring/generate/:id',
+  requirePermission('sales', 'create'),
+  asyncHandler(async (req, res) => {
+    const template = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId, isRecurring: true });
+    if (!template) throw new AppError('Recurring invoice template not found', 404);
+    const company = await Company.findById(req.companyId).lean();
+    const setting = await Setting.findOne({ companyId: req.companyId }).lean();
+
+    const calcNextDate = (from: Date, interval?: string) => {
+      const d = new Date(from);
+      if (interval === 'YEARLY') d.setFullYear(d.getFullYear() + 1);
+      else if (interval === 'QUARTERLY') d.setMonth(d.getMonth() + 3);
+      else d.setMonth(d.getMonth() + 1);
+      return d;
+    };
+
+    const created = await runWithTransaction(async (session) => {
+      const prefix = setting?.invoiceSettings?.prefix || company?.invoicePrefix || 'INV';
+      const { seq, formattedNumber } = await getNextSequence(req.companyId!, req.financialYearId!, 'SALES_INVOICE', prefix, session);
+      const billDate = new Date();
+
+      const [inv] = await SalesInvoice.create(
+        [
+          {
+            companyId: req.companyId,
+            financialYearId: req.financialYearId,
+            invoiceNumber: formattedNumber,
+            invoiceSeq: seq,
+            invoiceDate: billDate,
+            customerId: template.customerId,
+            customerCode: template.customerCode,
+            customerName: template.customerName,
+            customerGstin: template.customerGstin,
+            billingAddress: template.billingAddress,
+            state: template.state,
+            stateCode: template.stateCode,
+            supplyType: template.supplyType,
+            billType: template.billType,
+            showGstInPrint: template.showGstInPrint,
+            paymentMode: template.paymentMode,
+            site: template.site,
+            note: template.note,
+            items: template.items,
+            slabBreakdown: template.slabBreakdown,
+            grossTotal: template.grossTotal,
+            taxableTotal: template.taxableTotal,
+            cgstTotal: template.cgstTotal,
+            sgstTotal: template.sgstTotal,
+            igstTotal: template.igstTotal,
+            taxTotal: template.taxTotal,
+            roundOff: template.roundOff,
+            grandTotal: template.grandTotal,
+            paidAmount: 0,
+            balanceAmount: template.grandTotal,
+            amountInWords: template.amountInWords,
+            status: 'FINALIZED',
+            isRecurring: false,
+            createdBy: new Types.ObjectId(req.user!.userId),
+          },
+        ],
+        session ? { session } : undefined,
+      );
+
+      template.nextBillingDate = calcNextDate(template.nextBillingDate || billDate, template.recurrenceInterval);
+      await template.save({ session });
+
+      await finalizeSalesEffects({
+        invoice: inv,
+        companyId: req.companyId!,
+        financialYearId: req.financialYearId!,
+        userId: new Types.ObjectId(req.user!.userId),
+        allowNegativeStock: true,
+        trackInventory: company?.businessType !== 'SERVICES',
+        session,
+      });
+
+      return inv;
+    });
+
+    res.status(201).json({ success: true, data: created });
+  }),
+);
+
+router.get(
+  '/:id',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const doc = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+    if (!doc) throw new AppError('Sales invoice not found', 404);
+    res.json({ success: true, data: doc });
+  }),
+);
+
+router.post(
+  '/',
+  requirePermission('sales', 'create'),
+  asyncHandler(async (req, res) => {
+    const body = salesInvoiceZod.parse(req.body);
+    const company = await Company.findById(req.companyId).lean();
+    const setting = await Setting.findOne({ companyId: req.companyId }).lean();
+
+    const isNonGst = body.billType === 'NON_GST';
+    const itemsWithCost = await enrichLineItemsWithProductCost(
+      req.companyId!,
+      body.items.map((it) => (isNonGst ? { ...it, gstPercent: 0 } : it)),
+    );
+    const calc = calculateInvoiceTotals({
+      items: itemsWithCost,
+      companyStateCode: company?.stateCode || '27',
+      placeOfSupplyStateCode: body.stateCode || company?.stateCode || '27',
+      headerDiscountPercent: body.headerDiscountPercent,
+      headerDiscountAmount: body.headerDiscountAmount,
+      cartage: body.cartage,
+      advance: body.advance,
+      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
+    });
+
+    const created = await runWithTransaction(async (session) => {
+      const prefix = setting?.invoiceSettings?.prefix || company?.invoicePrefix || 'INV';
+      const { seq, formattedNumber } = await getNextSequence(
+        req.companyId!,
+        req.financialYearId!,
+        'SALES_INVOICE',
+        prefix,
+        session,
+      );
+
+      const paidAmount =
+        body.status === 'FINALIZED'
+          ? body.paymentMode === 'CASH'
+            ? calc.grandTotal
+            : Math.min(calc.grandTotal, body.advance || 0)
+          : 0;
+
+      const [inv] = await SalesInvoice.create(
+        [
+          {
+            companyId: req.companyId,
+            financialYearId: req.financialYearId,
+            invoiceNumber: formattedNumber,
+            invoiceSeq: seq,
+            invoiceDate: body.invoiceDate ? new Date(body.invoiceDate) : new Date(),
+            customerId: body.customerId && Types.ObjectId.isValid(body.customerId) ? body.customerId : undefined,
+            customerCode: body.customerCode,
+            customerName: body.customerName,
+            customerGstin: body.customerGstin,
+            billingAddress: body.billingAddress,
+            state: body.state,
+            stateCode: body.stateCode,
+            supplyType: calc.supplyType,
+            billType: body.billType,
+            showGstInPrint: body.showGstInPrint ?? !isNonGst,
+            paymentMode: body.paymentMode,
+            salesman: body.salesman,
+            site: body.site,
+            deliveryAddress: body.deliveryAddress,
+            deliveryAt: body.deliveryAt,
+            vehicleNo: body.vehicleNo,
+            transport: body.transport,
+            cartage: calc.cartage,
+            dcNo: body.dcNo,
+            dcDate: body.dcDate ? new Date(body.dcDate) : undefined,
+            consigneeName: body.consigneeName,
+            consigneeAddress: body.consigneeAddress,
+            consigneeState: body.consigneeState,
+            consigneeGstin: body.consigneeGstin,
+            consigneePlace: body.consigneePlace,
+            insurancePolicy: body.insurancePolicy,
+            note: body.note,
+            items: calc.items,
+            slabBreakdown: calc.slabBreakdown,
+            grossTotal: calc.grossTotal,
+            itemDiscountTotal: calc.itemDiscountTotal,
+            headerDiscountPercent: body.headerDiscountPercent,
+            headerDiscountAmount: calc.headerDiscountAmount,
+            taxableTotal: calc.taxableTotal,
+            cgstTotal: calc.cgstTotal,
+            sgstTotal: calc.sgstTotal,
+            igstTotal: calc.igstTotal,
+            taxTotal: calc.taxTotal,
+            roundOff: calc.roundOff,
+            grandTotal: calc.grandTotal,
+            advance: calc.advance,
+            paidAmount,
+            balanceAmount: round2(calc.grandTotal - paidAmount),
+            estimatedProfit: calc.estimatedProfit,
+            amountInWords: numberToWordsINR(calc.grandTotal),
+            status: body.status,
+            sourceDocType: body.sourceDocType,
+            sourceDocId: body.sourceDocId && Types.ObjectId.isValid(body.sourceDocId) ? body.sourceDocId : undefined,
+            isRecurring: body.isRecurring,
+            recurrenceInterval: body.isRecurring ? body.recurrenceInterval || 'MONTHLY' : undefined,
+            nextBillingDate: body.isRecurring
+              ? body.nextBillingDate
+                ? new Date(body.nextBillingDate)
+                : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+              : undefined,
+            createdBy: new Types.ObjectId(req.user!.userId),
+          },
+        ],
+        session ? { session } : undefined,
+      );
+
+      if (body.status === 'FINALIZED') {
+        await finalizeSalesEffects({
+          invoice: inv,
+          companyId: req.companyId!,
+          financialYearId: req.financialYearId!,
+          userId: new Types.ObjectId(req.user!.userId),
+          allowNegativeStock: setting?.inventorySettings?.allowNegativeStock ?? true,
+          trackInventory: company?.businessType !== 'SERVICES',
+          session,
+        });
+      }
+
+      if (body.sourceDocType === 'QUOTATION' && body.sourceDocId) {
+        await Quotation.findByIdAndUpdate(
+          body.sourceDocId,
+          { status: 'CONVERTED', convertedInvoiceId: inv._id },
+          { session },
+        );
+      } else if (body.sourceDocType === 'ESTIMATE' && body.sourceDocId) {
+        await Estimate.findByIdAndUpdate(
+          body.sourceDocId,
+          { status: 'CONVERTED', convertedInvoiceId: inv._id },
+          { session },
+        );
+      } else if (body.sourceDocType === 'CHALLAN' && body.sourceDocId) {
+        await DeliveryChallan.findByIdAndUpdate(
+          body.sourceDocId,
+          { status: 'CONVERTED', convertedInvoiceId: inv._id },
+          { session },
+        );
+      }
+
+      await logAudit({
+        req,
+        action: 'CREATE',
+        module: 'sales',
+        recordId: String(inv._id),
+        updatedValues: { invoiceNumber: inv.invoiceNumber, grandTotal: inv.grandTotal, status: inv.status },
+        session,
+      });
+
+      return inv;
+    });
+
+    res.status(201).json({ success: true, data: created });
+  }),
+);
+
+// Update Draft Invoice (finalized invoices cannot be silently modified)
+router.put(
+  '/:id',
+  requirePermission('sales', 'edit'),
+  asyncHandler(async (req, res) => {
+    const existing = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId });
+    if (!existing) throw new AppError('Invoice not found', 404);
+    if (existing.status !== 'DRAFT') {
+      throw new AppError('Only DRAFT invoices can be edited directly. Use Cancel/Reversal or Credit Note for finalized invoices.', 400);
+    }
+
+    const body = salesInvoiceZod.parse(req.body);
+    const company = await Company.findById(req.companyId).lean();
+    const setting = await Setting.findOne({ companyId: req.companyId }).lean();
+    const isNonGst = body.billType === 'NON_GST';
+    const itemsWithCost = await enrichLineItemsWithProductCost(
+      req.companyId!,
+      body.items.map((it) => (isNonGst ? { ...it, gstPercent: 0 } : it)),
+    );
+    const calc = calculateInvoiceTotals({
+      items: itemsWithCost,
+      companyStateCode: company?.stateCode || '27',
+      placeOfSupplyStateCode: body.stateCode || company?.stateCode || '27',
+      headerDiscountPercent: body.headerDiscountPercent,
+      headerDiscountAmount: body.headerDiscountAmount,
+      cartage: body.cartage,
+      advance: body.advance,
+      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
+    });
+
+    const updated = await runWithTransaction(async (session) => {
+      const paidAmount =
+        body.status === 'FINALIZED'
+          ? body.paymentMode === 'CASH'
+            ? calc.grandTotal
+            : Math.min(calc.grandTotal, body.advance || 0)
+          : 0;
+
+      Object.assign(existing, {
+        ...body,
+        showGstInPrint: body.showGstInPrint ?? !isNonGst,
+        invoiceDate: body.invoiceDate ? new Date(body.invoiceDate) : existing.invoiceDate,
+        dcDate: body.dcDate ? new Date(body.dcDate) : undefined,
+        supplyType: calc.supplyType,
+        items: calc.items,
+        slabBreakdown: calc.slabBreakdown,
+        grossTotal: calc.grossTotal,
+        itemDiscountTotal: calc.itemDiscountTotal,
+        headerDiscountAmount: calc.headerDiscountAmount,
+        taxableTotal: calc.taxableTotal,
+        cgstTotal: calc.cgstTotal,
+        sgstTotal: calc.sgstTotal,
+        igstTotal: calc.igstTotal,
+        taxTotal: calc.taxTotal,
+        roundOff: calc.roundOff,
+        grandTotal: calc.grandTotal,
+        advance: calc.advance,
+        paidAmount,
+        balanceAmount: round2(calc.grandTotal - paidAmount),
+        estimatedProfit: calc.estimatedProfit,
+        amountInWords: numberToWordsINR(calc.grandTotal),
+      });
+      await existing.save({ session });
+
+      if (body.status === 'FINALIZED') {
+        await finalizeSalesEffects({
+          invoice: existing,
+          companyId: req.companyId!,
+          financialYearId: req.financialYearId!,
+          userId: new Types.ObjectId(req.user!.userId),
+          allowNegativeStock: setting?.inventorySettings?.allowNegativeStock ?? true,
+          session,
+        });
+      }
+
+      await logAudit({ req, action: 'UPDATE', module: 'sales', recordId: String(existing._id), session });
+      return existing;
+    });
+
+    res.json({ success: true, data: updated });
+  }),
+);
+
+// Cancel Invoice with atomic Stock & Ledger Reversal
+router.post(
+  '/:id/cancel',
+  requirePermission('sales', 'delete'),
+  asyncHandler(async (req, res) => {
+    const { reason } = z.object({ reason: z.string().min(2).default('Cancelled by user') }).parse(req.body || {});
+    const invoice = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId });
+    if (!invoice) throw new AppError('Invoice not found', 404);
+    if (invoice.status === 'CANCELLED') throw new AppError('Invoice is already cancelled', 400);
+
+    await runWithTransaction(async (session) => {
+      const wasFinalized = invoice.status === 'FINALIZED';
+      invoice.status = 'CANCELLED';
+      invoice.cancellationReason = reason;
+      invoice.cancelledAt = new Date();
+      invoice.cancelledBy = new Types.ObjectId(req.user!.userId);
+      await invoice.save({ session });
+
+      if (wasFinalized) {
+        await applyStockChanges({
+          companyId: req.companyId!,
+          financialYearId: req.financialYearId!,
+          items: invoice.items.map((it) => ({
+            productId: it.productId,
+            warehouseId: it.warehouseId,
+            quantity: (Number(it.quantity) || 0) + (Number(it.freeQuantity) || 0),
+            sqMtr: it.sqMtr,
+          })),
+          direction: 'IN',
+          transactionType: 'SALE_CANCEL',
+          referenceType: 'SALES_INVOICE_CANCEL',
+          referenceId: invoice._id as Types.ObjectId,
+          referenceNo: invoice.invoiceNumber,
+          remarks: `Cancelled: ${reason}`,
+          userId: new Types.ObjectId(req.user!.userId),
+          allowNegativeStock: true,
+          session,
+        });
+
+        await recordCustomerLedger({
+          companyId: req.companyId!,
+          financialYearId: req.financialYearId!,
+          customerId: invoice.customerId,
+          customerName: invoice.customerName,
+          date: new Date(),
+          entryType: 'Cr',
+          amount: invoice.grandTotal,
+          referenceType: 'CANCELLATION',
+          referenceId: invoice._id as Types.ObjectId,
+          referenceNo: invoice.invoiceNumber,
+          narration: `Reversal of cancelled invoice ${invoice.invoiceNumber}: ${reason}`,
+          userId: new Types.ObjectId(req.user!.userId),
+          session,
+        });
+
+        const receivableAcc =
+          invoice.paymentMode === 'CASH' ? 'Cash-in-Hand' : `Customer: ${invoice.customerName}`;
+        await recordBalancedJournal({
+          companyId: req.companyId!,
+          financialYearId: req.financialYearId!,
+          date: new Date(),
+          sourceModule: 'SALES_CANCEL',
+          sourceId: invoice._id as Types.ObjectId,
+          narration: `Reversal of Sales Invoice ${invoice.invoiceNumber}`,
+          lines: [
+            {
+              accountName: 'Sales Revenue',
+              accountType: 'INCOME',
+              debit: round2(invoice.taxableTotal - (invoice.headerDiscountAmount || 0) + (invoice.cartage || 0) + (invoice.roundOff || 0)),
+              credit: 0,
+            },
+            { accountName: 'Output CGST', accountType: 'TAX', debit: invoice.cgstTotal, credit: 0 },
+            { accountName: 'Output SGST', accountType: 'TAX', debit: invoice.sgstTotal, credit: 0 },
+            { accountName: 'Output IGST', accountType: 'TAX', debit: invoice.igstTotal, credit: 0 },
+            { accountName: receivableAcc, accountType: 'ASSET', debit: 0, credit: invoice.grandTotal },
+          ],
+          userId: new Types.ObjectId(req.user!.userId),
+          session,
+        });
+      }
+
+      await logAudit({
+        req,
+        action: 'CANCEL',
+        module: 'sales',
+        recordId: String(invoice._id),
+        updatedValues: { reason },
+        session,
+      });
+    });
+
+    res.json({ success: true, data: invoice });
+  }),
+);
+
+function parseBoolParam(v: unknown, def: boolean): boolean {
+  if (v === true || v === 'true') return true;
+  if (v === false || v === 'false') return false;
+  return def;
+}
+
+async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<string, unknown>) {
+  const rawSize = String(params.size || 'A4').toUpperCase();
+  const size: 'A4' | 'A5' | '80MM' | '58MM' =
+    rawSize === 'A5' || rawSize === '80MM' || rawSize === '58MM' ? rawSize : 'A4';
+  const defaultGstPrint = inv.billType !== 'NON_GST' && inv.showGstInPrint !== false;
+  const showGst = parseBoolParam(params.showGst, defaultGstPrint);
+  const customCompanyName =
+    typeof params.customCompanyName === 'string' ? params.customCompanyName.trim() : undefined;
+  const customCompanyAddress =
+    typeof params.customCompanyAddress === 'string' ? params.customCompanyAddress.trim() : undefined;
+  const showCompany = parseBoolParam(params.showCompany, showGst || Boolean(customCompanyName));
+
+  const printOpts = {
+    showGst,
+    showHsn: parseBoolParam(params.showHsn, showGst),
+    showBank: parseBoolParam(params.showBank, showGst),
+    showConsignee: parseBoolParam(params.showConsignee, true),
+    showSize: parseBoolParam(params.showSize, true),
+    showCompany,
+    customCompanyName,
+    customCompanyAddress,
+  };
+
+  const pdfBuffer = await generateDocumentPdfBuffer(
+    {
+      title: showGst ? 'Tax Invoice' : 'Bill / Cash Memo',
+      billType: inv.billType || 'GST',
+      docNumber: inv.invoiceNumber,
+      docDate: inv.invoiceDate,
+      partyLabel: 'Bill To',
+      partyName: inv.customerName,
+      partyGstin: inv.customerGstin,
+      partyAddress: inv.billingAddress,
+      partyState: inv.state,
+      partyStateCode: inv.stateCode,
+      paymentMode: inv.paymentMode,
+      vehicleNo: inv.vehicleNo,
+      transport: inv.transport,
+      site: inv.site,
+      consigneeName: inv.consigneeName,
+      consigneeAddress: inv.consigneeAddress,
+      consigneeGstin: inv.consigneeGstin,
+      items: inv.items,
+      slabBreakdown: inv.slabBreakdown,
+      taxableTotal: inv.taxableTotal,
+      cgstTotal: inv.cgstTotal,
+      sgstTotal: inv.sgstTotal,
+      igstTotal: inv.igstTotal,
+      cartage: inv.cartage,
+      roundOff: inv.roundOff,
+      grandTotal: inv.grandTotal,
+      amountInWords: inv.amountInWords || numberToWordsINR(inv.grandTotal),
+      note: inv.note,
+    },
+    company,
+    size,
+    printOpts,
+  );
+
+  return { pdfBuffer, size, showGst, showCompany, customCompanyName };
+}
+
+// PDF Download (A4, A5, 80MM, 58MM)
+router.get(
+  '/:id/pdf',
+  requirePermission('sales', 'print'),
+  asyncHandler(async (req, res) => {
+    const inv = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+    if (!inv) throw new AppError('Invoice not found', 404);
+    const company = await Company.findById(req.companyId).lean();
+    const { pdfBuffer } = await buildInvoicePdfForRequest(inv, company, req.query as Record<string, unknown>);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${inv.invoiceNumber}.pdf"`);
+    res.send(pdfBuffer);
+  }),
+);
+
+// WhatsApp PDF Share & Cloud API Dispatch
+router.post(
+  '/:id/whatsapp',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const inv = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+    if (!inv) throw new AppError('Invoice not found', 404);
+    const company = await Company.findById(req.companyId).lean();
+    let phone = String(req.body.phone || '').replace(/\D/g, '');
+    if (!phone && inv.customerId) {
+      const cust = await Customer.findById(inv.customerId).lean();
+      phone = String(cust?.whatsappNo || cust?.phone || '').replace(/\D/g, '');
+    }
+    if (!phone) throw new AppError('Customer WhatsApp/phone number is required', 400);
+    if (phone.length === 10) phone = `91${phone}`;
+
+    const { pdfBuffer, showGst, showCompany, customCompanyName } = await buildInvoicePdfForRequest(
+      inv,
+      company,
+      (req.body || {}) as Record<string, unknown>,
+    );
+
+    const sellerLabel = showCompany ? customCompanyName || company?.name || '' : '';
+    const docLabel = showGst ? 'Tax Invoice' : 'Bill / Memo';
+    const fromClause = sellerLabel ? ` from ${sellerLabel}` : '';
+    const message = `Hello ${inv.customerName}, please find attached your ${docLabel} ${inv.invoiceNumber} dated ${new Date(
+      inv.invoiceDate,
+    ).toLocaleDateString('en-IN')} for INR ${inv.grandTotal.toFixed(2)}${fromClause}. Balance due: INR ${inv.balanceAmount.toFixed(2)}. Thank you!`;
+
+    const fileName = `${inv.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+    const invoicesDir = path.join(env.uploadsDir, 'invoices');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.writeFileSync(path.join(invoicesDir, fileName), pdfBuffer);
+    const pdfPath = `/uploads/invoices/${fileName}`;
+
+    // If WhatsApp Business Cloud API / Gateway is configured, send the PDF document directly
+    if (env.whatsappApiUrl && env.whatsappApiToken) {
+      try {
+        const pdfBlob = new Blob([new Uint8Array(pdfBuffer)], { type: 'application/pdf' });
+        if (env.whatsappApiUrl.includes('graph.facebook.com')) {
+          const mediaUrl = env.whatsappApiUrl.replace(/\/messages\/?$/, '/media');
+          const mediaForm = new FormData();
+          mediaForm.append('messaging_product', 'whatsapp');
+          mediaForm.append('type', 'application/pdf');
+          mediaForm.append('file', pdfBlob, fileName);
+
+          const mediaResp = await fetch(mediaUrl, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${env.whatsappApiToken}` },
+            body: mediaForm,
+          });
+          const mediaJson = (await mediaResp.json()) as { id?: string; error?: { message?: string } };
+          if (!mediaResp.ok || !mediaJson.id) {
+            throw new Error(mediaJson.error?.message || 'WhatsApp media upload failed');
+          }
+
+          const sendResp = await fetch(env.whatsappApiUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${env.whatsappApiToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              to: phone,
+              type: 'document',
+              document: { id: mediaJson.id, filename: fileName, caption: message },
+            }),
+          });
+          if (!sendResp.ok) {
+            const errBody = await sendResp.text();
+            throw new Error(errBody || 'WhatsApp API send failed');
+          }
+        } else {
+          const gwForm = new FormData();
+          gwForm.append('phone', phone);
+          gwForm.append('message', message);
+          gwForm.append('filename', fileName);
+          gwForm.append('file', pdfBlob, fileName);
+          const gwResp = await fetch(env.whatsappApiUrl, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${env.whatsappApiToken}` },
+            body: gwForm,
+          });
+          if (!gwResp.ok) {
+            const errBody = await gwResp.text();
+            throw new Error(errBody || 'WhatsApp gateway send failed');
+          }
+        }
+
+        await NotificationLog.create({
+          companyId: req.companyId,
+          channel: 'WHATSAPP_API',
+          recipientName: inv.customerName,
+          recipientPhone: phone,
+          documentType: 'SALES_INVOICE',
+          documentNo: inv.invoiceNumber,
+          messagePreview: `[PDF: ${fileName}] ${message}`,
+          status: 'SENT',
+          createdBy: req.user?.userId,
+        });
+
+        res.json({ success: true, mode: 'CLOUD_API', fileName, pdfPath, message });
+        return;
+      } catch (err: any) {
+        await NotificationLog.create({
+          companyId: req.companyId,
+          channel: 'WHATSAPP_API',
+          recipientName: inv.customerName,
+          recipientPhone: phone,
+          documentType: 'SALES_INVOICE',
+          documentNo: inv.invoiceNumber,
+          messagePreview: `[PDF FAILED: ${err?.message || 'Unknown error'}] ${message}`,
+          status: 'FAILED',
+          createdBy: req.user?.userId,
+        });
+        throw new AppError(`WhatsApp PDF delivery failed: ${err?.message || 'Gateway error'}`, 502);
+      }
+    }
+
+    const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+    await NotificationLog.create({
+      companyId: req.companyId,
+      channel: 'WHATSAPP_LINK',
+      recipientName: inv.customerName,
+      recipientPhone: phone,
+      documentType: 'SALES_INVOICE',
+      documentNo: inv.invoiceNumber,
+      messagePreview: `[PDF: ${fileName}] ${message}`,
+      status: 'LINK_GENERATED',
+      createdBy: req.user?.userId,
+    });
+
+    res.json({ success: true, mode: 'SHARE_PDF', whatsappUrl: waUrl, message, fileName, pdfPath });
+  }),
+);
+
+// ================= SALES RETURNS (CREDIT NOTES) =================
+router.get(
+  '/returns/list',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const list = await SalesReturn.find({
+      companyId: req.companyId,
+      financialYearId: req.financialYearId,
+    })
+      .sort({ returnDate: -1 })
+      .lean();
+    res.json({ success: true, data: list });
+  }),
+);
+
+router.post(
+  '/returns',
+  requirePermission('sales', 'create'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      returnDate: z.string().optional(),
+      originalInvoiceId: z.string().optional(),
+      originalInvoiceNumber: z.string().optional().default(''),
+      customerId: z.string().optional(),
+      customerName: z.string().min(1),
+      customerGstin: z.string().optional().default(''),
+      state: z.string().optional().default('Maharashtra'),
+      stateCode: z.string().optional().default('27'),
+      reason: z.string().optional().default(''),
+      items: z.array(lineItemZod).min(1),
+    });
+    const body = schema.parse(req.body);
+    const company = await Company.findById(req.companyId).lean();
+
+    // Validate returned quantities against original invoice & previous returns
+    if (body.originalInvoiceId && Types.ObjectId.isValid(body.originalInvoiceId)) {
+      const orig = await SalesInvoice.findById(body.originalInvoiceId).lean();
+      if (!orig) throw new AppError('Original sales invoice not found', 404);
+      const prevReturns = await SalesReturn.find({
+        originalInvoiceId: orig._id,
+        status: 'FINALIZED',
+      }).lean();
+
+      for (const retItem of body.items) {
+        const origLine = orig.items.find(
+          (i) =>
+            (retItem.productId && String(i.productId) === retItem.productId) ||
+            i.productName === retItem.productName,
+        );
+        if (!origLine) {
+          throw new AppError(`Item ${retItem.productName} was not on invoice ${orig.invoiceNumber}`, 400);
+        }
+        const alreadyReturned = prevReturns.reduce((sum, r) => {
+          const match = r.items.find((ri) => ri.productName === retItem.productName);
+          return sum + (match?.quantity || 0);
+        }, 0);
+        if (retItem.quantity + alreadyReturned > origLine.quantity) {
+          throw new AppError(
+            `Return qty (${retItem.quantity}) exceeds remaining invoiced qty (${origLine.quantity - alreadyReturned}) for ${retItem.productName}`,
+            400,
+          );
+        }
+      }
+    }
+
+    const calc = calculateInvoiceTotals({
+      items: body.items,
+      companyStateCode: company?.stateCode || '27',
+      placeOfSupplyStateCode: body.stateCode || company?.stateCode || '27',
+    });
+
+    const created = await runWithTransaction(async (session) => {
+      const { formattedNumber } = await getNextSequence(
+        req.companyId!,
+        req.financialYearId!,
+        'SALES_RETURN',
+        'CN',
+        session,
+      );
+
+      const [ret] = await SalesReturn.create(
+        [
+          {
+            companyId: req.companyId,
+            financialYearId: req.financialYearId,
+            creditNoteNumber: formattedNumber,
+            returnDate: body.returnDate ? new Date(body.returnDate) : new Date(),
+            originalInvoiceId: body.originalInvoiceId || undefined,
+            originalInvoiceNumber: body.originalInvoiceNumber,
+            customerId: body.customerId || undefined,
+            customerName: body.customerName,
+            customerGstin: body.customerGstin,
+            state: body.state,
+            stateCode: body.stateCode,
+            supplyType: calc.supplyType,
+            reason: body.reason,
+            items: calc.items,
+            slabBreakdown: calc.slabBreakdown,
+            taxableTotal: calc.taxableTotal,
+            cgstTotal: calc.cgstTotal,
+            sgstTotal: calc.sgstTotal,
+            igstTotal: calc.igstTotal,
+            taxTotal: calc.taxTotal,
+            roundOff: calc.roundOff,
+            grandTotal: calc.grandTotal,
+            amountInWords: numberToWordsINR(calc.grandTotal),
+            createdBy: new Types.ObjectId(req.user!.userId),
+          },
+        ],
+        session ? { session } : undefined,
+      );
+
+      await applyStockChanges({
+        companyId: req.companyId!,
+        financialYearId: req.financialYearId!,
+        items: calc.items.map((it) => ({
+          productId: it.productId,
+          quantity: it.quantity,
+          sqMtr: it.sqMtr,
+        })),
+        direction: 'IN',
+        transactionType: 'SALES_RETURN',
+        referenceType: 'SALES_RETURN',
+        referenceId: ret._id as Types.ObjectId,
+        referenceNo: ret.creditNoteNumber,
+        date: ret.returnDate,
+        userId: new Types.ObjectId(req.user!.userId),
+        allowNegativeStock: true,
+        session,
+      });
+
+      await recordCustomerLedger({
+        companyId: req.companyId!,
+        financialYearId: req.financialYearId!,
+        customerId: ret.customerId,
+        customerName: ret.customerName,
+        date: ret.returnDate,
+        entryType: 'Cr',
+        amount: ret.grandTotal,
+        referenceType: 'SALES_RETURN',
+        referenceId: ret._id as Types.ObjectId,
+        referenceNo: ret.creditNoteNumber,
+        narration: `Sales Return / Credit Note ${ret.creditNoteNumber}`,
+        userId: new Types.ObjectId(req.user!.userId),
+        session,
+      });
+
+      await logAudit({ req, action: 'CREATE', module: 'sales_returns', recordId: String(ret._id), session });
+      return ret;
+    });
+
+    res.status(201).json({ success: true, data: created });
+  }),
+);
+
+// ================= QUOTATIONS, ESTIMATES, DELIVERY CHALLANS =================
+const nonStockDocSchema = z.object({
+  docDate: z.string().optional(),
+  validUntil: z.string().optional(),
+  customerId: z.string().optional(),
+  customerName: z.string().min(1),
+  customerGstin: z.string().optional().default(''),
+  billingAddress: z.string().optional().default(''),
+  deliveryAddress: z.string().optional().default(''),
+  deliveryAt: z.string().optional().default(''),
+  vehicleNo: z.string().optional().default(''),
+  transport: z.string().optional().default(''),
+  state: z.string().optional().default('Maharashtra'),
+  stateCode: z.string().optional().default('27'),
+  site: z.string().optional().default(''),
+  note: z.string().optional().default(''),
+  items: z.array(lineItemZod).min(1),
+});
+
+router.get('/quotations/list', requirePermission('sales', 'view'), asyncHandler(async (req, res) => {
+  const list = await Quotation.find({ companyId: req.companyId, financialYearId: req.financialYearId }).sort({ quotationDate: -1 }).lean();
+  res.json({ success: true, data: list });
+}));
+
+router.post('/quotations', requirePermission('sales', 'create'), asyncHandler(async (req, res) => {
+  const body = nonStockDocSchema.parse(req.body);
+  const company = await Company.findById(req.companyId).lean();
+  const calc = calculateInvoiceTotals({ items: body.items, companyStateCode: company?.stateCode || '27', placeOfSupplyStateCode: body.stateCode });
+  const { formattedNumber } = await getNextSequence(req.companyId!, req.financialYearId!, 'QUOTATION', 'QTN');
+  const doc = await Quotation.create({
+    companyId: req.companyId,
+    financialYearId: req.financialYearId,
+    quotationNumber: formattedNumber,
+    quotationDate: body.docDate ? new Date(body.docDate) : new Date(),
+    validUntil: body.validUntil ? new Date(body.validUntil) : undefined,
+    customerId: body.customerId || undefined,
+    customerName: body.customerName,
+    customerGstin: body.customerGstin,
+    billingAddress: body.billingAddress,
+    state: body.state,
+    stateCode: body.stateCode,
+    site: body.site,
+    note: body.note,
+    items: calc.items,
+    taxableTotal: calc.taxableTotal,
+    cgstTotal: calc.cgstTotal,
+    sgstTotal: calc.sgstTotal,
+    igstTotal: calc.igstTotal,
+    taxTotal: calc.taxTotal,
+    roundOff: calc.roundOff,
+    grandTotal: calc.grandTotal,
+    amountInWords: numberToWordsINR(calc.grandTotal),
+    createdBy: req.user!.userId,
+  });
+  await logAudit({ req, action: 'CREATE', module: 'quotations', recordId: String(doc._id) });
+  res.status(201).json({ success: true, data: doc });
+}));
+
+router.get('/estimates/list', requirePermission('sales', 'view'), asyncHandler(async (req, res) => {
+  const list = await Estimate.find({ companyId: req.companyId, financialYearId: req.financialYearId }).sort({ estimateDate: -1 }).lean();
+  res.json({ success: true, data: list });
+}));
+
+router.post('/estimates', requirePermission('sales', 'create'), asyncHandler(async (req, res) => {
+  const body = nonStockDocSchema.parse(req.body);
+  const company = await Company.findById(req.companyId).lean();
+  const calc = calculateInvoiceTotals({ items: body.items, companyStateCode: company?.stateCode || '27', placeOfSupplyStateCode: body.stateCode });
+  const { formattedNumber } = await getNextSequence(req.companyId!, req.financialYearId!, 'ESTIMATE', 'EST');
+  const doc = await Estimate.create({
+    companyId: req.companyId,
+    financialYearId: req.financialYearId,
+    estimateNumber: formattedNumber,
+    estimateDate: body.docDate ? new Date(body.docDate) : new Date(),
+    customerId: body.customerId || undefined,
+    customerName: body.customerName,
+    billingAddress: body.billingAddress,
+    state: body.state,
+    stateCode: body.stateCode,
+    site: body.site,
+    note: body.note,
+    items: calc.items,
+    taxableTotal: calc.taxableTotal,
+    cgstTotal: calc.cgstTotal,
+    sgstTotal: calc.sgstTotal,
+    igstTotal: calc.igstTotal,
+    taxTotal: calc.taxTotal,
+    roundOff: calc.roundOff,
+    grandTotal: calc.grandTotal,
+    amountInWords: numberToWordsINR(calc.grandTotal),
+    createdBy: req.user!.userId,
+  });
+  await logAudit({ req, action: 'CREATE', module: 'estimates', recordId: String(doc._id) });
+  res.status(201).json({ success: true, data: doc });
+}));
+
+router.get('/challans/list', requirePermission('sales', 'view'), asyncHandler(async (req, res) => {
+  const list = await DeliveryChallan.find({ companyId: req.companyId, financialYearId: req.financialYearId }).sort({ challanDate: -1 }).lean();
+  res.json({ success: true, data: list });
+}));
+
+router.post('/challans', requirePermission('sales', 'create'), asyncHandler(async (req, res) => {
+  const body = nonStockDocSchema.parse(req.body);
+  const company = await Company.findById(req.companyId).lean();
+  const setting = await Setting.findOne({ companyId: req.companyId }).lean();
+  const calc = calculateInvoiceTotals({ items: body.items, companyStateCode: company?.stateCode || '27', placeOfSupplyStateCode: body.stateCode });
+  const deductStock = setting?.inventorySettings?.deductStockOnChallan ?? false;
+
+  const doc = await runWithTransaction(async (session) => {
+    const { formattedNumber } = await getNextSequence(req.companyId!, req.financialYearId!, 'CHALLAN', 'DC', session);
+    const [ch] = await DeliveryChallan.create(
+      [
+        {
+          companyId: req.companyId,
+          financialYearId: req.financialYearId,
+          challanNumber: formattedNumber,
+          challanDate: body.docDate ? new Date(body.docDate) : new Date(),
+          customerId: body.customerId || undefined,
+          customerName: body.customerName,
+          customerGstin: body.customerGstin,
+          deliveryAddress: body.deliveryAddress || body.billingAddress,
+          deliveryAt: body.deliveryAt,
+          vehicleNo: body.vehicleNo,
+          transport: body.transport,
+          site: body.site,
+          state: body.state,
+          stateCode: body.stateCode,
+          note: body.note,
+          items: calc.items,
+          taxableTotal: calc.taxableTotal,
+          cgstTotal: calc.cgstTotal,
+          sgstTotal: calc.sgstTotal,
+          igstTotal: calc.igstTotal,
+          taxTotal: calc.taxTotal,
+          roundOff: calc.roundOff,
+          grandTotal: calc.grandTotal,
+          stockDeducted: deductStock,
+          createdBy: new Types.ObjectId(req.user!.userId),
+        },
+      ],
+      session ? { session } : undefined,
+    );
+
+    if (deductStock) {
+      await applyStockChanges({
+        companyId: req.companyId!,
+        financialYearId: req.financialYearId!,
+        items: calc.items.map((it) => ({ productId: it.productId, quantity: it.quantity, sqMtr: it.sqMtr })),
+        direction: 'OUT',
+        transactionType: 'CHALLAN_OUT',
+        referenceType: 'DELIVERY_CHALLAN',
+        referenceId: ch._id as Types.ObjectId,
+        referenceNo: ch.challanNumber,
+        date: ch.challanDate,
+        userId: new Types.ObjectId(req.user!.userId),
+        allowNegativeStock: setting?.inventorySettings?.allowNegativeStock ?? true,
+        session,
+      });
+    }
+
+    await logAudit({ req, action: 'CREATE', module: 'challans', recordId: String(ch._id), session });
+    return ch;
+  });
+
+  res.status(201).json({ success: true, data: doc });
+}));
+
+export default router;

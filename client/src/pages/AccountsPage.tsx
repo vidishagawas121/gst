@@ -1,0 +1,559 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus } from 'lucide-react';
+import { api } from '../lib/api';
+import { formatDateIN, formatINR, toInputDate } from '../lib/format';
+import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } from '../components/UI';
+
+// ================= PARTY LEDGER (CUSTOMER & SUPPLIER) =================
+export const PartyLedgerPage: React.FC<{ kind: 'customer' | 'supplier' }> = ({ kind }) => {
+  const [params] = useSearchParams();
+  const [partyId, setPartyId] = useState(params.get('id') || '');
+  const [allYears, setAllYears] = useState(true);
+
+  const { data: parties = [] } = useQuery({
+    queryKey: [kind === 'customer' ? 'customers-dropdown' : 'suppliers-dropdown'],
+    queryFn: async () => (await api.get(`/${kind}s?limit=200`)).data.data,
+  });
+
+  const { data: ledger } = useQuery({
+    queryKey: [`${kind}-ledger`, partyId, allYears],
+    queryFn: async () => (await api.get(`/accounts/${kind}-ledger/${partyId}?allYears=${allYears}`)).data,
+    enabled: Boolean(partyId),
+  });
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={kind === 'customer' ? 'Customer Ledger' : 'Supplier Ledger'}
+        subtitle="Statement of account with running debit/credit balances"
+      />
+      <Card className="p-4 space-y-4">
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="w-full sm:w-80">
+            <SelectField label={`Select ${kind === 'customer' ? 'Customer' : 'Supplier'}`} value={partyId} onChange={(e) => setPartyId(e.target.value)}>
+              <option value="">-- Choose Party --</option>
+              {parties.map((p: any) => (
+                <option key={p._id} value={p._id}>
+                  {p.name} ({p.code})
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 pb-2">
+            <input type="checkbox" checked={allYears} onChange={(e) => setAllYears(e.target.checked)} />
+            Include all Financial Years
+          </label>
+        </div>
+
+        {ledger && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 bg-slate-50 rounded-lg border">
+                <div className="text-slate-500">Opening Balance</div>
+                <div className="font-bold text-sm">{formatINR(ledger.openingBalance)}</div>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border">
+                <div className="text-slate-500">Total Debit</div>
+                <div className="font-bold text-sm">{formatINR(ledger.totalDebit)}</div>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border">
+                <div className="text-slate-500">Total Credit</div>
+                <div className="font-bold text-sm">{formatINR(ledger.totalCredit)}</div>
+              </div>
+              <div className="p-3 bg-sky-50 rounded-lg border border-sky-200">
+                <div className="text-sky-700">Closing Balance</div>
+                <div className="font-bold text-sm text-sky-900">{formatINR(ledger.closingBalance)}</div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 border-y border-slate-200 uppercase text-slate-600">
+                  <tr>
+                    <th className="py-2 px-3">Date</th>
+                    <th className="py-2 px-3">Ref #</th>
+                    <th className="py-2 px-3">Type</th>
+                    <th className="py-2 px-3">Narration</th>
+                    <th className="py-2 px-3 text-right">Debit</th>
+                    <th className="py-2 px-3 text-right">Credit</th>
+                    <th className="py-2 px-3 text-right">Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ledger.data.map((row: any) => (
+                    <tr key={row._id}>
+                      <td className="py-2 px-3">{formatDateIN(row.date)}</td>
+                      <td className="py-2 px-3 font-mono">{row.referenceNo}</td>
+                      <td className="py-2 px-3">{row.referenceType}</td>
+                      <td className="py-2 px-3">{row.narration || '-'}</td>
+                      <td className="py-2 px-3 text-right">{row.debit ? formatINR(row.debit) : '-'}</td>
+                      <td className="py-2 px-3 text-right">{row.credit ? formatINR(row.credit) : '-'}</td>
+                      <td className="py-2 px-3 text-right font-semibold">{formatINR(row.runningBalance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+};
+
+// ================= PAYMENT & RECEIPT ENTRY =================
+export const PaymentReceiptFormPage: React.FC<{ mode: 'payment' | 'receipt' }> = ({ mode }) => {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const isRec = mode === 'receipt';
+  const [form, setForm] = useState<any>({
+    date: toInputDate(),
+    partyId: '',
+    partyName: '',
+    partyType: 'SUPPLIER',
+    amount: 0,
+    paymentMode: 'CASH',
+    bankName: '',
+    chequeNo: '',
+    chequeDate: '',
+    chequeDepositDate: '',
+    referenceNo: '',
+    site: '',
+    narration: '',
+  });
+
+  const { data: parties = [] } = useQuery({
+    queryKey: [isRec ? 'customers-dropdown' : 'suppliers-dropdown'],
+    queryFn: async () => (await api.get(`/${isRec ? 'customers' : 'suppliers'}?limit=200`)).data.data,
+  });
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      if (isRec) {
+        return api.post('/accounts/receipts', {
+          ...form,
+          receiptDate: form.date,
+          customerId: form.partyId,
+        });
+      }
+      return api.post('/accounts/payments', {
+        ...form,
+        paymentDate: form.date,
+        supplierId: form.partyType === 'SUPPLIER' ? form.partyId : undefined,
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [isRec ? 'receipts' : 'payments'] });
+      navigate(isRec ? '/accounts/receipts' : '/accounts/payments');
+    },
+  });
+
+  return (
+    <div>
+      <PageHeader
+        title={isRec ? 'New Receipt Entry' : 'New Payment Entry'}
+        subtitle={isRec ? 'Record customer payments (Cash, Bank, Cheque, UPI)' : 'Record supplier or expense payments'}
+      />
+      <Card className="p-5 max-w-3xl">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveMut.mutate();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+        >
+          <InputField label="Date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          {!isRec && (
+            <SelectField label="Payment For" value={form.partyType} onChange={(e) => setForm({ ...form, partyType: e.target.value })}>
+              <option value="SUPPLIER">Supplier</option>
+              <option value="EXPENSE">Expense Account</option>
+            </SelectField>
+          )}
+          <SelectField
+            label={isRec ? 'Customer *' : 'Supplier'}
+            required={isRec}
+            value={form.partyId}
+            onChange={(e) => {
+              const p = parties.find((x: any) => x._id === e.target.value);
+              setForm({ ...form, partyId: e.target.value, partyName: p?.name || form.partyName });
+            }}
+          >
+            <option value="">-- Choose Party --</option>
+            {parties.map((p: any) => (
+              <option key={p._id} value={p._id}>
+                {p.name}
+              </option>
+            ))}
+          </SelectField>
+          <InputField label="Party / Account Name *" required value={form.partyName} onChange={(e) => setForm({ ...form, partyName: e.target.value })} />
+          <InputField label="Amount (INR) *" type="number" step="0.01" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+          <SelectField label="Mode" value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })}>
+            <option value="CASH">CASH</option>
+            <option value="BANK">BANK</option>
+            <option value="CHEQUE">CHEQUE</option>
+            <option value="UPI">UPI</option>
+            <option value="NEFT_RTGS">NEFT / RTGS</option>
+          </SelectField>
+          <InputField label="Bank Name" value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} />
+          <InputField label="Cheque / Ref No" value={form.chequeNo} onChange={(e) => setForm({ ...form, chequeNo: e.target.value })} />
+          <InputField label="Cheque Date" type="date" value={form.chequeDate} onChange={(e) => setForm({ ...form, chequeDate: e.target.value })} />
+          <InputField label="Narration" value={form.narration} onChange={(e) => setForm({ ...form, narration: e.target.value })} />
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => navigate(-1)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saveMut.isPending}>
+              {saveMut.isPending ? 'Saving...' : `Save ${isRec ? 'Receipt' : 'Payment'}`}
+            </Button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+};
+
+// ================= PAYMENT & RECEIPT REGISTERS =================
+export const PaymentReceiptRegisterPage: React.FC<{ mode: 'payments' | 'receipts' }> = ({ mode }) => {
+  const isRec = mode === 'receipts';
+  const { data: list = [] } = useQuery({
+    queryKey: [mode],
+    queryFn: async () => (await api.get(`/accounts/${mode}`)).data.data,
+  });
+
+  return (
+    <div>
+      <PageHeader
+        title={isRec ? 'Receipt Register' : 'Payment Register'}
+        subtitle={isRec ? 'Customer receipts and cheque collections' : 'Supplier and expense payments'}
+        actions={
+          <Link to={`/accounts/${mode}/new`}>
+            <Button>
+              <Plus className="w-4 h-4" /> New {isRec ? 'Receipt' : 'Payment'}
+            </Button>
+          </Link>
+        }
+      />
+      <Card className="p-4 overflow-x-auto">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 border-y border-slate-200 uppercase text-slate-600">
+            <tr>
+              <th className="py-2.5 px-3">Number</th>
+              <th className="py-2.5 px-3">Date</th>
+              <th className="py-2.5 px-3">Party</th>
+              <th className="py-2.5 px-3">Mode</th>
+              <th className="py-2.5 px-3">Bank / Cheque</th>
+              <th className="py-2.5 px-3 text-right">Amount</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.map((r: any) => (
+              <tr key={r._id}>
+                <td className="py-2.5 px-3 font-mono font-semibold">{isRec ? r.receiptNumber : r.paymentNumber}</td>
+                <td className="py-2.5 px-3">{formatDateIN(isRec ? r.receiptDate : r.paymentDate)}</td>
+                <td className="py-2.5 px-3 font-medium">{r.partyName}</td>
+                <td className="py-2.5 px-3">
+                  <Badge tone="blue">{r.paymentMode}</Badge>
+                </td>
+                <td className="py-2.5 px-3">{[r.bankName, r.chequeNo].filter(Boolean).join(' · ') || '-'}</td>
+                <td className="py-2.5 px-3 text-right font-bold">{formatINR(r.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+};
+
+// ================= OUTSTANDING BILLS =================
+export const OutstandingBillsPage: React.FC = () => {
+  const { data } = useQuery({
+    queryKey: ['outstanding-bills'],
+    queryFn: async () => (await api.get('/accounts/outstanding')).data,
+  });
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Outstanding Bills" subtitle="Unpaid receivables and payables for the current Financial Year" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="p-4 overflow-x-auto">
+          <h3 className="text-sm font-semibold mb-3">Receivable Bills (Customers)</h3>
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 border-y">
+              <tr>
+                <th className="py-2 px-2">Invoice</th>
+                <th className="py-2 px-2">Customer</th>
+                <th className="py-2 px-2 text-right">Total</th>
+                <th className="py-2 px-2 text-right">Balance Due</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {(data?.receivables || []).map((b: any) => (
+                <tr key={b._id}>
+                  <td className="py-2 px-2 font-mono">{b.invoiceNumber}</td>
+                  <td className="py-2 px-2">{b.customerName}</td>
+                  <td className="py-2 px-2 text-right">{formatINR(b.grandTotal)}</td>
+                  <td className="py-2 px-2 text-right font-bold text-rose-700">{formatINR(b.balanceAmount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+
+        <Card className="p-4 overflow-x-auto">
+          <h3 className="text-sm font-semibold mb-3">Payable Bills (Suppliers)</h3>
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 border-y">
+              <tr>
+                <th className="py-2 px-2">Purchase #</th>
+                <th className="py-2 px-2">Supplier</th>
+                <th className="py-2 px-2 text-right">Total</th>
+                <th className="py-2 px-2 text-right">Balance Due</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {(data?.payables || []).map((b: any) => (
+                <tr key={b._id}>
+                  <td className="py-2 px-2 font-mono">{b.purchaseNumber}</td>
+                  <td className="py-2 px-2">{b.supplierName}</td>
+                  <td className="py-2 px-2 text-right">{formatINR(b.grandTotal)}</td>
+                  <td className="py-2 px-2 text-right font-bold text-amber-700">{formatINR(b.balanceAmount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+// ================= VOUCHERS, TRIAL BALANCE, P&L, BALANCE SHEET =================
+export const VouchersPage: React.FC = () => {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ voucherDate: toInputDate(), voucherType: 'EXPENSE', debitAccount: '', creditAccount: 'Cash-in-Hand', amount: 0, narration: '' });
+  const { data: list = [] } = useQuery({
+    queryKey: ['vouchers'],
+    queryFn: async () => (await api.get('/accounts/vouchers')).data.data,
+  });
+  const createMut = useMutation({
+    mutationFn: async () => api.post('/accounts/vouchers', form),
+    onSuccess: () => {
+      setForm({ voucherDate: toInputDate(), voucherType: 'EXPENSE', debitAccount: '', creditAccount: 'Cash-in-Hand', amount: 0, narration: '' });
+      qc.invalidateQueries({ queryKey: ['vouchers'] });
+    },
+  });
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Accounting Vouchers" subtitle="Post balanced double-entry Journal, Contra, and Expense vouchers" />
+      <Card className="p-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createMut.mutate();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end"
+        >
+          <InputField label="Date" type="date" value={form.voucherDate} onChange={(e) => setForm({ ...form, voucherDate: e.target.value })} />
+          <SelectField label="Type" value={form.voucherType} onChange={(e) => setForm({ ...form, voucherType: e.target.value })}>
+            <option value="EXPENSE">EXPENSE</option>
+            <option value="JOURNAL">JOURNAL</option>
+            <option value="CONTRA">CONTRA</option>
+            <option value="PAYMENT">PAYMENT</option>
+            <option value="RECEIPT">RECEIPT</option>
+          </SelectField>
+          <InputField label="Debit Account" required placeholder="e.g. Shop Rent" value={form.debitAccount} onChange={(e) => setForm({ ...form, debitAccount: e.target.value })} />
+          <InputField label="Credit Account" required value={form.creditAccount} onChange={(e) => setForm({ ...form, creditAccount: e.target.value })} />
+          <InputField label="Amount" type="number" step="0.01" required value={form.amount} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} />
+          <Button type="submit">Post Voucher</Button>
+        </form>
+      </Card>
+      <Card className="p-4 overflow-x-auto">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 border-y">
+            <tr>
+              <th className="py-2 px-3">Voucher #</th>
+              <th className="py-2 px-3">Date</th>
+              <th className="py-2 px-3">Type</th>
+              <th className="py-2 px-3">Debit</th>
+              <th className="py-2 px-3">Credit</th>
+              <th className="py-2 px-3 text-right">Amount</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {list.map((v: any) => (
+              <tr key={v._id}>
+                <td className="py-2 px-3 font-mono font-semibold">{v.voucherNumber}</td>
+                <td className="py-2 px-3">{formatDateIN(v.voucherDate)}</td>
+                <td className="py-2 px-3">{v.voucherType}</td>
+                <td className="py-2 px-3">{v.debitAccount}</td>
+                <td className="py-2 px-3">{v.creditAccount}</td>
+                <td className="py-2 px-3 text-right font-bold">{formatINR(v.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+};
+
+export const TrialBalancePage: React.FC = () => {
+  const { data } = useQuery({
+    queryKey: ['trial-balance'],
+    queryFn: async () => (await api.get('/accounts/trial-balance')).data,
+  });
+  return (
+    <div>
+      <PageHeader title="Trial Balance" subtitle="Balanced double-entry summary across all ledger accounts" />
+      <PageTabs
+        tabs={[
+          { label: 'Trial Balance', to: '/accounts/trial-balance' },
+          { label: 'Profit & Loss', to: '/accounts/profit-loss' },
+          { label: 'Balance Sheet', to: '/accounts/balance-sheet' },
+        ]}
+      />
+      <Card className="p-4 overflow-x-auto">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 border-y uppercase text-slate-600">
+            <tr>
+              <th className="py-2.5 px-3">Account</th>
+              <th className="py-2.5 px-3">Category</th>
+              <th className="py-2.5 px-3 text-right">Debit</th>
+              <th className="py-2.5 px-3 text-right">Credit</th>
+              <th className="py-2.5 px-3 text-right">Net</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {(data?.data || []).map((r: any, i: number) => (
+              <tr key={i}>
+                <td className="py-2 px-3 font-medium">{r.accountName}</td>
+                <td className="py-2 px-3">{r.accountType}</td>
+                <td className="py-2 px-3 text-right">{formatINR(r.debit)}</td>
+                <td className="py-2 px-3 text-right">{formatINR(r.credit)}</td>
+                <td className="py-2 px-3 text-right font-semibold">{formatINR(r.netBalance)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300">
+            <tr>
+              <td colSpan={2} className="py-2.5 px-3">
+                TOTAL
+              </td>
+              <td className="py-2.5 px-3 text-right">{formatINR(data?.totalDebit)}</td>
+              <td className="py-2.5 px-3 text-right">{formatINR(data?.totalCredit)}</td>
+              <td className="py-2.5 px-3 text-right">{formatINR((data?.totalDebit || 0) - (data?.totalCredit || 0))}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </Card>
+    </div>
+  );
+};
+
+export const FinancialStatementsPage: React.FC<{ mode: 'pl' | 'bs' }> = ({ mode }) => {
+  const { data } = useQuery({
+    queryKey: ['financial-statements'],
+    queryFn: async () => (await api.get('/accounts/financial-statements')).data,
+  });
+
+  if (!data) return <div className="p-6 text-sm text-slate-500">Loading financial statement...</div>;
+  const pl = data.profitAndLoss;
+  const bs = data.balanceSheet;
+
+  if (mode === 'pl') {
+    return (
+      <div>
+        <PageHeader title="Profit & Loss Statement" subtitle="Trading & P&L computed from finalized sales, purchases, expenses, and closing stock" />
+        <PageTabs
+          tabs={[
+            { label: 'Trial Balance', to: '/accounts/trial-balance' },
+            { label: 'Profit & Loss', to: '/accounts/profit-loss' },
+            { label: 'Balance Sheet', to: '/accounts/balance-sheet' },
+          ]}
+        />
+        <Card className="p-6 max-w-2xl space-y-3 text-sm">
+          <div className="flex justify-between py-2 border-b">
+            <span>Total Sales (Taxable)</span>
+            <strong className="text-emerald-700">{formatINR(pl.totalSales)}</strong>
+          </div>
+          <div className="flex justify-between py-2 border-b">
+            <span>Closing Stock Valuation</span>
+            <strong>{formatINR(pl.closingStockValue)}</strong>
+          </div>
+          <div className="flex justify-between py-2 border-b">
+            <span>Less: Total Purchases (Taxable)</span>
+            <strong className="text-rose-700">({formatINR(pl.totalPurchases)})</strong>
+          </div>
+          <div className="flex justify-between py-2 border-b bg-slate-50 px-2 rounded font-semibold">
+            <span>Gross Profit</span>
+            <span>{formatINR(pl.grossProfit)}</span>
+          </div>
+          <div className="flex justify-between py-2 border-b">
+            <span>Less: Operating Expenses (Vouchers)</span>
+            <span>({formatINR(pl.totalExpenses)})</span>
+          </div>
+          <div className="flex justify-between py-3 bg-[#0f2942] text-white px-3 rounded-lg font-bold text-base">
+            <span>Net Profit</span>
+            <span>{formatINR(pl.netProfit)}</span>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader title="Balance Sheet" subtitle="Summary of Assets, Liabilities, and Retained Profit" />
+      <PageTabs
+        tabs={[
+          { label: 'Trial Balance', to: '/accounts/trial-balance' },
+          { label: 'Profit & Loss', to: '/accounts/profit-loss' },
+          { label: 'Balance Sheet', to: '/accounts/balance-sheet' },
+        ]}
+      />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl">
+        <Card className="p-5 space-y-2 text-sm">
+          <h3 className="font-bold text-slate-900 border-b pb-2">Assets</h3>
+          <div className="flex justify-between py-1.5">
+            <span>Closing Stock</span>
+            <span>{formatINR(bs.assets.closingStockValue)}</span>
+          </div>
+          <div className="flex justify-between py-1.5">
+            <span>Accounts Receivable</span>
+            <span>{formatINR(bs.assets.accountsReceivable)}</span>
+          </div>
+          <div className="flex justify-between py-1.5">
+            <span>Input GST Credit</span>
+            <span>{formatINR(bs.assets.inputGstCredit)}</span>
+          </div>
+          <div className="flex justify-between py-2 border-t font-bold">
+            <span>Total Assets</span>
+            <span>{formatINR(bs.assets.totalAssets)}</span>
+          </div>
+        </Card>
+        <Card className="p-5 space-y-2 text-sm">
+          <h3 className="font-bold text-slate-900 border-b pb-2">Liabilities & Equity</h3>
+          <div className="flex justify-between py-1.5">
+            <span>Accounts Payable</span>
+            <span>{formatINR(bs.liabilitiesAndEquity.accountsPayable)}</span>
+          </div>
+          <div className="flex justify-between py-1.5">
+            <span>Output GST Payable</span>
+            <span>{formatINR(bs.liabilitiesAndEquity.outputGstPayable)}</span>
+          </div>
+          <div className="flex justify-between py-1.5">
+            <span>Retained Profit</span>
+            <span>{formatINR(bs.liabilitiesAndEquity.retainedProfit)}</span>
+          </div>
+          <div className="flex justify-between py-2 border-t font-bold">
+            <span>Total Liabilities & Equity</span>
+            <span>{formatINR(bs.liabilitiesAndEquity.totalLiabilitiesAndEquity)}</span>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,374 @@
+import PDFDocument from 'pdfkit';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { ICompany } from '../models/Company.js';
+import { IDocumentLineItem } from '../models/DocumentLineItem.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export interface PdfPrintOptions {
+  showGst?: boolean;
+  showHsn?: boolean;
+  showBank?: boolean;
+  showConsignee?: boolean;
+  showSize?: boolean;
+  showCompany?: boolean;
+  customCompanyName?: string;
+  customCompanyAddress?: string;
+}
+
+export interface PrintableDocument {
+  title: string;
+  docNumber: string;
+  docDate: Date;
+  billType?: 'GST' | 'NON_GST';
+  partyLabel: string;
+  partyName: string;
+  partyGstin?: string;
+  partyAddress?: string;
+  partyState?: string;
+  partyStateCode?: string;
+  paymentMode?: string;
+  vehicleNo?: string;
+  transport?: string;
+  site?: string;
+  dcNo?: string;
+  consigneeName?: string;
+  consigneeAddress?: string;
+  consigneeGstin?: string;
+  items: IDocumentLineItem[];
+  slabBreakdown?: Array<{
+    gstPercent: number;
+    taxableValue: number;
+    cgstAmount: number;
+    sgstAmount: number;
+    igstAmount: number;
+    taxAmount: number;
+  }>;
+  taxableTotal: number;
+  cgstTotal: number;
+  sgstTotal: number;
+  igstTotal: number;
+  cartage?: number;
+  roundOff: number;
+  grandTotal: number;
+  amountInWords: string;
+  note?: string;
+}
+
+export interface CompanyPrintInfo {
+  name?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  state?: string;
+  stateCode?: string;
+  gstin?: string;
+  bankDetails?: string;
+  signatoryLabel?: string;
+}
+
+export type PaperSizeOption = 'A4' | 'A5' | '80MM' | '58MM';
+
+export function generateDocumentPdfBuffer(
+  docData: PrintableDocument,
+  company: CompanyPrintInfo | ICompany | null,
+  paperSize: PaperSizeOption = 'A4',
+  printOptions?: PdfPrintOptions,
+): Promise<Buffer> {
+  const showGst = printOptions?.showGst ?? (docData.billType !== 'NON_GST');
+  const showHsn = printOptions?.showHsn ?? showGst;
+  const showBank = printOptions?.showBank ?? showGst;
+  const showConsignee = printOptions?.showConsignee ?? true;
+  const showSize = printOptions?.showSize ?? true;
+  const hasCustomName = printOptions?.customCompanyName !== undefined;
+  const customCompanyName = (printOptions?.customCompanyName || '').trim();
+  const hasCustomAddress = printOptions?.customCompanyAddress !== undefined;
+  const customCompanyAddress = (printOptions?.customCompanyAddress || '').trim();
+  const showCompany = printOptions?.showCompany ?? (showGst || Boolean(customCompanyName));
+  const isCustomName = Boolean(customCompanyName && customCompanyName !== (company?.name || '').trim());
+  const effectiveCompanyName = hasCustomName
+    ? customCompanyName
+    : company?.name || 'GST PLYWOOD & HARDWARE ERP';
+  const defaultAddr = [company?.addressLine1, company?.addressLine2].filter(Boolean).join(', ');
+  const effectiveCompanyAddress = hasCustomAddress ? customCompanyAddress : isCustomName ? '' : defaultAddr;
+
+  if (paperSize === '80MM' || paperSize === '58MM') {
+    const receiptWidth = paperSize === '58MM' ? 164 : 226;
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({
+        size: [receiptWidth, Math.max(360, 260 + docData.items.length * 26)],
+        margin: 10,
+      });
+      const chunks: Buffer[] = [];
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      const w = receiptWidth - 20;
+      if (showCompany) {
+        if (effectiveCompanyName) {
+          doc.font('Helvetica-Bold').fontSize(paperSize === '58MM' ? 9 : 11).text(effectiveCompanyName, { align: 'center', width: w });
+        }
+        if (effectiveCompanyAddress) {
+          doc.font('Helvetica').fontSize(7).text(effectiveCompanyAddress, { align: 'center', width: w });
+        }
+        if (showGst && company?.gstin) doc.fontSize(7).text(`GSTIN: ${company.gstin}`, { align: 'center', width: w });
+      }
+
+      doc.moveDown(0.3);
+      doc.font('Helvetica-Bold').fontSize(8).text(showGst ? 'TAX INVOICE' : 'CASH MEMO / BILL', { align: 'center', width: w });
+      doc.font('Helvetica').fontSize(7).text(`No: ${docData.docNumber} | ${new Date(docData.docDate).toLocaleDateString('en-IN')}`, { width: w });
+      doc.text(`Party: ${docData.partyName}`, { width: w });
+      if (showGst && docData.partyGstin) doc.text(`GSTIN: ${docData.partyGstin}`, { width: w });
+      doc.text('-'.repeat(paperSize === '58MM' ? 30 : 42));
+
+      docData.items.forEach((it) => {
+        doc.font('Helvetica-Bold').fontSize(7).text(`${it.productName}`, { width: w });
+        const metaParts = [`${it.quantity} x ${it.rate.toFixed(2)}`];
+        if (showGst) metaParts.push(`GST ${it.gstPercent}%`);
+        doc.font('Helvetica').fontSize(7).text(`${metaParts.join(' | ')}   = ${it.totalAmount.toFixed(2)}`, { width: w, align: 'right' });
+      });
+
+      doc.text('-'.repeat(paperSize === '58MM' ? 30 : 42));
+      if (showGst) {
+        doc.fontSize(7).text(`Taxable: INR ${docData.taxableTotal.toFixed(2)}`, { width: w, align: 'right' });
+        if (docData.cgstTotal > 0) doc.text(`CGST: INR ${docData.cgstTotal.toFixed(2)}`, { width: w, align: 'right' });
+        if (docData.sgstTotal > 0) doc.text(`SGST: INR ${docData.sgstTotal.toFixed(2)}`, { width: w, align: 'right' });
+        if (docData.igstTotal > 0) doc.text(`IGST: INR ${docData.igstTotal.toFixed(2)}`, { width: w, align: 'right' });
+      }
+      doc.font('Helvetica-Bold').fontSize(9).text(`TOTAL: INR ${docData.grandTotal.toFixed(2)}`, { width: w, align: 'right' });
+      doc.moveDown(0.4);
+      doc.font('Helvetica').fontSize(7).text('Thank you! Visit Again.', { align: 'center', width: w });
+      doc.end();
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({
+      size: paperSize,
+      margin: paperSize === 'A5' ? 24 : 36,
+    });
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const pageW = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const left = doc.page.margins.left;
+    const isSmall = paperSize === 'A5';
+
+    // Header
+    if (showCompany) {
+      const logoCandidates = [
+        path.resolve(__dirname, '../../assets/LOGO.jpg'),
+        path.resolve(process.cwd(), 'assets/LOGO.jpg'),
+        path.resolve(process.cwd(), '../..', 'LOGO.jpg'),
+      ];
+      const logoPath = logoCandidates.find((p) => fs.existsSync(p));
+      const hasLogo = !isCustomName && Boolean(effectiveCompanyName) && Boolean(logoPath);
+      if (hasLogo && logoPath) {
+        try {
+          doc.image(logoPath, left, doc.y, { width: isSmall ? 36 : 48 });
+        } catch {
+          // ignore invalid image
+        }
+      }
+
+      const textX = hasLogo ? left + 56 : left;
+      const textW = hasLogo ? pageW - 56 : pageW;
+
+      if (effectiveCompanyName) {
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(isSmall ? 12 : 16)
+          .fillColor('#0f2942')
+          .text(effectiveCompanyName, textX, doc.y, { width: textW });
+      }
+      if (effectiveCompanyAddress) {
+        doc
+          .font('Helvetica')
+          .fontSize(isSmall ? 7 : 8.5)
+          .fillColor('#334155')
+          .text(effectiveCompanyAddress, textX, doc.y + 2, { width: textW });
+      }
+      if (showGst) {
+        doc
+          .font('Helvetica')
+          .fontSize(isSmall ? 7 : 8.5)
+          .fillColor('#334155')
+          .text(
+            `GSTIN: ${company?.gstin || 'N/A'} | State: ${company?.state || 'Maharashtra'} (${company?.stateCode || '27'})`,
+            textX,
+            doc.y + 1,
+          );
+      }
+      doc.moveDown(0.6);
+    }
+    const effectiveTitle = showGst ? docData.title : docData.title.replace(/Tax Invoice/i, 'Bill / Cash Memo');
+    doc
+      .rect(left, doc.y, pageW, 18)
+      .fill('#0f2942')
+      .fillColor('#ffffff')
+      .font('Helvetica-Bold')
+      .fontSize(isSmall ? 9 : 10)
+      .text(effectiveTitle.toUpperCase(), left, doc.y + 4, { align: 'center', width: pageW });
+
+    doc.moveDown(0.8);
+    doc.fillColor('#0f172a').font('Helvetica').fontSize(isSmall ? 7.5 : 8.5);
+
+    const metaY = doc.y;
+    doc.font('Helvetica-Bold').text(`${docData.partyLabel}:`, left, metaY);
+    doc.font('Helvetica').text(docData.partyName, left, doc.y + 1, { width: pageW * 0.52 });
+    if (docData.partyAddress) doc.text(docData.partyAddress, { width: pageW * 0.52 });
+    if (showGst && docData.partyGstin) doc.text(`GSTIN: ${docData.partyGstin}`);
+    if (showGst && docData.partyState) doc.text(`State: ${docData.partyState} (${docData.partyStateCode || ''})`);
+    const leftEndY = doc.y;
+
+    const rightX = left + pageW * 0.56;
+    doc.font('Helvetica-Bold').text(`No: ${docData.docNumber}`, rightX, metaY);
+    doc.font('Helvetica').text(`Date: ${new Date(docData.docDate).toLocaleDateString('en-IN')}`, rightX, doc.y + 2);
+    if (docData.paymentMode) doc.text(`Mode: ${docData.paymentMode}`, rightX, doc.y + 2);
+    if (docData.vehicleNo) doc.text(`Vehicle: ${docData.vehicleNo}`, rightX, doc.y + 2);
+    if (docData.transport) doc.text(`Transport: ${docData.transport}`, rightX, doc.y + 2);
+    if (docData.site) doc.text(`Site: ${docData.site}`, rightX, doc.y + 2);
+
+    doc.y = Math.max(leftEndY, doc.y) + 8;
+
+    // Consignee if present
+    if (showConsignee && docData.consigneeName) {
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(isSmall ? 7 : 8)
+        .text(
+          `Consignee: ${docData.consigneeName} ${showGst && docData.consigneeGstin ? `(GSTIN: ${docData.consigneeGstin})` : ''}`,
+          left,
+        );
+      if (docData.consigneeAddress) doc.font('Helvetica').text(docData.consigneeAddress, left);
+      doc.moveDown(0.4);
+    }
+
+    // Dynamic Items Table Columns (Tally-style hiding HSN/GST%/Size when toggled off)
+    type ColDef = { header: string; width: number; align: 'left' | 'right'; val: (it: IDocumentLineItem, idx: number) => string };
+    const baseCols: ColDef[] = [
+      { header: '#', width: isSmall ? 18 : 24, align: 'left', val: (_it, idx) => String(idx + 1) },
+      { header: 'Description', width: isSmall ? 120 : 170, align: 'left', val: (it) => it.productName },
+    ];
+    if (showHsn) {
+      baseCols.push({ header: 'HSN', width: isSmall ? 40 : 54, align: 'left', val: (it) => it.hsnCode || '-' });
+    }
+    if (showSize) {
+      baseCols.push({
+        header: 'Size/SqM',
+        width: isSmall ? 36 : 50,
+        align: 'right',
+        val: (it) => (it.sqMtr > 0 ? `${it.sizeA}x${it.sizeB} (${it.sqMtr})` : it.unit || 'nos'),
+      });
+    }
+    baseCols.push(
+      { header: 'Qty', width: isSmall ? 34 : 46, align: 'right', val: (it) => String(it.quantity) },
+      { header: 'Rate', width: isSmall ? 46 : 56, align: 'right', val: (it) => it.rate.toFixed(2) },
+    );
+    if (showGst) {
+      baseCols.push({ header: 'GST%', width: isSmall ? 28 : 40, align: 'right', val: (it) => `${it.gstPercent}%` });
+    }
+    baseCols.push({ header: 'Total', width: isSmall ? 52 : 75, align: 'right', val: (it) => it.totalAmount.toFixed(2) });
+
+    const usedWithoutDesc = baseCols.reduce((s, c, i) => (i === 1 ? s : s + c.width), 0);
+    baseCols[1].width = Math.max(80, pageW - usedWithoutDesc);
+
+    const drawTableHeader = () => {
+      const y = doc.y;
+      doc.rect(left, y, pageW, 16).fill('#e2e8f0');
+      doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isSmall ? 6.5 : 8);
+      let x = left + 2;
+      baseCols.forEach((c) => {
+        doc.text(c.header, x, y + 4, {
+          width: c.width - 4,
+          align: c.align,
+        });
+        x += c.width;
+      });
+      doc.y = y + 18;
+    };
+
+    drawTableHeader();
+
+    doc.font('Helvetica').fontSize(isSmall ? 6.5 : 8);
+    docData.items.forEach((item, idx) => {
+      if (doc.y > doc.page.height - 130) {
+        doc.addPage();
+        drawTableHeader();
+      }
+      const rowY = doc.y;
+      let x = left + 2;
+      baseCols.forEach((c) => {
+        doc.text(c.val(item, idx), x, rowY, {
+          width: c.width - 4,
+          align: c.align,
+        });
+        x += c.width;
+      });
+      doc.y = rowY + (isSmall ? 14 : 16);
+      doc.moveTo(left, doc.y - 2).lineTo(left + pageW, doc.y - 2).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+    });
+
+    doc.moveDown(0.5);
+    const sumX = left + pageW * 0.56;
+    const labelW = 100;
+    const valW = pageW * 0.44 - labelW;
+
+    const addSummaryRow = (label: string, val: number, bold = false) => {
+      const y = doc.y;
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(isSmall ? 7.5 : 8.5);
+      doc.text(label, sumX, y, { width: labelW });
+      doc.text(`INR ${val.toFixed(2)}`, sumX + labelW, y, { width: valW, align: 'right' });
+      doc.y = y + 13;
+    };
+
+    if (showGst) {
+      addSummaryRow('Taxable Value:', docData.taxableTotal);
+      if (docData.cgstTotal > 0) addSummaryRow('CGST:', docData.cgstTotal);
+      if (docData.sgstTotal > 0) addSummaryRow('SGST:', docData.sgstTotal);
+      if (docData.igstTotal > 0) addSummaryRow('IGST:', docData.igstTotal);
+    } else {
+      addSummaryRow('Sub Total:', docData.taxableTotal);
+    }
+    if (docData.cartage) addSummaryRow('Cartage / Freight:', docData.cartage);
+    if (docData.roundOff) addSummaryRow('Round Off:', docData.roundOff);
+    addSummaryRow('Grand Total:', docData.grandTotal, true);
+
+    doc.moveDown(0.4);
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(isSmall ? 7 : 8)
+      .text(`Amount in Words: ${docData.amountInWords}`, left, doc.y, { width: pageW });
+
+    if (showBank && company?.bankDetails) {
+      doc.moveDown(0.4);
+      doc.font('Helvetica').fontSize(isSmall ? 6.5 : 7.5).text(`Bank Details: ${company.bankDetails}`, left);
+    }
+
+    if (docData.note) {
+      doc.moveDown(0.2);
+      doc.font('Helvetica').fontSize(isSmall ? 6.5 : 7.5).text(`Note: ${docData.note}`, left);
+    }
+
+    doc.moveDown(1.2);
+    if (showCompany && effectiveCompanyName) {
+      const signText = isCustomName
+        ? `For ${customCompanyName}`
+        : company?.signatoryLabel || `For ${company?.name || 'Company'}`;
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(isSmall ? 7 : 8)
+        .text(signText, left, doc.y, {
+          width: pageW,
+          align: 'right',
+        });
+    }
+    doc.font('Helvetica').fontSize(isSmall ? 7 : 8).text('Authorised Signatory', left, doc.y + 18, { width: pageW, align: 'right' });
+
+    doc.end();
+  });
+}

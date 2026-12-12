@@ -1,0 +1,1836 @@
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Copy, FileDown, MessageCircle, Plus, Printer, Search, Trash2, XCircle } from 'lucide-react';
+import { api } from '../lib/api';
+import { formatDateIN, formatINR, toInputDate } from '../lib/format';
+import { useAuth } from '../context/AuthContext';
+import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableSelect, SelectField } from '../components/UI';
+
+// ================= SALES INVOICE FORM (frmBill rebuild) =================
+export const SalesInvoiceFormPage: React.FC = () => {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { industryProfile } = useAuth();
+  const [searchParams] = useSearchParams();
+  const editId = searchParams.get('edit');
+  const duplicateId = searchParams.get('duplicate');
+  const fromType = searchParams.get('fromType') as 'QUOTATION' | 'ESTIMATE' | 'CHALLAN' | null;
+  const fromId = searchParams.get('fromId');
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [barcodeMsg, setBarcodeMsg] = useState('');
+
+  const [header, setHeader] = useState<any>({
+    invoiceDate: toInputDate(),
+    customerId: '',
+    customerCode: '',
+    customerName: '',
+    customerGstin: '',
+    billingAddress: '',
+    state: 'Maharashtra',
+    stateCode: '27',
+    billType: 'GST' as 'GST' | 'NON_GST',
+    showGstInPrint: true,
+    paymentMode: 'CREDIT',
+    salesman: '',
+    site: '',
+    deliveryAddress: '',
+    deliveryAt: '',
+    vehicleNo: '',
+    transport: '',
+    cartage: 0,
+    dcNo: '',
+    dcDate: '',
+    consigneeName: '',
+    consigneeAddress: '',
+    consigneeState: '',
+    consigneeGstin: '',
+    consigneePlace: '',
+    insurancePolicy: '',
+    note: '',
+    headerDiscountPercent: 0,
+    advance: 0,
+    isRecurring: false,
+    recurrenceInterval: 'MONTHLY',
+    nextBillingDate: '',
+  });
+
+  const [items, setItems] = useState<any[]>([
+    {
+      productId: '',
+      productCode: '',
+      barcode: '',
+      productName: '',
+      hsnCode: industryProfile.id === 'SERVICES' ? '998314' : '44123190',
+      isService: !industryProfile.trackInventory,
+      unit: industryProfile.defaultUnit,
+      mrp: 0,
+      batchNo: '',
+      expiryDate: '',
+      serialNumbers: [],
+      serialInput: '',
+      warrantyMonths: 0,
+      sizeA: industryProfile.enableDimensions ? 2.44 : 0,
+      sizeB: industryProfile.enableDimensions ? 1.22 : 0,
+      sizeC: 0,
+      quantity: 1,
+      freeQuantity: 0,
+      rate: 0,
+      discountPercent: 0,
+      additionalDiscountPercent: 0,
+      gstPercent: 18,
+    },
+  ]);
+
+  const [calcPreview, setCalcPreview] = useState<any>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [quickCustErr, setQuickCustErr] = useState('');
+  const [quickCustForm, setQuickCustForm] = useState({
+    code: '',
+    name: '',
+    phone: '',
+    gstin: '',
+    state: 'Maharashtra',
+    stateCode: '27',
+    addressLine1: '',
+    addressLine2: '',
+  });
+
+  const { data: customersData } = useQuery({
+    queryKey: ['customers-dropdown'],
+    queryFn: async () => (await api.get('/customers?limit=200&activeOnly=true')).data.data,
+  });
+
+  const { data: productsData } = useQuery({
+    queryKey: ['products-dropdown'],
+    queryFn: async () => (await api.get('/products?limit=200&activeOnly=true')).data.data,
+  });
+
+  // Load source document if editing, duplicating, or converting
+  useEffect(() => {
+    const loadSource = async () => {
+      if (editId || duplicateId) {
+        const { data } = await api.get(`/sales/${editId || duplicateId}`);
+        const d = data.data;
+        setHeader({
+          ...d,
+          invoiceDate: editId ? toInputDate(d.invoiceDate) : toInputDate(),
+          dcDate: d.dcDate ? toInputDate(d.dcDate) : '',
+        });
+        setItems(d.items || []);
+      } else if (fromType && fromId) {
+        const endpoint =
+          fromType === 'QUOTATION'
+            ? '/sales/quotations/list'
+            : fromType === 'ESTIMATE'
+              ? '/sales/estimates/list'
+              : '/sales/challans/list';
+        const { data } = await api.get(endpoint);
+        const found = (data.data || []).find((x: any) => x._id === fromId);
+        if (found) {
+          setHeader((h: any) => ({
+            ...h,
+            customerId: found.customerId || '',
+            customerName: found.customerName,
+            customerGstin: found.customerGstin || '',
+            billingAddress: found.billingAddress || '',
+            deliveryAddress: found.deliveryAddress || '',
+            deliveryAt: found.deliveryAt || '',
+            vehicleNo: found.vehicleNo || '',
+            transport: found.transport || '',
+            state: found.state || 'Maharashtra',
+            stateCode: found.stateCode || '27',
+            site: found.site || '',
+            dcNo: found.challanNumber || '',
+            sourceDocType: fromType,
+            sourceDocId: fromId,
+          }));
+          setItems(found.items || []);
+        }
+      }
+    };
+    loadSource().catch(() => { });
+  }, [editId, duplicateId, fromType, fromId]);
+
+  // Live calculation preview via backend GST service
+  useEffect(() => {
+    const validItems = items.filter((i) => i.productName && Number(i.quantity) > 0);
+    if (validItems.length === 0) {
+      setCalcPreview(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.post('/sales/calculate', {
+          items: validItems,
+          billType: header.billType,
+          stateCode: header.stateCode,
+          headerDiscountPercent: Number(header.headerDiscountPercent) || 0,
+          cartage: Number(header.cartage) || 0,
+          advance: Number(header.advance) || 0,
+        });
+        setCalcPreview(data.data);
+      } catch {
+        // ignore transient preview errors
+      }
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [items, header.billType, header.stateCode, header.headerDiscountPercent, header.cartage, header.advance]);
+
+  const applyCustomerToHeader = (c: any) => {
+    setHeader((h: any) => ({
+      ...h,
+      customerId: c._id,
+      customerCode: c.code,
+      customerName: c.name,
+      customerGstin: c.gstin || '',
+      billingAddress: [c.addressLine1, c.addressLine2].filter(Boolean).join(', '),
+      state: c.state || 'Maharashtra',
+      stateCode: c.stateCode || '27',
+    }));
+  };
+
+  const handleCustomerSelect = (customerId: string) => {
+    if (!customerId) {
+      setHeader((h: any) => ({ ...h, customerId: '', customerCode: '' }));
+      return;
+    }
+    const c = (customersData || []).find((x: any) => x._id === customerId);
+    if (!c) return;
+    applyCustomerToHeader(c);
+  };
+
+  const openQuickCustomerModal = (prefillName = '') => {
+    setQuickCustErr('');
+    setQuickCustForm({
+      code: `C-${Date.now().toString().slice(-5)}`,
+      name: prefillName || header.customerName || '',
+      phone: '',
+      gstin: header.customerGstin || '',
+      state: header.state || 'Maharashtra',
+      stateCode: header.stateCode || '27',
+      addressLine1: header.billingAddress || '',
+      addressLine2: '',
+    });
+    setQuickCustOpen(true);
+  };
+
+  const createCustomerMut = useMutation({
+    mutationFn: async () => api.post('/customers', quickCustForm),
+    onSuccess: (res) => {
+      const created = res.data.data;
+      qc.setQueryData(['customers-dropdown'], (old: any) => (Array.isArray(old) ? [created, ...old] : [created]));
+      qc.invalidateQueries({ queryKey: ['customers-dropdown'] });
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      applyCustomerToHeader(created);
+      setQuickCustOpen(false);
+      setQuickCustErr('');
+    },
+    onError: (err: any) => {
+      setQuickCustErr(err.response?.data?.message || 'Failed to create customer');
+    },
+  });
+
+  const handleProductSelect = (idx: number, productId: string) => {
+    const p = (productsData || []).find((x: any) => x._id === productId);
+    if (!p) return;
+    setItems((prev) =>
+      prev.map((row, i) =>
+        i === idx
+          ? {
+            ...row,
+            productId: p._id,
+            productCode: p.productCode,
+            barcode: p.barcode || '',
+            productName: `${p.brand ? p.brand + ' ' : ''}${p.name}`.trim(),
+            hsnCode: p.hsnCode || '',
+            isService: Boolean(p.isService || !industryProfile.trackInventory),
+            unit: p.unit || industryProfile.defaultUnit,
+            mrp: p.mrp || 0,
+            batchNo: p.batchNo || '',
+            expiryDate: p.expiryDate ? String(p.expiryDate).slice(0, 10) : '',
+            warrantyMonths: p.warrantyMonths || 0,
+            sizeA: p.sizeA || 0,
+            sizeB: p.sizeB || 0,
+            sizeC: p.sizeC || 0,
+            rate: p.salesRate || 0,
+            purchaseRate: p.purchaseRate || 0,
+            gstPercent: p.gstPercent ?? 18,
+            discountPercent: p.discountPercent || 0,
+          }
+          : row,
+      ),
+    );
+  };
+
+  const handleBarcodeScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = barcodeInput.trim();
+    if (!code) return;
+    setBarcodeMsg('');
+    try {
+      const { data } = await api.get(`/products?barcode=${encodeURIComponent(code)}&activeOnly=true&limit=5`);
+      const p = data.data?.[0];
+      if (!p) {
+        setBarcodeMsg(`No product found with barcode "${code}"`);
+        return;
+      }
+      setItems((prev) => {
+        const existingIdx = prev.findIndex((r) => r.productId === p._id);
+        if (existingIdx !== -1) {
+          return prev.map((r, i) => (i === existingIdx ? { ...r, quantity: Number(r.quantity || 0) + 1 } : r));
+        }
+        const newRow = {
+          productId: p._id,
+          productCode: p.productCode,
+          barcode: p.barcode || '',
+          productName: `${p.brand ? p.brand + ' ' : ''}${p.name}`.trim(),
+          hsnCode: p.hsnCode || '',
+          isService: Boolean(p.isService || !industryProfile.trackInventory),
+          unit: p.unit || industryProfile.defaultUnit,
+          mrp: p.mrp || 0,
+          batchNo: p.batchNo || '',
+          expiryDate: p.expiryDate ? String(p.expiryDate).slice(0, 10) : '',
+          warrantyMonths: p.warrantyMonths || 0,
+          serialNumbers: [],
+          serialInput: '',
+          sizeA: p.sizeA || 0,
+          sizeB: p.sizeB || 0,
+          sizeC: 0,
+          quantity: 1,
+          freeQuantity: 0,
+          rate: p.salesRate || 0,
+          purchaseRate: p.purchaseRate || 0,
+          gstPercent: p.gstPercent ?? 18,
+          discountPercent: p.discountPercent || 0,
+          additionalDiscountPercent: 0,
+        };
+        if (prev.length === 1 && !prev[0].productName) return [newRow];
+        return [...prev, newRow];
+      });
+      setBarcodeInput('');
+    } catch {
+      setBarcodeMsg('Barcode lookup failed');
+    }
+  };
+
+  const updateItem = (idx: number, field: string, value: any) => {
+    setItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        if (field === 'serialInput') {
+          const serialNumbers = String(value)
+            .split(/[\n,]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          return { ...row, serialInput: value, serialNumbers };
+        }
+        return { ...row, [field]: value };
+      }),
+    );
+  };
+
+  const saveMut = useMutation({
+    mutationFn: async (status: 'DRAFT' | 'FINALIZED') => {
+      const normalizedItems = items.map((it) => ({
+        ...it,
+        expiryDate: it.expiryDate || undefined,
+        serialNumbers:
+          it.serialNumbers?.length > 0
+            ? it.serialNumbers
+            : String(it.serialInput || '')
+              .split(/[\n,]+/)
+              .map((s) => s.trim())
+              .filter(Boolean),
+      }));
+      const payload = { ...header, items: normalizedItems, status };
+      if (editId) return api.put(`/sales/${editId}`, payload);
+      return api.post('/sales', payload);
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      navigate(`/sales/${res.data.data._id}`);
+    },
+    onError: (err: any) => {
+      setErrorMsg(err.response?.data?.message || 'Failed to save invoice');
+    },
+  });
+
+  const isGstBill = header.billType !== 'NON_GST';
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={editId ? 'Edit Draft Sales Invoice' : isGstBill ? 'New GST Sales Invoice' : 'New Non-GST Bill / Cash Memo'}
+        subtitle="Switch between GST Tax Invoice (prints full GSTIN, HSN & CGST/SGST/IGST) and Non-GST Bill (Tally-style clean memo)"
+        actions={
+          <Link to="/sales">
+            <Button variant="outline">Sales History</Button>
+          </Link>
+        }
+      />
+
+      {errorMsg && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>
+      )}
+
+      {/* Tally-style GST vs Non-GST Selector */}
+      <Card className="p-4 flex flex-wrap items-center justify-between gap-4 bg-slate-50/80">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Bill Type:</span>
+          <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setHeader((h: any) => ({ ...h, billType: 'GST', showGstInPrint: true }))}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+            >
+              GST Tax Invoice
+            </button>
+            <button
+              type="button"
+              onClick={() => setHeader((h: any) => ({ ...h, billType: 'NON_GST', showGstInPrint: false }))}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${!isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+            >
+              Non-GST Bill (No GST)
+            </button>
+          </div>
+        </div>
+
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={Boolean(header.showGstInPrint)}
+            onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
+          />
+          Show GST &amp; Tax Details in Print / PDF (Tally Style)
+        </label>
+      </Card>
+
+      <Card className="p-4 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <SearchableSelect
+            label="Select Registered Customer"
+            headerAction={
+              <button
+                type="button"
+                onClick={() => openQuickCustomerModal()}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f2942] hover:underline cursor-pointer"
+              >
+                <Plus className="w-3 h-3" /> Add New
+              </button>
+            }
+            placeholder="Type customer name or code (e.g. A.N)..."
+            value={header.customerId}
+            onChange={handleCustomerSelect}
+            onAddNew={(typed) => openQuickCustomerModal(typed)}
+            addNewLabel="Add New Customer"
+            options={(customersData || []).map((c: any) => ({
+              value: c._id,
+              label: c.name,
+              subLabel: c.code,
+              searchText: [c.name, c.code, c.gstin, c.phone].filter(Boolean).join(' '),
+            }))}
+          />
+          <InputField
+            label="Customer / Party Name *"
+            required
+            value={header.customerName}
+            onChange={(e) => setHeader({ ...header, customerName: e.target.value })}
+          />
+          <InputField
+            label="Invoice Date"
+            type="date"
+            value={header.invoiceDate}
+            onChange={(e) => setHeader({ ...header, invoiceDate: e.target.value })}
+          />
+          <SelectField
+            label="Payment Mode"
+            value={header.paymentMode}
+            onChange={(e) => setHeader({ ...header, paymentMode: e.target.value })}
+          >
+            <option value="CREDIT">CREDIT</option>
+            <option value="CASH">CASH</option>
+          </SelectField>
+
+          {isGstBill && (
+            <>
+              <InputField
+                label="Customer GSTIN"
+                value={header.customerGstin}
+                onChange={(e) => setHeader({ ...header, customerGstin: e.target.value.toUpperCase() })}
+              />
+              <InputField
+                label="Place of Supply State"
+                value={header.state}
+                onChange={(e) => setHeader({ ...header, state: e.target.value })}
+              />
+              <InputField
+                label="State Code (27=MH Intra, other=IGST)"
+                value={header.stateCode}
+                onChange={(e) => setHeader({ ...header, stateCode: e.target.value })}
+              />
+            </>
+          )}
+          <InputField
+            label="Billing Address"
+            value={header.billingAddress}
+            onChange={(e) => setHeader({ ...header, billingAddress: e.target.value })}
+          />
+
+          <InputField label="Site" value={header.site} onChange={(e) => setHeader({ ...header, site: e.target.value })} />
+          <InputField label="Salesman" value={header.salesman} onChange={(e) => setHeader({ ...header, salesman: e.target.value })} />
+          <InputField label="Vehicle No" value={header.vehicleNo} onChange={(e) => setHeader({ ...header, vehicleNo: e.target.value })} />
+          <InputField label="Transport / Delivery At" value={header.transport} onChange={(e) => setHeader({ ...header, transport: e.target.value })} />
+          <InputField label="DC No" value={header.dcNo} onChange={(e) => setHeader({ ...header, dcNo: e.target.value })} />
+          <InputField label="Consignee Name" value={header.consigneeName} onChange={(e) => setHeader({ ...header, consigneeName: e.target.value })} />
+          <InputField label="Consignee GSTIN" value={header.consigneeGstin} onChange={(e) => setHeader({ ...header, consigneeGstin: e.target.value.toUpperCase() })} />
+          <InputField label="Consignee Address" value={header.consigneeAddress} onChange={(e) => setHeader({ ...header, consigneeAddress: e.target.value })} />
+        </div>
+      </Card>
+
+      {/* Line Item Grid */}
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-slate-800">Invoice Line Items</h3>
+            <Badge tone="blue">{industryProfile.shortLabel}</Badge>
+          </div>
+          {industryProfile.enableBarcode && (
+            <form onSubmit={handleBarcodeScan} className="flex items-center gap-2 flex-1 max-w-sm">
+              <input
+                value={barcodeInput}
+                onChange={(e) => setBarcodeInput(e.target.value)}
+                placeholder="Scan or type barcode & press Enter..."
+                className="flex-1 px-3 py-1.5 text-xs border border-sky-300 bg-sky-50/40 rounded-lg focus:outline-none focus:border-[#0f2942]"
+              />
+              <Button type="submit" size="sm" variant="secondary">
+                Add
+              </Button>
+            </form>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              setItems((prev) => [
+                ...prev,
+                {
+                  productId: '',
+                  productCode: '',
+                  barcode: '',
+                  productName: '',
+                  hsnCode: industryProfile.id === 'SERVICES' ? '998314' : '44123190',
+                  isService: !industryProfile.trackInventory,
+                  unit: industryProfile.defaultUnit,
+                  mrp: 0,
+                  batchNo: '',
+                  expiryDate: '',
+                  serialNumbers: [],
+                  serialInput: '',
+                  warrantyMonths: 0,
+                  sizeA: industryProfile.enableDimensions ? 2.44 : 0,
+                  sizeB: industryProfile.enableDimensions ? 1.22 : 0,
+                  sizeC: 0,
+                  quantity: 1,
+                  freeQuantity: 0,
+                  rate: 0,
+                  discountPercent: 0,
+                  additionalDiscountPercent: 0,
+                  gstPercent: 18,
+                },
+              ])
+            }
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Row
+          </Button>
+        </div>
+        {barcodeMsg && <p className="text-xs text-amber-700">{barcodeMsg}</p>}
+
+        {/* Mobile Line Item Cards */}
+        <div className="md:hidden space-y-3">
+          {items.map((row, idx) => {
+            const sq =
+              row.sizeA > 0 && row.sizeB > 0
+                ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
+                : '-';
+            const previewRow = calcPreview?.items?.[idx];
+            return (
+              <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700">Item #{idx + 1}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-[#0f2942]">{formatINR(previewRow?.totalAmount || 0)}</span>
+                    {items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-1 text-red-500"
+                        aria-label="Remove item"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <select
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                  value={row.productId}
+                  onChange={(e) => handleProductSelect(idx, e.target.value)}
+                >
+                  <option value="">Select {industryProfile.trackInventory ? 'Product' : 'Service'}...</option>
+                  {(productsData || []).map((p: any) => (
+                    <option key={p._id} value={p._id}>
+                      {p.name} {p.sizeA > 0 && p.sizeB > 0 ? `(${p.sizeA}x${p.sizeB})` : ''} - ₹{p.salesRate}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                  placeholder="Item description"
+                  value={row.productName}
+                  onChange={(e) => updateItem(idx, 'productName', e.target.value)}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  {isGstBill && (
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-0.5">{industryProfile.taxCodeLabel}</label>
+                      <input
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                        value={row.hsnCode}
+                        onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">Unit</label>
+                    <select
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                      value={row.unit}
+                      onChange={(e) => updateItem(idx, 'unit', e.target.value)}
+                    >
+                      <option value="Sq.Mtr.">Sq.Mtr.</option>
+                      <option value="nos">nos</option>
+                      <option value="PCS">PCS</option>
+                      <option value="BOX">BOX</option>
+                      <option value="HRS">HRS</option>
+                    </select>
+                  </div>
+                  {industryProfile.enableDimensions && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Size A</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.sizeA}
+                          onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Size B</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.sizeB}
+                          onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))}
+                        />
+                      </div>
+                    </>
+                  )}
+                  {industryProfile.enableBatchExpiry && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Batch No</label>
+                        <input
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.batchNo || ''}
+                          onChange={(e) => updateItem(idx, 'batchNo', e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Expiry</label>
+                        <input
+                          type="date"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.expiryDate || ''}
+                          onChange={(e) => updateItem(idx, 'expiryDate', e.target.value)}
+                        />
+                      </div>
+                    </>
+                  )}
+                  {industryProfile.enableSerialImei && (
+                    <div className="col-span-2">
+                      <label className="block text-[11px] text-slate-500 mb-0.5">Serial / IMEI</label>
+                      <input
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                        placeholder="IMEI1, IMEI2"
+                        value={row.serialInput ?? (row.serialNumbers || []).join(', ')}
+                        onChange={(e) => updateItem(idx, 'serialInput', e.target.value)}
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">
+                      Qty {industryProfile.enableDimensions && sq !== '-' ? `(SqM: ${sq})` : ''}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                      value={row.quantity}
+                      onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
+                    />
+                  </div>
+                  {industryProfile.enableMrp && (
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-0.5">MRP</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                        value={row.mrp || 0}
+                        onChange={(e) => updateItem(idx, 'mrp', Number(e.target.value))}
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">Rate (₹)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                      value={row.rate}
+                      onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">Discount %</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                      value={row.discountPercent}
+                      onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))}
+                    />
+                  </div>
+                  {isGstBill && (
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-0.5">GST %</label>
+                      <select
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                        value={row.gstPercent}
+                        onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}
+                      >
+                        <option value={0}>0%</option>
+                        <option value={5}>5%</option>
+                        <option value={12}>12%</option>
+                        <option value={18}>18%</option>
+                        <option value={28}>28%</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop Line Item Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-xs text-left min-w-[780px]">
+            <thead className="bg-slate-50 border-y border-slate-200 text-slate-600 uppercase">
+              <tr>
+                <th className="py-2 px-2 w-48">{industryProfile.trackInventory ? 'Product' : 'Service'}</th>
+                {isGstBill && <th className="py-2 px-2 w-24">{industryProfile.taxCodeLabel}</th>}
+                <th className="py-2 px-2 w-20">Unit</th>
+                {industryProfile.enableDimensions && (
+                  <>
+                    <th className="py-2 px-2 w-16">SizeA</th>
+                    <th className="py-2 px-2 w-16">SizeB</th>
+                  </>
+                )}
+                {industryProfile.enableBatchExpiry && <th className="py-2 px-2 w-32">Batch / Expiry</th>}
+                {industryProfile.enableSerialImei && <th className="py-2 px-2 w-36">Serial / IMEI</th>}
+                <th className="py-2 px-2 w-16">Qty</th>
+                {industryProfile.enableDimensions && <th className="py-2 px-2 w-20">Sq.Mtr</th>}
+                {industryProfile.enableMrp && <th className="py-2 px-2 w-20">MRP</th>}
+                <th className="py-2 px-2 w-24">Rate</th>
+                <th className="py-2 px-2 w-16">Dis%</th>
+                {isGstBill && <th className="py-2 px-2 w-16">GST%</th>}
+                <th className="py-2 px-2 text-right w-24">Total</th>
+                <th className="py-2 px-1"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map((row, idx) => {
+                const sq =
+                  row.sizeA > 0 && row.sizeB > 0
+                    ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
+                    : '-';
+                const previewRow = calcPreview?.items?.[idx];
+                return (
+                  <tr key={idx}>
+                    <td className="py-2 px-1">
+                      <select
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded text-xs mb-1"
+                        value={row.productId}
+                        onChange={(e) => handleProductSelect(idx, e.target.value)}
+                      >
+                        <option value="">Select {industryProfile.trackInventory ? 'Product' : 'Service'}...</option>
+                        {(productsData || []).map((p: any) => (
+                          <option key={p._id} value={p._id}>
+                            {p.name} {p.sizeA > 0 && p.sizeB > 0 ? `(${p.sizeA}x${p.sizeB})` : ''} - ₹{p.salesRate}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                        placeholder="Item description"
+                        value={row.productName}
+                        onChange={(e) => updateItem(idx, 'productName', e.target.value)}
+                      />
+                    </td>
+                    {isGstBill && (
+                      <td className="py-2 px-1">
+                        <input className="w-full px-2 py-1 border border-slate-300 rounded" value={row.hsnCode} onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)} />
+                      </td>
+                    )}
+                    <td className="py-2 px-1">
+                      <select className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.unit} onChange={(e) => updateItem(idx, 'unit', e.target.value)}>
+                        <option value="Sq.Mtr.">Sq.Mtr.</option>
+                        <option value="nos">nos</option>
+                        <option value="PCS">PCS</option>
+                        <option value="BOX">BOX</option>
+                        <option value="HRS">HRS</option>
+                      </select>
+                    </td>
+                    {industryProfile.enableDimensions && (
+                      <>
+                        <td className="py-2 px-1">
+                          <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.sizeA} onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))} />
+                        </td>
+                        <td className="py-2 px-1">
+                          <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.sizeB} onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))} />
+                        </td>
+                      </>
+                    )}
+                    {industryProfile.enableBatchExpiry && (
+                      <td className="py-2 px-1 space-y-1">
+                        <input className="w-full px-1.5 py-1 border border-slate-300 rounded" placeholder="Batch" value={row.batchNo || ''} onChange={(e) => updateItem(idx, 'batchNo', e.target.value)} />
+                        <input type="date" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.expiryDate || ''} onChange={(e) => updateItem(idx, 'expiryDate', e.target.value)} />
+                      </td>
+                    )}
+                    {industryProfile.enableSerialImei && (
+                      <td className="py-2 px-1">
+                        <input
+                          className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                          placeholder="IMEI1, IMEI2"
+                          value={row.serialInput ?? (row.serialNumbers || []).join(', ')}
+                          onChange={(e) => updateItem(idx, 'serialInput', e.target.value)}
+                        />
+                      </td>
+                    )}
+                    <td className="py-2 px-1">
+                      <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.quantity} onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))} />
+                    </td>
+                    {industryProfile.enableDimensions && <td className="py-2 px-1 font-mono text-slate-600">{sq}</td>}
+                    {industryProfile.enableMrp && (
+                      <td className="py-2 px-1">
+                        <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.mrp || 0} onChange={(e) => updateItem(idx, 'mrp', Number(e.target.value))} />
+                      </td>
+                    )}
+                    <td className="py-2 px-1">
+                      <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.rate} onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))} />
+                    </td>
+                    <td className="py-2 px-1">
+                      <input type="number" step="0.1" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.discountPercent} onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))} />
+                    </td>
+                    {isGstBill && (
+                      <td className="py-2 px-1">
+                        <select className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.gstPercent} onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}>
+                          <option value={0}>0%</option>
+                          <option value={5}>5%</option>
+                          <option value={12}>12%</option>
+                          <option value={18}>18%</option>
+                          <option value={28}>28%</option>
+                        </select>
+                      </td>
+                    )}
+                    <td className="py-2 px-2 text-right font-semibold">{formatINR(previewRow?.totalAmount || 0)}</td>
+                    <td className="py-2 px-1">
+                      {items.length > 1 && (
+                        <button onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))} className="p-1 text-red-500">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Summary & Actions */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-slate-200">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <InputField label="Cartage / Freight (₹)" type="number" step="0.01" value={header.cartage} onChange={(e) => setHeader({ ...header, cartage: e.target.value })} />
+            <InputField label="Extra Discount %" type="number" step="0.1" value={header.headerDiscountPercent} onChange={(e) => setHeader({ ...header, headerDiscountPercent: e.target.value })} />
+            <InputField label="Advance Paid (₹)" type="number" step="0.01" value={header.advance} onChange={(e) => setHeader({ ...header, advance: e.target.value })} />
+            <div className="sm:col-span-3">
+              <InputField label="Invoice Note / Remarks" value={header.note} onChange={(e) => setHeader({ ...header, note: e.target.value })} />
+            </div>
+            {industryProfile.enableRecurring && (
+              <div className="sm:col-span-3 p-3 bg-sky-50 border border-sky-200 rounded-lg space-y-2 text-xs">
+                <label className="inline-flex items-center gap-2 font-semibold text-sky-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(header.isRecurring)}
+                    onChange={(e) => setHeader({ ...header, isRecurring: e.target.checked })}
+                  />
+                  Recurring Retainer / Subscription Invoice
+                </label>
+                {header.isRecurring && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <SelectField
+                      label="Interval"
+                      value={header.recurrenceInterval || 'MONTHLY'}
+                      onChange={(e) => setHeader({ ...header, recurrenceInterval: e.target.value })}
+                    >
+                      <option value="MONTHLY">Monthly</option>
+                      <option value="QUARTERLY">Quarterly</option>
+                      <option value="YEARLY">Yearly</option>
+                    </SelectField>
+                    <InputField
+                      label="Next Billing Date"
+                      type="date"
+                      value={header.nextBillingDate || ''}
+                      onChange={(e) => setHeader({ ...header, nextBillingDate: e.target.value })}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+            {calcPreview?.amountInWords && (
+              <div className="sm:col-span-3 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                <strong>Amount in Words:</strong> {calcPreview.amountInWords}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-1.5 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-600">Print Mode:</span>
+              <Badge tone={header.showGstInPrint ? 'blue' : 'slate'}>
+                {header.showGstInPrint ? 'Full GST Tax Invoice' : 'Non-GST Memo (GST Hidden)'}
+              </Badge>
+            </div>
+            {isGstBill ? (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Supply Type:</span>
+                  <Badge tone={calcPreview?.supplyType === 'INTER_STATE' ? 'amber' : 'blue'}>
+                    {calcPreview?.supplyType === 'INTER_STATE' ? 'Inter-State (IGST)' : 'Intra-State (CGST + SGST)'}
+                  </Badge>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Taxable Value:</span>
+                  <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">CGST:</span>
+                  <span>{formatINR(calcPreview?.cgstTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">SGST:</span>
+                  <span>{formatINR(calcPreview?.sgstTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">IGST:</span>
+                  <span>{formatINR(calcPreview?.igstTotal)}</span>
+                </div>
+              </>
+            ) : (
+              <div className="flex justify-between">
+                <span className="text-slate-600">Sub Total (No GST):</span>
+                <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-slate-600">Round Off:</span>
+              <span>{formatINR(calcPreview?.roundOff)}</span>
+            </div>
+            <div className="flex justify-between text-base font-bold text-slate-900 pt-2 border-t border-slate-300">
+              <span>Grand Total:</span>
+              <span>{formatINR(calcPreview?.grandTotal)}</span>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3">
+              <Button variant="outline" className="w-full sm:w-auto" disabled={saveMut.isPending} onClick={() => saveMut.mutate('DRAFT')}>
+                Save as Draft
+              </Button>
+              <Button className="w-full sm:w-auto" disabled={saveMut.isPending} onClick={() => saveMut.mutate('FINALIZED')}>
+                {saveMut.isPending ? 'Saving...' : 'Finalize & Save Invoice'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <Modal open={quickCustOpen} onClose={() => setQuickCustOpen(false)} title="Add New Customer">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createCustomerMut.mutate();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+        >
+          <InputField
+            label="Customer Code *"
+            required
+            value={quickCustForm.code}
+            onChange={(e) => setQuickCustForm({ ...quickCustForm, code: e.target.value })}
+          />
+          <InputField
+            label="Customer / Party Name *"
+            required
+            autoFocus
+            value={quickCustForm.name}
+            onChange={(e) => setQuickCustForm({ ...quickCustForm, name: e.target.value })}
+          />
+          <InputField
+            label="Phone"
+            value={quickCustForm.phone}
+            onChange={(e) => setQuickCustForm({ ...quickCustForm, phone: e.target.value })}
+          />
+          <InputField
+            label="GSTIN"
+            value={quickCustForm.gstin}
+            onChange={(e) => {
+              const gstin = e.target.value.toUpperCase();
+              const inferredCode = /^\d{2}/.test(gstin) ? gstin.slice(0, 2) : quickCustForm.stateCode;
+              setQuickCustForm({ ...quickCustForm, gstin, stateCode: inferredCode });
+            }}
+          />
+          <InputField
+            label="State"
+            value={quickCustForm.state}
+            onChange={(e) => setQuickCustForm({ ...quickCustForm, state: e.target.value })}
+          />
+          <InputField
+            label="State Code (27=MH)"
+            value={quickCustForm.stateCode}
+            onChange={(e) => setQuickCustForm({ ...quickCustForm, stateCode: e.target.value })}
+          />
+          <InputField
+            label="Address Line 1"
+            value={quickCustForm.addressLine1}
+            onChange={(e) => setQuickCustForm({ ...quickCustForm, addressLine1: e.target.value })}
+          />
+          <InputField
+            label="Address Line 2"
+            value={quickCustForm.addressLine2}
+            onChange={(e) => setQuickCustForm({ ...quickCustForm, addressLine2: e.target.value })}
+          />
+          {quickCustErr && (
+            <div className="sm:col-span-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {quickCustErr}
+            </div>
+          )}
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setQuickCustOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={createCustomerMut.isPending}>
+              {createCustomerMut.isPending ? 'Saving...' : 'Save & Select Customer'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+// ================= SALES REGISTER =================
+export const SalesRegisterPage: React.FC = () => {
+  const qc = useQueryClient();
+  const { industryProfile } = useAuth();
+  const [search, setSearch] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
+  const [status, setStatus] = useState('');
+  const [billTypeFilter, setBillTypeFilter] = useState('');
+
+  const { data: customersList = [] } = useQuery({
+    queryKey: ['customers-history-dropdown'],
+    queryFn: async () => (await api.get('/customers?limit=200')).data.data,
+  });
+
+  const { data } = useQuery({
+    queryKey: ['sales-invoices', search, customerFilter, status, billTypeFilter],
+    queryFn: async () =>
+      (
+        await api.get(
+          `/sales?search=${encodeURIComponent(search)}&customerId=${encodeURIComponent(customerFilter)}&status=${status}&billType=${billTypeFilter}&limit=100`,
+        )
+      ).data,
+  });
+
+  const { data: dueRecurring = [] } = useQuery({
+    queryKey: ['recurring-due'],
+    queryFn: async () => (await api.get('/sales/recurring/due')).data.data,
+    enabled: industryProfile.enableRecurring,
+  });
+
+  const genRecurringMut = useMutation({
+    mutationFn: async (id: string) => api.post(`/sales/recurring/generate/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['recurring-due'] });
+      qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+    },
+  });
+
+  return (
+    <div>
+      <PageHeader
+        title="Sales History"
+        subtitle="View past invoices, print, export PDF, share via WhatsApp, or cancel sales invoices"
+        actions={
+          <Link to="/sales/new">
+            <Button>
+              <Plus className="w-4 h-4" /> New Sales Invoice
+            </Button>
+          </Link>
+        }
+      />
+
+      {industryProfile.enableRecurring && dueRecurring.length > 0 && (
+        <Card className="p-4 mb-4 bg-sky-50 border-sky-200 space-y-2">
+          <div className="text-xs font-bold text-sky-900">
+            Due Recurring Invoices ({dueRecurring.length})
+          </div>
+          <div className="space-y-1.5">
+            {dueRecurring.map((r: any) => (
+              <div key={r._id} className="flex items-center justify-between bg-white p-2 rounded border border-sky-100 text-xs">
+                <span>
+                  <strong>{r.customerName}</strong> ({r.recurrenceInterval}) · {formatINR(r.grandTotal)}
+                </span>
+                <Button size="sm" onClick={() => genRecurringMut.mutate(r._id)}>
+                  Generate Next Invoice
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <div className="w-full sm:w-72">
+            <SearchableSelect
+              placeholder="Filter by Customer (type to search)..."
+              value={customerFilter}
+              onChange={(val) => setCustomerFilter(val)}
+              options={customersList.map((c: any) => ({
+                value: c._id,
+                label: c.name,
+                subLabel: c.code,
+                searchText: [c.name, c.code, c.gstin, c.phone].filter(Boolean).join(' '),
+              }))}
+            />
+          </div>
+          <div className="relative flex-1 min-w-0 w-full sm:min-w-[220px] sm:max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search invoice #, customer, GSTIN, site..."
+              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f2942]/20 focus:border-[#0f2942]"
+            />
+          </div>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="w-full sm:w-auto px-3 py-2 text-sm border border-slate-200 rounded-lg"
+          >
+            <option value="">All Statuses</option>
+            <option value="FINALIZED">Finalized</option>
+            <option value="DRAFT">Draft</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+          <select
+            value={billTypeFilter}
+            onChange={(e) => setBillTypeFilter(e.target.value)}
+            className="w-full sm:w-auto px-3 py-2 text-sm border border-slate-200 rounded-lg"
+          >
+            <option value="">All Bill Types</option>
+            <option value="GST">GST Tax Invoices</option>
+            <option value="NON_GST">Non-GST Bills</option>
+          </select>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left min-w-[680px]">
+            <thead className="bg-slate-50 border-y border-slate-200 uppercase text-slate-600">
+              <tr>
+                <th className="py-2.5 px-3">Invoice #</th>
+                <th className="py-2.5 px-3">Date</th>
+                <th className="py-2.5 px-3">Customer</th>
+                <th className="py-2.5 px-3">Mode</th>
+                <th className="py-2.5 px-3 text-right">Taxable</th>
+                <th className="py-2.5 px-3 text-right">GST</th>
+                <th className="py-2.5 px-3 text-right">Grand Total</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(data?.data || []).map((inv: any) => (
+                <tr key={inv._id} className="hover:bg-slate-50">
+                  <td className="py-2.5 px-3 font-mono font-semibold text-[#0f2942]">
+                    <Link to={`/sales/${inv._id}`} className="hover:underline">
+                      {inv.invoiceNumber}
+                    </Link>{' '}
+                    <Badge tone={inv.billType === 'NON_GST' ? 'slate' : 'blue'}>
+                      {inv.billType === 'NON_GST' ? 'Non-GST' : 'GST'}
+                    </Badge>
+                  </td>
+                  <td className="py-2.5 px-3">{formatDateIN(inv.invoiceDate)}</td>
+                  <td className="py-2.5 px-3 font-medium">{inv.customerName}</td>
+                  <td className="py-2.5 px-3">{inv.paymentMode}</td>
+                  <td className="py-2.5 px-3 text-right">{formatINR(inv.taxableTotal)}</td>
+                  <td className="py-2.5 px-3 text-right">{formatINR(inv.taxTotal)}</td>
+                  <td className="py-2.5 px-3 text-right font-bold">{formatINR(inv.grandTotal)}</td>
+                  <td className="py-2.5 px-3">
+                    <Badge tone={inv.status === 'FINALIZED' ? 'green' : inv.status === 'DRAFT' ? 'amber' : 'red'}>
+                      {inv.status}
+                    </Badge>
+                  </td>
+                  <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+                    <Link to={`/sales/${inv._id}`}>
+                      <Button size="sm" variant="outline">
+                        View / Print
+                      </Button>
+                    </Link>
+                    {inv.status === 'DRAFT' && (
+                      <Link to={`/sales/new?edit=${inv._id}`}>
+                        <Button size="sm" variant="secondary">
+                          Edit
+                        </Button>
+                      </Link>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+// ================= INVOICE DETAIL / PRINT / PDF / WHATSAPP / CANCEL =================
+export const InvoiceDetailPage: React.FC = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { companies, activeCompanyId } = useAuth();
+  const company = companies.find((c) => c._id === activeCompanyId);
+
+  const [paperSize, setPaperSize] = useState<'A4' | 'A5' | '80MM' | '58MM'>('A4');
+  const [printCfg, setPrintCfg] = useState<{
+    showGst: boolean;
+    showHsn: boolean;
+    showSize: boolean;
+    showConsignee: boolean;
+    showBank: boolean;
+    showCompany: boolean;
+    customCompanyName: string | null;
+    customCompanyAddress: string | null;
+  }>({
+    showGst: true,
+    showHsn: true,
+    showSize: true,
+    showConsignee: true,
+    showBank: true,
+    showCompany: true,
+    customCompanyName: null,
+    customCompanyAddress: null,
+  });
+  const [waModal, setWaModal] = useState(false);
+  const [waPhone, setWaPhone] = useState('');
+  const [waResult, setWaResult] = useState('');
+  const [waStatus, setWaStatus] = useState('');
+  const [waErr, setWaErr] = useState('');
+  const [waPdfUrl, setWaPdfUrl] = useState('');
+  const [cancelModal, setCancelModal] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+
+  const { data: inv } = useQuery({
+    queryKey: ['sales-invoice', id],
+    queryFn: async () => (await api.get(`/sales/${id}`)).data.data,
+    enabled: Boolean(id),
+  });
+
+  useEffect(() => {
+    if (!inv) return;
+    const gstOn = inv.billType !== 'NON_GST' && inv.showGstInPrint !== false;
+    setPrintCfg({
+      showGst: gstOn,
+      showHsn: gstOn,
+      showSize: true,
+      showConsignee: Boolean(inv.consigneeName),
+      showBank: gstOn,
+      showCompany: gstOn,
+      customCompanyName: null,
+      customCompanyAddress: null,
+    });
+  }, [inv]);
+
+  const cancelMut = useMutation({
+    mutationFn: async () => api.post(`/sales/${id}/cancel`, { reason: cancelReason }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sales-invoice', id] });
+      qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+      setCancelModal(false);
+    },
+  });
+
+  const trimmedCustomName = (printCfg.customCompanyName ?? '').trim();
+  const isCustomCompany = Boolean(trimmedCustomName && trimmedCustomName !== (company?.name || '').trim());
+  const displayCompanyName =
+    printCfg.customCompanyName !== null ? printCfg.customCompanyName : company?.name || '';
+  const defaultCompanyAddress = [company?.addressLine1, company?.addressLine2].filter(Boolean).join(', ');
+  const displayCompanyAddress =
+    printCfg.customCompanyAddress !== null
+      ? printCfg.customCompanyAddress
+      : isCustomCompany
+        ? ''
+        : defaultCompanyAddress;
+
+  const buildPdfParams = (size: 'A4' | 'A5' | '80MM' | '58MM', includeAuth = true) => {
+    const qs = new URLSearchParams({
+      size,
+      showGst: String(printCfg.showGst),
+      showHsn: String(printCfg.showHsn),
+      showBank: String(printCfg.showBank),
+      showConsignee: String(printCfg.showConsignee),
+      showSize: String(printCfg.showSize),
+      showCompany: String(printCfg.showCompany),
+      ...(printCfg.customCompanyName !== null
+        ? { customCompanyName: printCfg.customCompanyName.trim() }
+        : {}),
+      ...(printCfg.customCompanyAddress !== null
+        ? { customCompanyAddress: printCfg.customCompanyAddress }
+        : {}),
+    });
+    if (includeAuth) {
+      qs.set('token', localStorage.getItem('erp_token') || '');
+      qs.set('x-company-id', localStorage.getItem('erp_company_id') || '');
+    }
+    return qs.toString();
+  };
+
+  const downloadPdf = (size: 'A4' | 'A5' | '80MM' | '58MM') => {
+    window.open(`/api/sales/${id}/pdf?${buildPdfParams(size, true)}`, '_blank');
+  };
+
+  const waMut = useMutation({
+    mutationFn: async () => {
+      setWaErr('');
+      setWaStatus('');
+      const { data } = await api.post(`/sales/${id}/whatsapp`, {
+        phone: waPhone,
+        size: paperSize,
+        showGst: printCfg.showGst,
+        showHsn: printCfg.showHsn,
+        showBank: printCfg.showBank,
+        showConsignee: printCfg.showConsignee,
+        showSize: printCfg.showSize,
+        showCompany: printCfg.showCompany,
+        ...(printCfg.customCompanyName !== null
+          ? { customCompanyName: printCfg.customCompanyName.trim() }
+          : {}),
+        ...(printCfg.customCompanyAddress !== null
+          ? { customCompanyAddress: printCfg.customCompanyAddress }
+          : {}),
+      });
+      return data;
+    },
+    onSuccess: async (res) => {
+      setWaResult(res.whatsappUrl || '');
+      setWaPdfUrl(res.pdfPath || '');
+      if (res.mode === 'CLOUD_API') {
+        setWaStatus(`PDF (${res.fileName}) sent directly via WhatsApp Business API!`);
+        return;
+      }
+
+      try {
+        const pdfResp = await api.get(`/sales/${id}/pdf?${buildPdfParams(paperSize, false)}`, {
+          responseType: 'blob',
+        });
+        const fileName = res.fileName || `${inv?.invoiceNumber || 'invoice'}.pdf`;
+        const pdfBlob = new Blob([pdfResp.data], { type: 'application/pdf' });
+        const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+        const nav = navigator as Navigator & {
+          canShare?: (data: ShareData) => boolean;
+          share?: (data: ShareData) => Promise<void>;
+        };
+
+        if (nav.canShare && nav.share && nav.canShare({ files: [pdfFile] })) {
+          try {
+            await nav.share({
+              files: [pdfFile],
+              title: fileName,
+              text: res.message,
+            });
+            setWaStatus(`Shared ${fileName} via system share sheet.`);
+            return;
+          } catch (shareErr: any) {
+            if (shareErr?.name === 'AbortError') {
+              setWaStatus('Share cancelled. You can retry or open WhatsApp below.');
+              return;
+            }
+          }
+        }
+
+        // Fallback: auto-download the PDF file and open WhatsApp chat
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+
+        if (res.whatsappUrl) {
+          window.open(res.whatsappUrl, '_blank');
+        }
+        setWaStatus(
+          `Downloaded ${fileName} and opened WhatsApp chat — drop/attach the downloaded PDF directly into the chat. (Configure WHATSAPP_API_URL in server .env for 1-click automated Cloud API PDF delivery.)`,
+        );
+      } catch {
+        if (res.whatsappUrl) window.open(res.whatsappUrl, '_blank');
+        setWaStatus('Opened WhatsApp link. Use PDF button to download the file.');
+      }
+    },
+    onError: (err: any) => {
+      setWaErr(err?.response?.data?.message || 'Failed to prepare WhatsApp PDF');
+    },
+  });
+
+  if (!inv) return <div className="p-6 text-sm text-slate-500">Loading invoice...</div>;
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={`Invoice ${inv.invoiceNumber}`}
+        subtitle={`${inv.customerName} · ${formatDateIN(inv.invoiceDate)} · Status: ${inv.status}`}
+        actions={
+          <>
+            <select
+              value={paperSize}
+              onChange={(e) => setPaperSize(e.target.value as 'A4' | 'A5' | '80MM' | '58MM')}
+              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="A4">A4 Print</option>
+              <option value="A5">A5 Print</option>
+              <option value="80MM">80mm Thermal POS</option>
+              <option value="58MM">58mm Thermal POS</option>
+            </select>
+            <Button variant="outline" onClick={() => window.print()}>
+              <Printer className="w-4 h-4" /> Print
+            </Button>
+            <Button variant="outline" onClick={() => downloadPdf(paperSize)}>
+              <FileDown className="w-4 h-4" /> PDF ({paperSize})
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setWaErr('');
+                setWaStatus('');
+                setWaModal(true);
+              }}
+            >
+              <MessageCircle className="w-4 h-4 text-emerald-600" /> WhatsApp PDF
+            </Button>
+            <Button variant="outline" onClick={() => navigate(`/sales/new?duplicate=${inv._id}`)}>
+              <Copy className="w-4 h-4" /> Duplicate
+            </Button>
+            {inv.status !== 'CANCELLED' && (
+              <Button variant="danger" onClick={() => setCancelModal(true)}>
+                <XCircle className="w-4 h-4" /> Cancel Invoice
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {/* Tally-style F12 Print Configuration Bar */}
+      <Card className="no-print p-3 bg-slate-50 flex flex-wrap items-center gap-4 text-xs">
+        <span className="font-bold text-slate-700 uppercase tracking-wider">Tally Print Configuration:</span>
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={printCfg.showGst}
+            onChange={(e) => {
+              const on = e.target.checked;
+              setPrintCfg((c) => ({
+                ...c,
+                showGst: on,
+                showHsn: on,
+                showBank: on,
+                showCompany: on || Boolean((c.customCompanyName ?? '').trim()),
+              }));
+            }}
+          />
+          Show GST Details (GSTIN, Tax %, CGST/SGST/IGST)
+        </label>
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={printCfg.showCompany}
+            onChange={(e) => setPrintCfg((c) => ({ ...c, showCompany: e.target.checked }))}
+          />
+          Show Company Name
+        </label>
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" checked={printCfg.showHsn} onChange={(e) => setPrintCfg((c) => ({ ...c, showHsn: e.target.checked }))} />
+          Show HSN
+        </label>
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" checked={printCfg.showSize} onChange={(e) => setPrintCfg((c) => ({ ...c, showSize: e.target.checked }))} />
+          Show Size / Sq.Mtr
+        </label>
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" checked={printCfg.showConsignee} onChange={(e) => setPrintCfg((c) => ({ ...c, showConsignee: e.target.checked }))} />
+          Show Consignee
+        </label>
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" checked={printCfg.showBank} onChange={(e) => setPrintCfg((c) => ({ ...c, showBank: e.target.checked }))} />
+          Show Bank Details
+        </label>
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:ml-auto">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <span className="font-medium text-slate-600 shrink-0">Header Name:</span>
+            <input
+              type="text"
+              placeholder={printCfg.showCompany ? company?.name || 'Custom name...' : 'Type custom name...'}
+              value={printCfg.customCompanyName ?? ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPrintCfg((c) => ({
+                  ...c,
+                  customCompanyName: val,
+                  showCompany: val.trim() ? true : c.showCompany,
+                }));
+              }}
+              className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md w-full sm:w-48 focus:outline-none focus:border-[#0f2942]"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <span className="font-medium text-slate-600 shrink-0">Header Address:</span>
+            <input
+              type="text"
+              placeholder="Custom address / phone..."
+              value={printCfg.customCompanyAddress ?? ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPrintCfg((c) => ({
+                  ...c,
+                  customCompanyAddress: val,
+                  showCompany: val.trim() ? true : c.showCompany,
+                }));
+              }}
+              className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md w-full sm:w-52 focus:outline-none focus:border-[#0f2942]"
+            />
+          </div>
+        </div>
+      </Card>
+
+      {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
+      <Card className={`print-container p-3.5 sm:p-6 mx-auto ${paperSize === 'A5' ? 'max-w-xl text-xs' : 'max-w-4xl text-sm'}`}>
+        <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start border-b-2 border-[#0f2942] pb-4 mb-4 gap-3 sm:gap-4">
+          <div className="flex-1 min-w-0">
+            {printCfg.showCompany && (
+              <>
+                <input
+                  type="text"
+                  value={displayCompanyName}
+                  onChange={(e) =>
+                    setPrintCfg((c) => ({
+                      ...c,
+                      customCompanyName: e.target.value,
+                    }))
+                  }
+                  placeholder="Enter Header / Trade Name (blank to leave empty)"
+                  title="Click to edit printed header name"
+                  className={`text-lg font-bold text-[#0f2942] bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full ${!displayCompanyName.trim() ? 'print:hidden' : ''
+                    }`}
+                />
+                <input
+                  type="text"
+                  value={displayCompanyAddress}
+                  onChange={(e) =>
+                    setPrintCfg((c) => ({
+                      ...c,
+                      customCompanyAddress: e.target.value,
+                    }))
+                  }
+                  placeholder="Enter address / mobile (or leave blank)"
+                  title="Click to edit printed address & phone"
+                  className={`text-xs text-slate-600 bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full mt-0.5 ${!displayCompanyAddress.trim() ? 'print:hidden' : ''
+                    }`}
+                />
+                {printCfg.showGst && (
+                  <p className="text-xs text-slate-700 mt-0.5">
+                    GSTIN: <strong>{company?.gstin}</strong> · State: {company?.state} ({company?.stateCode})
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+          <div className="text-left sm:text-right print:text-right shrink-0">
+            <div className="inline-block px-3 py-1 bg-[#0f2942] text-white text-xs font-bold uppercase rounded">
+              {printCfg.showGst ? 'Tax Invoice' : 'Bill / Cash Memo'}
+            </div>
+            <div className="font-bold text-slate-900 mt-1.5">{inv.invoiceNumber}</div>
+            <div className="text-xs text-slate-600">Date: {formatDateIN(inv.invoiceDate)}</div>
+            <div className="text-xs text-slate-600">Mode: {inv.paymentMode}</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 sm:gap-4 mb-4 text-xs">
+          <div className="p-3 bg-slate-50 rounded border border-slate-200">
+            <div className="font-semibold text-slate-500 uppercase text-[10px]">Bill To</div>
+            <div className="font-bold text-slate-900 text-sm">{inv.customerName}</div>
+            {inv.billingAddress && <div className="text-slate-600">{inv.billingAddress}</div>}
+            {printCfg.showGst && inv.customerGstin && <div>GSTIN: {inv.customerGstin}</div>}
+            {printCfg.showGst && (
+              <div>
+                State: {inv.state} ({inv.stateCode})
+              </div>
+            )}
+          </div>
+          <div className="p-3 bg-slate-50 rounded border border-slate-200">
+            <div className="font-semibold text-slate-500 uppercase text-[10px]">
+              {printCfg.showConsignee ? 'Dispatch / Consignee' : 'Dispatch Details'}
+            </div>
+            {printCfg.showConsignee && inv.consigneeName && <div className="font-semibold">{inv.consigneeName}</div>}
+            {printCfg.showConsignee && printCfg.showGst && inv.consigneeGstin && <div>Consignee GSTIN: {inv.consigneeGstin}</div>}
+            {inv.site && <div>Site: {inv.site}</div>}
+            {inv.vehicleNo && <div>Vehicle: {inv.vehicleNo}</div>}
+            {inv.transport && <div>Transport: {inv.transport}</div>}
+            {inv.dcNo && <div>DC No: {inv.dcNo}</div>}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto mb-4">
+          <table className="w-full text-xs border-collapse border border-slate-200 min-w-[540px]">
+          <thead className="bg-slate-100 text-slate-700">
+            <tr>
+              <th className="border border-slate-200 p-2 text-left">#</th>
+              <th className="border border-slate-200 p-2 text-left">Description</th>
+              {printCfg.showHsn && <th className="border border-slate-200 p-2 text-left">HSN</th>}
+              {printCfg.showSize && <th className="border border-slate-200 p-2 text-right">Size / Sq.Mtr</th>}
+              <th className="border border-slate-200 p-2 text-right">Qty</th>
+              <th className="border border-slate-200 p-2 text-right">Rate</th>
+              {printCfg.showGst && <th className="border border-slate-200 p-2 text-right">GST%</th>}
+              <th className="border border-slate-200 p-2 text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {inv.items.map((it: any, idx: number) => (
+              <tr key={idx}>
+                <td className="border border-slate-200 p-2">{idx + 1}</td>
+                <td className="border border-slate-200 p-2 font-medium">{it.productName}</td>
+                {printCfg.showHsn && <td className="border border-slate-200 p-2">{it.hsnCode || '-'}</td>}
+                {printCfg.showSize && (
+                  <td className="border border-slate-200 p-2 text-right">
+                    {it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : it.unit}
+                  </td>
+                )}
+                <td className="border border-slate-200 p-2 text-right">{it.quantity}</td>
+                <td className="border border-slate-200 p-2 text-right">{it.rate.toFixed(2)}</td>
+                {printCfg.showGst && <td className="border border-slate-200 p-2 text-right">{it.gstPercent}%</td>}
+                <td className="border border-slate-200 p-2 text-right font-semibold">{it.totalAmount.toFixed(2)}</td>
+              </tr>
+            ))}
+            </tbody>
+          </table>
+        </div>
+
+        {printCfg.showGst && inv.slabBreakdown?.length > 0 && (
+          <div className="overflow-x-auto mb-4">
+            <table className="w-full text-[11px] border-collapse border border-slate-200 min-w-[440px]">
+            <thead className="bg-slate-50 text-slate-600">
+              <tr>
+                <th className="border border-slate-200 p-1.5 text-left">GST Slab</th>
+                <th className="border border-slate-200 p-1.5 text-right">Taxable Value</th>
+                <th className="border border-slate-200 p-1.5 text-right">CGST</th>
+                <th className="border border-slate-200 p-1.5 text-right">SGST</th>
+                <th className="border border-slate-200 p-1.5 text-right">IGST</th>
+                <th className="border border-slate-200 p-1.5 text-right">Total Tax</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inv.slabBreakdown.map((s: any, i: number) => (
+                <tr key={i}>
+                  <td className="border border-slate-200 p-1.5 font-medium">{s.gstPercent}%</td>
+                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.taxableValue)}</td>
+                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.cgstAmount)}</td>
+                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.sgstAmount)}</td>
+                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.igstAmount)}</td>
+                  <td className="border border-slate-200 p-1.5 text-right font-semibold">{formatINR(s.taxAmount)}</td>
+                </tr>
+              ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-xs">
+          <div className="space-y-1.5">
+            <div>
+              <strong>Amount in Words:</strong> {inv.amountInWords}
+            </div>
+            {printCfg.showBank && company?.bankDetails && (
+              <div className="text-slate-600">
+                <strong>Bank Details:</strong> {company.bankDetails}
+              </div>
+            )}
+            {inv.note && <div className="text-slate-600">Note: {inv.note}</div>}
+          </div>
+          <div className="space-y-1 border border-slate-200 p-3 rounded bg-slate-50">
+            {printCfg.showGst ? (
+              <>
+                <div className="flex justify-between">
+                  <span>Taxable Value:</span>
+                  <span>{formatINR(inv.taxableTotal)}</span>
+                </div>
+                {inv.cgstTotal > 0 && (
+                  <div className="flex justify-between">
+                    <span>CGST:</span>
+                    <span>{formatINR(inv.cgstTotal)}</span>
+                  </div>
+                )}
+                {inv.sgstTotal > 0 && (
+                  <div className="flex justify-between">
+                    <span>SGST:</span>
+                    <span>{formatINR(inv.sgstTotal)}</span>
+                  </div>
+                )}
+                {inv.igstTotal > 0 && (
+                  <div className="flex justify-between">
+                    <span>IGST:</span>
+                    <span>{formatINR(inv.igstTotal)}</span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex justify-between">
+                <span>Sub Total:</span>
+                <span>{formatINR(inv.taxableTotal)}</span>
+              </div>
+            )}
+            {inv.cartage > 0 && (
+              <div className="flex justify-between">
+                <span>Cartage:</span>
+                <span>{formatINR(inv.cartage)}</span>
+              </div>
+            )}
+            {inv.roundOff !== 0 && (
+              <div className="flex justify-between">
+                <span>Round Off:</span>
+                <span>{formatINR(inv.roundOff)}</span>
+              </div>
+            )}
+            <div className="flex justify-between font-bold text-sm border-t border-slate-300 pt-1.5">
+              <span>Grand Total:</span>
+              <span>{formatINR(inv.grandTotal)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-10 text-right text-xs">
+          {printCfg.showCompany && displayCompanyName.trim() && (
+            <div className="font-bold">
+              {isCustomCompany
+                ? `For ${displayCompanyName.trim()}`
+                : company?.signatoryLabel || `For ${company?.name}`}
+            </div>
+          )}
+          <div className="mt-8 text-slate-500">Authorised Signatory</div>
+        </div>
+      </Card>
+
+      <Modal open={waModal} onClose={() => setWaModal(false)} title="Send Invoice PDF via WhatsApp" maxWidth="max-w-md">
+        <div className="space-y-3">
+          <p className="text-xs text-slate-500">
+            Generates <strong>{inv.invoiceNumber}.pdf</strong> ({paperSize}) using your current Print Configuration and shares it via WhatsApp.
+          </p>
+          <InputField
+            label="WhatsApp Mobile Number (leave blank to use customer's saved phone)"
+            placeholder="e.g. 9876543210"
+            value={waPhone}
+            onChange={(e) => setWaPhone(e.target.value)}
+          />
+          {waErr && <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{waErr}</div>}
+          {waStatus && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
+              <p>{waStatus}</p>
+              <div className="flex flex-wrap gap-3 pt-1">
+                {waPdfUrl && (
+                  <a href={waPdfUrl} target="_blank" rel="noreferrer" className="font-semibold underline">
+                    Open Saved PDF
+                  </a>
+                )}
+                {waResult && (
+                  <a href={waResult} target="_blank" rel="noreferrer" className="font-semibold underline">
+                    Open WhatsApp Chat
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setWaModal(false)}>
+              Close
+            </Button>
+            <Button disabled={waMut.isPending} onClick={() => waMut.mutate()}>
+              {waMut.isPending ? 'Preparing PDF...' : 'Send PDF via WhatsApp'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={cancelModal} onClose={() => setCancelModal(false)} title="Cancel Sales Invoice" maxWidth="max-w-md">
+        <div className="space-y-3">
+          <p className="text-xs text-slate-600">
+            Cancelling will post atomic reversal entries for stock and the customer ledger without deleting financial history.
+          </p>
+          <InputField
+            label="Cancellation Reason"
+            required
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setCancelModal(false)}>
+              Back
+            </Button>
+            <Button variant="danger" onClick={() => cancelMut.mutate()}>
+              Confirm Cancellation
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+};

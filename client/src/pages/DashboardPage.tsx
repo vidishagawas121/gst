@@ -1,0 +1,312 @@
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
+} from 'recharts';
+import {
+  TrendingUp,
+  ShoppingBag,
+  IndianRupee,
+  AlertTriangle,
+  ArrowUpRight,
+  ArrowDownRight,
+  Package,
+  Clock,
+  FileText,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import { formatDateIN, formatINR } from '../lib/format';
+import { Badge, Button, Card, PageHeader } from '../components/UI';
+
+const COLORS = ['#0f2942', '#0284c7', '#059669', '#d97706', '#7c3aed'];
+
+export const DashboardPage: React.FC = () => {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['dashboard'],
+    queryFn: async () => (await api.get('/reports/dashboard')).data,
+  });
+
+  if (isLoading) {
+    return <div className="p-8 text-sm text-slate-500">Loading live dashboard metrics from MongoDB...</div>;
+  }
+
+  if (error || !data) {
+    return (
+      <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
+        Failed to load dashboard data. Please check backend connectivity.
+      </div>
+    );
+  }
+
+  const s = data.summary;
+  const kpis = [
+    { label: 'Total Sales', value: formatINR(s.totalSales), sub: `${s.salesCount} invoices`, icon: TrendingUp, color: 'text-sky-700 bg-sky-50' },
+    { label: 'Total Purchases', value: formatINR(s.totalPurchases), sub: `${s.purchaseCount} bills`, icon: ShoppingBag, color: 'text-indigo-700 bg-indigo-50' },
+    { label: "Today's Sales", value: formatINR(s.todaySales), sub: 'Current day', icon: ArrowUpRight, color: 'text-emerald-700 bg-emerald-50' },
+    { label: "Today's Purchases", value: formatINR(s.todayPurchases), sub: 'Current day', icon: ArrowDownRight, color: 'text-amber-700 bg-amber-50' },
+    { label: 'Total Receivables', value: formatINR(s.totalReceivables), sub: 'Customer dues', icon: IndianRupee, color: 'text-rose-700 bg-rose-50' },
+    { label: 'Total Payables', value: formatINR(s.totalPayables), sub: 'Supplier dues', icon: IndianRupee, color: 'text-orange-700 bg-orange-50' },
+    { label: 'Current Stock Value', value: formatINR(s.currentStockValue), sub: 'Active inventory', icon: Package, color: 'text-slate-700 bg-slate-100' },
+    { label: 'Estimated Profit', value: formatINR(s.estimatedProfit), sub: 'Based on purchase cost', icon: TrendingUp, color: 'text-teal-700 bg-teal-50' },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="ERP Dashboard"
+        subtitle="Live financial, GST billing, and inventory metrics for the selected Company & Financial Year"
+        actions={
+          <>
+            <Link to="/sales/new">
+              <Button>+ New Sales Invoice</Button>
+            </Link>
+            <Link to="/purchases/new">
+              <Button variant="outline">+ Purchase Entry</Button>
+            </Link>
+          </>
+        }
+      />
+
+      {/* Top Section: 8 Summary Cards (Left) + Latest Invoice History (Right) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <div className="xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {kpis.map((k) => {
+            const Icon = k.icon;
+            return (
+              <Card key={k.label} className="p-3.5 flex flex-col justify-between">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-500">{k.label}</p>
+                    <p className="text-base font-bold text-slate-900 mt-1 truncate" title={k.value}>
+                      {k.value}
+                    </p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">{k.sub}</p>
+                  </div>
+                  <div className={`p-2 rounded-lg shrink-0 ${k.color}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+
+        <Card className="xl:col-span-4 p-4 flex flex-col">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#0f2942]" />
+              <h3 className="text-sm font-semibold text-slate-800">Invoice History</h3>
+              <Badge tone="blue">Latest</Badge>
+            </div>
+            <Link to="/sales" className="text-xs font-medium text-[#0f2942] hover:underline">
+              View All →
+            </Link>
+          </div>
+          <div className="space-y-1.5 flex-1 max-h-56 overflow-y-auto pr-1">
+            {data.recentSales.map((inv: any, idx: number) => (
+              <Link
+                key={inv._id}
+                to={inv.status === 'DRAFT' ? `/sales/new?edit=${inv._id}` : `/sales/${inv._id}`}
+                className="flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 text-xs transition"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono font-semibold text-[#0f2942]">{inv.invoiceNumber}</span>
+                    <Badge tone={inv.billType === 'NON_GST' ? 'slate' : 'blue'}>
+                      {inv.billType === 'NON_GST' ? 'Non-GST' : 'GST'}
+                    </Badge>
+                    {idx === 0 && <Badge tone="green">New</Badge>}
+                    {inv.status === 'DRAFT' && <Badge tone="amber">Draft</Badge>}
+                  </div>
+                  <div className="text-slate-600 truncate mt-0.5">{inv.customerName}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-bold text-slate-900">{formatINR(inv.grandTotal)}</div>
+                  <div className="text-[11px] text-slate-400">{formatDateIN(inv.invoiceDate)}</div>
+                </div>
+              </Link>
+            ))}
+            {data.recentSales.length === 0 && (
+              <div className="h-32 flex flex-col items-center justify-center text-xs text-slate-400 gap-2">
+                <span>No sales invoices in this FY yet.</span>
+                <Link to="/sales/new" className="text-[#0f2942] font-medium hover:underline">
+                  + Create First Invoice
+                </Link>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Charts Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card className="p-4 lg:col-span-2">
+          <h3 className="text-sm font-semibold text-slate-800 mb-3">Monthly Sales vs Purchases</h3>
+          <div className="h-56 sm:h-72">
+            {data.charts.monthly.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.charts.monthly}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(v: any) => formatINR(Number(v))} />
+                  <Legend />
+                  <Bar dataKey="sales" name="Sales" fill="#0f2942" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="purchases" name="Purchases" fill="#0284c7" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                No monthly transactions recorded yet for this Financial Year.
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <Card className="p-4">
+          <h3 className="text-sm font-semibold text-slate-800 mb-3">Sales by GST Slab</h3>
+          <div className="h-72">
+            {data.charts.salesByGstSlab.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={data.charts.salesByGstSlab} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={85} label>
+                    {data.charts.salesByGstSlab.map((_: any, i: number) => (
+                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v: any) => formatINR(Number(v))} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                No GST slab breakdown available yet.
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Top Customers & Top Selling Products */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="p-4">
+          <h3 className="text-sm font-semibold text-slate-800 mb-3">Top Customers</h3>
+          <div className="space-y-2">
+            {data.charts.topCustomers.map((c: any) => (
+              <div key={c.name} className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-0">
+                <span className="font-medium text-slate-800 truncate">{c.name}</span>
+                <span className="text-slate-500">
+                  {c.count} bills · <strong className="text-slate-900">{formatINR(c.total)}</strong>
+                </span>
+              </div>
+            ))}
+            {data.charts.topCustomers.length === 0 && <p className="text-xs text-slate-400">No sales yet.</p>}
+          </div>
+        </Card>
+
+        <Card className="p-4">
+          <h3 className="text-sm font-semibold text-slate-800 mb-3">Top Selling Products</h3>
+          <div className="space-y-2">
+            {data.charts.topProducts.map((p: any) => (
+              <div key={p.name} className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-0">
+                <span className="font-medium text-slate-800 truncate">{p.name}</span>
+                <span className="text-slate-500">
+                  Qty {p.qty} · <strong className="text-slate-900">{formatINR(p.revenue)}</strong>
+                </span>
+              </div>
+            ))}
+            {data.charts.topProducts.length === 0 && <p className="text-xs text-slate-400">No product sales yet.</p>}
+          </div>
+        </Card>
+      </div>
+
+      {/* Operational Lists */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-slate-800">Recent Purchases</h3>
+            <Link to="/purchases" className="text-xs text-[#0f2942] hover:underline">
+              View all
+            </Link>
+          </div>
+          <div className="space-y-2">
+            {(data.recentPurchases || []).map((pur: any) => (
+              <div
+                key={pur._id}
+                className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-50 border border-slate-100 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800">{pur.purchaseNumber}</div>
+                  <div className="text-slate-500 truncate">{pur.supplierName}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-semibold text-slate-900">{formatINR(pur.grandTotal)}</div>
+                  <div className="text-[11px] text-slate-400">{formatDateIN(pur.purchaseDate)}</div>
+                </div>
+              </div>
+            ))}
+            {(data.recentPurchases || []).length === 0 && (
+              <p className="text-xs text-slate-400">No purchase bills in this FY.</p>
+            )}
+          </div>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600" /> Low Stock Products
+            </h3>
+            <Link to="/inventory/alerts" className="text-xs text-[#0f2942] hover:underline">
+              View all
+            </Link>
+          </div>
+          <div className="space-y-2">
+            {data.lowStockProducts.map((p: any) => (
+              <div key={p._id} className="flex items-center justify-between p-2 rounded-lg bg-amber-50/50 border border-amber-100 text-xs">
+                <div className="truncate pr-2">
+                  <div className="font-medium text-slate-800 truncate">{p.name}</div>
+                  <div className="text-[11px] text-slate-500">Min: {p.minStockLevel}</div>
+                </div>
+                <Badge tone="amber">Stock: {p.currentStock}</Badge>
+              </div>
+            ))}
+            {data.lowStockProducts.length === 0 && <p className="text-xs text-slate-400">No low-stock alerts.</p>}
+          </div>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+              <Clock className="w-4 h-4 text-slate-500" /> Recent Activities
+            </h3>
+            <Link to="/utilities/audit-logs" className="text-xs text-[#0f2942] hover:underline">
+              Audit Logs
+            </Link>
+          </div>
+          <div className="space-y-2">
+            {data.recentActivities.map((a: any) => (
+              <div key={a._id} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
+                <span className="text-slate-700">
+                  <strong>{a.username}</strong> · {a.action} ({a.module})
+                </span>
+                <span className="text-[11px] text-slate-400">{formatDateIN(a.timestamp)}</span>
+              </div>
+            ))}
+            {data.recentActivities.length === 0 && <p className="text-xs text-slate-400">No audit activity yet.</p>}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};

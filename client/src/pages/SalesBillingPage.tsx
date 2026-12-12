@@ -1865,7 +1865,7 @@ export const InvoiceDetailPage: React.FC = () => {
             <span className="font-medium text-slate-600 shrink-0">Business Name:</span>
             <input
               type="text"
-              placeholder={printCfg.showCompany ? company?.name || 'Business name...' : 'Type business name...'}
+              placeholder="Enter your business name"
               value={printCfg.customCompanyName ?? ''}
               onChange={(e) => {
                 const val = e.target.value;
@@ -1882,12 +1882,13 @@ export const InvoiceDetailPage: React.FC = () => {
             <span className="font-medium text-slate-600 shrink-0">Business Address:</span>
             <input
               type="text"
-              placeholder="Business address / phone..."
+              placeholder="Enter your address"
               value={printCfg.customCompanyAddress ?? ''}
               onChange={(e) => {
                 const val = e.target.value;
                 updatePrintCfg((c) => ({
                   ...c,
+                  customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
                   customCompanyAddress: val,
                   showCompany: val.trim() ? true : c.showCompany,
                 }));
@@ -1902,42 +1903,43 @@ export const InvoiceDetailPage: React.FC = () => {
       <Card className={`print-container p-3.5 sm:p-6 mx-auto ${paperSize === 'A5' ? 'max-w-xl text-xs' : 'max-w-4xl text-sm'}`}>
         <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start border-b-2 border-[#0f2942] pb-4 mb-4 gap-3 sm:gap-4">
           <div className="flex-1 min-w-0">
-            {printCfg.showCompany && (
-              <>
-                <input
-                  type="text"
-                  value={displayCompanyName}
-                  onChange={(e) =>
-                    updatePrintCfg((c) => ({
-                      ...c,
-                      customCompanyName: e.target.value,
-                    }))
-                  }
-                  placeholder="Enter Business Name (blank to leave empty)"
-                  title="Click to edit business name"
-                  className={`text-lg font-bold text-[#0f2942] bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full ${!displayCompanyName.trim() ? 'print:hidden' : ''
-                    }`}
-                />
-                <input
-                  type="text"
-                  value={displayCompanyAddress}
-                  onChange={(e) =>
-                    updatePrintCfg((c) => ({
-                      ...c,
-                      customCompanyAddress: e.target.value,
-                    }))
-                  }
-                  placeholder="Enter business address / mobile (or leave blank)"
-                  title="Click to edit business address & phone"
-                  className={`text-xs text-slate-600 bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full mt-0.5 ${!displayCompanyAddress.trim() ? 'print:hidden' : ''
-                    }`}
-                />
-                {printCfg.showGst && (
-                  <p className="text-xs text-slate-700 mt-0.5">
-                    GSTIN: <strong>{company?.gstin}</strong> · State: {company?.state} ({company?.stateCode})
-                  </p>
-                )}
-              </>
+            <input
+              type="text"
+              value={printCfg.showCompany ? displayCompanyName : ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                updatePrintCfg((c) => ({
+                  ...c,
+                  customCompanyName: val,
+                  showCompany: val.trim() ? true : c.showCompany,
+                }));
+              }}
+              placeholder="Enter your business name"
+              title="Click to edit business name"
+              className={`text-lg font-bold text-[#0f2942] placeholder:text-slate-400 placeholder:font-medium bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full ${!printCfg.showCompany || !displayCompanyName.trim() ? 'print:hidden' : ''
+                }`}
+            />
+            <input
+              type="text"
+              value={printCfg.showCompany ? displayCompanyAddress : ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                updatePrintCfg((c) => ({
+                  ...c,
+                  customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+                  customCompanyAddress: val,
+                  showCompany: val.trim() ? true : c.showCompany,
+                }));
+              }}
+              placeholder="Enter your address"
+              title="Click to edit business address & phone"
+              className={`text-xs text-slate-600 placeholder:text-slate-400 bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full mt-1 ${!printCfg.showCompany || !displayCompanyAddress.trim() ? 'print:hidden' : ''
+                }`}
+            />
+            {printCfg.showCompany && printCfg.showGst && (
+              <p className="text-xs text-slate-700 mt-0.5">
+                GSTIN: <strong>{company?.gstin}</strong> · State: {company?.state} ({company?.stateCode})
+              </p>
             )}
           </div>
           <div className="text-left sm:text-right print:text-right shrink-0">

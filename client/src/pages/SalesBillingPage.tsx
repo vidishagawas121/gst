@@ -1862,10 +1862,10 @@ export const InvoiceDetailPage: React.FC = () => {
         </label>
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:ml-auto">
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
-            <span className="font-medium text-slate-600 shrink-0">Header Name:</span>
+            <span className="font-medium text-slate-600 shrink-0">Business Name:</span>
             <input
               type="text"
-              placeholder={printCfg.showCompany ? company?.name || 'Custom name...' : 'Type custom name...'}
+              placeholder={printCfg.showCompany ? company?.name || 'Business name...' : 'Type business name...'}
               value={printCfg.customCompanyName ?? ''}
               onChange={(e) => {
                 const val = e.target.value;
@@ -1879,10 +1879,10 @@ export const InvoiceDetailPage: React.FC = () => {
             />
           </div>
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
-            <span className="font-medium text-slate-600 shrink-0">Header Address:</span>
+            <span className="font-medium text-slate-600 shrink-0">Business Address:</span>
             <input
               type="text"
-              placeholder="Custom address / phone..."
+              placeholder="Business address / phone..."
               value={printCfg.customCompanyAddress ?? ''}
               onChange={(e) => {
                 const val = e.target.value;
@@ -1913,8 +1913,8 @@ export const InvoiceDetailPage: React.FC = () => {
                       customCompanyName: e.target.value,
                     }))
                   }
-                  placeholder="Enter Header / Trade Name (blank to leave empty)"
-                  title="Click to edit printed header name"
+                  placeholder="Enter Business Name (blank to leave empty)"
+                  title="Click to edit business name"
                   className={`text-lg font-bold text-[#0f2942] bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full ${!displayCompanyName.trim() ? 'print:hidden' : ''
                     }`}
                 />
@@ -1927,8 +1927,8 @@ export const InvoiceDetailPage: React.FC = () => {
                       customCompanyAddress: e.target.value,
                     }))
                   }
-                  placeholder="Enter address / mobile (or leave blank)"
-                  title="Click to edit printed address & phone"
+                  placeholder="Enter business address / mobile (or leave blank)"
+                  title="Click to edit business address & phone"
                   className={`text-xs text-slate-600 bg-transparent border-b border-dashed border-transparent hover:border-slate-300 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full mt-0.5 ${!displayCompanyAddress.trim() ? 'print:hidden' : ''
                     }`}
                 />

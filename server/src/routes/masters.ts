@@ -42,7 +42,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const search = String(req.query.search || '').trim();
     const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+    const limit = Math.min(5000, Math.max(1, Number(req.query.limit) || 50));
     const filter: Record<string, unknown> = { companyId: req.companyId };
     if (req.query.activeOnly === 'true') filter.isActive = true;
     if (search) {
@@ -162,7 +162,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const search = String(req.query.search || '').trim();
     const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+    const limit = Math.min(5000, Math.max(1, Number(req.query.limit) || 50));
     const filter: Record<string, unknown> = { companyId: req.companyId };
     if (search) {
       filter.$or = [
@@ -290,7 +290,7 @@ router.get(
     const barcode = String(req.query.barcode || '').trim();
     const brand = String(req.query.brand || '').trim();
     const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+    const limit = Math.min(5000, Math.max(1, Number(req.query.limit) || 50));
     const filter: Record<string, unknown> = { companyId: req.companyId };
     if (brand) filter.brand = brand;
     if (barcode) filter.barcode = barcode;

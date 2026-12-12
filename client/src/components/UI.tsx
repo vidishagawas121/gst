@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, Plus, X } from 'lucide-react';
 
@@ -172,6 +173,9 @@ export const SearchableSelect: React.FC<{
   onAddNew?: (query: string) => void;
   addNewLabel?: string;
   emptyText?: string;
+  compact?: boolean;
+  dropdownMinWidth?: number;
+  maxVisibleOptions?: number;
 }> = ({
   label,
   headerAction,
@@ -182,11 +186,17 @@ export const SearchableSelect: React.FC<{
   onAddNew,
   addNewLabel = 'Add New',
   emptyText = 'No matching records found',
+  compact = false,
+  dropdownMinWidth,
+  maxVisibleOptions = 120,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightIdx, setHighlightIdx] = useState(0);
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
 
   const selectedOption = useMemo(
     () => options.find((o) => o.value === value) || null,
@@ -203,9 +213,54 @@ export const SearchableSelect: React.FC<{
     });
   }, [options, query]);
 
+  const visibleOptions = useMemo(
+    () => filtered.slice(0, maxVisibleOptions),
+    [filtered, maxVisibleOptions],
+  );
+
+  const updateMenuPosition = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const minW = dropdownMinWidth ? Math.max(rect.width, dropdownMinWidth) : rect.width;
+    const maxAllowedW = window.innerWidth - 16;
+    const width = Math.min(minW, maxAllowedW);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const openUpward = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const maxHeight = Math.min(260, Math.max(120, openUpward ? spaceAbove : spaceBelow));
+
+    setMenuStyle({
+      position: 'fixed',
+      left,
+      width,
+      maxHeight,
+      zIndex: 70,
+      ...(openUpward
+        ? { bottom: window.innerHeight - rect.top + 4 }
+        : { top: rect.bottom + 4 }),
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updateMenuPosition();
+    const onScrollOrResize = () => updateMenuPosition();
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [open, dropdownMinWidth]);
+
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inContainer = containerRef.current && containerRef.current.contains(target);
+      const inMenu = menuRef.current && menuRef.current.contains(target);
+      if (!inContainer && !inMenu) {
         setOpen(false);
         setQuery('');
       }
@@ -233,14 +288,14 @@ export const SearchableSelect: React.FC<{
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightIdx((i) => Math.min(filtered.length - 1, i + 1));
+      setHighlightIdx((i) => Math.min(visibleOptions.length - 1, i + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightIdx((i) => Math.max(0, i - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (filtered[highlightIdx]) {
-        handleSelect(filtered[highlightIdx].value);
+      if (visibleOptions[highlightIdx]) {
+        handleSelect(visibleOptions[highlightIdx].value);
       } else if (onAddNew) {
         const typed = query.trim();
         setOpen(false);
@@ -263,7 +318,7 @@ export const SearchableSelect: React.FC<{
           {headerAction}
         </div>
       )}
-      <div className="relative">
+      <div className="relative" ref={triggerRef}>
         <input
           type="text"
           value={displayValue}
@@ -277,7 +332,9 @@ export const SearchableSelect: React.FC<{
             if (!open) setOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          className="w-full pl-3 pr-14 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f2942]/20 focus:border-[#0f2942]"
+          className={`w-full bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0f2942]/20 focus:border-[#0f2942] ${
+            compact ? 'pl-2.5 pr-11 py-1.5 text-xs rounded' : 'pl-3 pr-14 py-2 text-sm rounded-lg'
+          }`}
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
           {value && (
@@ -304,62 +361,75 @@ export const SearchableSelect: React.FC<{
         </div>
       </div>
 
-      {open && (
-        <div className="absolute left-0 right-0 mt-1 z-40 bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto">
-          {onAddNew && (
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                const typed = query.trim();
-                setOpen(false);
-                setQuery('');
-                onAddNew(typed);
-              }}
-              className="sticky top-0 z-10 w-full flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0f2942] bg-sky-50 hover:bg-sky-100 border-b border-slate-200 text-left cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {query.trim() ? `${addNewLabel}: "${query.trim()}"` : addNewLabel}
-              </span>
-            </button>
-          )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={menuStyle}
+            className="bg-white border border-slate-200 rounded-lg shadow-xl overflow-y-auto"
+          >
+            {onAddNew && (
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const typed = query.trim();
+                  setOpen(false);
+                  setQuery('');
+                  onAddNew(typed);
+                }}
+                className="sticky top-0 z-10 w-full flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0f2942] bg-sky-50 hover:bg-sky-100 border-b border-slate-200 text-left cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {query.trim() ? `${addNewLabel}: "${query.trim()}"` : addNewLabel}
+                </span>
+              </button>
+            )}
 
-          {filtered.length === 0 ? (
-            <div className="px-3 py-2.5 text-xs text-slate-500">{emptyText}</div>
-          ) : (
-            filtered.map((opt, idx) => {
-              const isSelected = opt.value === value;
-              const isActive = idx === highlightIdx;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onMouseEnter={() => setHighlightIdx(idx)}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    handleSelect(opt.value);
-                  }}
-                  className={`w-full px-3 py-2 text-left text-xs transition cursor-pointer flex items-center justify-between gap-2 ${
-                    isSelected
-                      ? 'bg-[#0f2942] text-white'
-                      : isActive
-                        ? 'bg-slate-100 text-slate-900'
-                        : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="font-medium truncate">{opt.label}</span>
-                  {opt.subLabel && (
-                    <span className={`text-[11px] shrink-0 ${isSelected ? 'text-sky-200' : 'text-slate-400'}`}>
-                      {opt.subLabel}
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-      )}
+            {visibleOptions.length === 0 ? (
+              <div className="px-3 py-2.5 text-xs text-slate-500">{emptyText}</div>
+            ) : (
+              <>
+                {visibleOptions.map((opt, idx) => {
+                  const isSelected = opt.value === value;
+                  const isActive = idx === highlightIdx;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onMouseEnter={() => setHighlightIdx(idx)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelect(opt.value);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs transition cursor-pointer flex items-center justify-between gap-2 ${
+                        isSelected
+                          ? 'bg-[#0f2942] text-white'
+                          : isActive
+                            ? 'bg-slate-100 text-slate-900'
+                            : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="font-medium truncate">{opt.label}</span>
+                      {opt.subLabel && (
+                        <span className={`text-[11px] shrink-0 ${isSelected ? 'text-sky-200' : 'text-slate-400'}`}>
+                          {opt.subLabel}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {filtered.length > visibleOptions.length && (
+                  <div className="px-3 py-1.5 text-[11px] text-slate-400 bg-slate-50 border-t border-slate-100">
+                    Showing first {visibleOptions.length} of {filtered.length} matches — keep typing to narrow results
+                  </div>
+                )}
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

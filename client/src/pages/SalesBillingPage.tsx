@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Copy, FileDown, MessageCircle, Plus, Printer, Search, Trash2, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableSelect, SelectField } from '../components/UI';
+import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField } from '../components/UI';
 
 // ================= SALES INVOICE FORM (frmBill rebuild) =================
 export const SalesInvoiceFormPage: React.FC = () => {
@@ -96,6 +96,29 @@ export const SalesInvoiceFormPage: React.FC = () => {
     addressLine1: '',
     addressLine2: '',
   });
+  const [quickProdOpen, setQuickProdOpen] = useState(false);
+  const [quickProdTargetIdx, setQuickProdTargetIdx] = useState<number>(0);
+  const [quickProdErr, setQuickProdErr] = useState('');
+  const [quickProdForm, setQuickProdForm] = useState({
+    productCode: '',
+    name: '',
+    brand: '',
+    hsnCode: '',
+    unit: '',
+    salesRate: '0',
+    purchaseRate: '0',
+    mrp: '0',
+    gstPercent: '18',
+    sizeA: '0',
+    sizeB: '0',
+    openingQty: '0',
+    minStockLevel: '0',
+    barcode: '',
+    batchNo: '',
+    expiryDate: '',
+    warrantyMonths: '0',
+    isService: false,
+  });
 
   const { data: customersData } = useQuery({
     queryKey: ['customers-dropdown'],
@@ -104,8 +127,22 @@ export const SalesInvoiceFormPage: React.FC = () => {
 
   const { data: productsData } = useQuery({
     queryKey: ['products-dropdown'],
-    queryFn: async () => (await api.get('/products?limit=200&activeOnly=true')).data.data,
+    queryFn: async () => (await api.get('/products?limit=5000&activeOnly=true')).data.data,
   });
+
+  const productOptions: SearchableOption[] = useMemo(
+    () =>
+      (productsData || []).map((p: any) => {
+        const dims = p.sizeA > 0 && p.sizeB > 0 ? ` (${p.sizeA}x${p.sizeB})` : '';
+        return {
+          value: p._id,
+          label: `${p.brand ? `${p.brand} ` : ''}${p.name}${dims}`,
+          subLabel: `₹${p.salesRate || 0}`,
+          searchText: [p.productCode, p.barcode, p.brand, p.name, p.hsnCode, p.dimensionsText].filter(Boolean).join(' '),
+        };
+      }),
+    [productsData],
+  );
 
   // Load source document if editing, duplicating, or converting
   useEffect(() => {
@@ -232,9 +269,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
     },
   });
 
-  const handleProductSelect = (idx: number, productId: string) => {
-    const p = (productsData || []).find((x: any) => x._id === productId);
-    if (!p) return;
+  const applyProductToRow = (idx: number, p: any) => {
     setItems((prev) =>
       prev.map((row, i) =>
         i === idx
@@ -263,6 +298,79 @@ export const SalesInvoiceFormPage: React.FC = () => {
       ),
     );
   };
+
+  const handleProductSelect = (idx: number, productId: string) => {
+    if (!productId) {
+      setItems((prev) => prev.map((row, i) => (i === idx ? { ...row, productId: '', productCode: '' } : row)));
+      return;
+    }
+    const p = (productsData || []).find((x: any) => x._id === productId);
+    if (!p) return;
+    applyProductToRow(idx, p);
+  };
+
+  const openQuickProductModal = (idx: number, prefillName = '') => {
+    setQuickProdTargetIdx(idx);
+    setQuickProdErr('');
+    const currentRow = items[idx];
+    setQuickProdForm({
+      productCode: `P-${Date.now().toString().slice(-5)}`,
+      name: prefillName || currentRow?.productName || '',
+      brand: '',
+      hsnCode: currentRow?.hsnCode || (industryProfile.id === 'SERVICES' ? '998314' : '44123190'),
+      unit: currentRow?.unit || industryProfile.defaultUnit || 'Sq.Mtr.',
+      salesRate: String(currentRow?.rate || 0),
+      purchaseRate: '0',
+      mrp: String(currentRow?.mrp || 0),
+      gstPercent: String(currentRow?.gstPercent ?? 18),
+      sizeA: String(currentRow?.sizeA ?? (industryProfile.enableDimensions ? 2.44 : 0)),
+      sizeB: String(currentRow?.sizeB ?? (industryProfile.enableDimensions ? 1.22 : 0)),
+      openingQty: '0',
+      minStockLevel: '0',
+      barcode: currentRow?.barcode || '',
+      batchNo: currentRow?.batchNo || '',
+      expiryDate: currentRow?.expiryDate || '',
+      warrantyMonths: String(currentRow?.warrantyMonths || 0),
+      isService: !industryProfile.trackInventory,
+    });
+    setQuickProdOpen(true);
+  };
+
+  const createProductMut = useMutation({
+    mutationFn: async () =>
+      api.post('/products', {
+        productCode: quickProdForm.productCode.trim(),
+        name: quickProdForm.name.trim(),
+        brand: quickProdForm.brand.trim(),
+        hsnCode: quickProdForm.hsnCode.trim(),
+        unit: quickProdForm.unit || industryProfile.defaultUnit,
+        salesRate: Number(quickProdForm.salesRate) || 0,
+        purchaseRate: Number(quickProdForm.purchaseRate) || 0,
+        mrp: Number(quickProdForm.mrp) || 0,
+        gstPercent: Number(quickProdForm.gstPercent) || 0,
+        sizeA: Number(quickProdForm.sizeA) || 0,
+        sizeB: Number(quickProdForm.sizeB) || 0,
+        openingQty: Number(quickProdForm.openingQty) || 0,
+        minStockLevel: Number(quickProdForm.minStockLevel) || 0,
+        barcode: quickProdForm.barcode.trim(),
+        batchNo: quickProdForm.batchNo.trim(),
+        expiryDate: quickProdForm.expiryDate || undefined,
+        warrantyMonths: Number(quickProdForm.warrantyMonths) || 0,
+        isService: quickProdForm.isService,
+      }),
+    onSuccess: (res) => {
+      const created = res.data.data;
+      qc.setQueryData(['products-dropdown'], (old: any) => (Array.isArray(old) ? [created, ...old] : [created]));
+      qc.invalidateQueries({ queryKey: ['products-dropdown'] });
+      qc.invalidateQueries({ queryKey: ['products'] });
+      applyProductToRow(quickProdTargetIdx, created);
+      setQuickProdOpen(false);
+      setQuickProdErr('');
+    },
+    onError: (err: any) => {
+      setQuickProdErr(err.response?.data?.message || 'Failed to create product');
+    },
+  });
 
   const handleBarcodeScan = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -576,18 +684,25 @@ export const SalesInvoiceFormPage: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <select
-                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                <SearchableSelect
+                  label={industryProfile.trackInventory ? 'Product' : 'Service'}
+                  headerAction={
+                    <button
+                      type="button"
+                      onClick={() => openQuickProductModal(idx)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f2942] hover:underline cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Add New
+                    </button>
+                  }
+                  placeholder={`Type ${industryProfile.trackInventory ? 'product' : 'service'} name, size or code...`}
                   value={row.productId}
-                  onChange={(e) => handleProductSelect(idx, e.target.value)}
-                >
-                  <option value="">Select {industryProfile.trackInventory ? 'Product' : 'Service'}...</option>
-                  {(productsData || []).map((p: any) => (
-                    <option key={p._id} value={p._id}>
-                      {p.name} {p.sizeA > 0 && p.sizeB > 0 ? `(${p.sizeA}x${p.sizeB})` : ''} - ₹{p.salesRate}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => handleProductSelect(idx, val)}
+                  onAddNew={(typed) => openQuickProductModal(idx, typed)}
+                  addNewLabel={`Add New ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
+                  emptyText={`No matching ${industryProfile.trackInventory ? 'products' : 'services'} found`}
+                  options={productOptions}
+                />
                 <input
                   className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
                   placeholder="Item description"
@@ -746,7 +861,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
           <table className="w-full text-xs text-left min-w-[780px]">
             <thead className="bg-slate-50 border-y border-slate-200 text-slate-600 uppercase">
               <tr>
-                <th className="py-2 px-2 w-48">{industryProfile.trackInventory ? 'Product' : 'Service'}</th>
+                <th className="py-2 px-2 w-56">{industryProfile.trackInventory ? 'Product' : 'Service'}</th>
                 {isGstBill && <th className="py-2 px-2 w-24">{industryProfile.taxCodeLabel}</th>}
                 <th className="py-2 px-2 w-20">Unit</th>
                 {industryProfile.enableDimensions && (
@@ -777,24 +892,34 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 return (
                   <tr key={idx}>
                     <td className="py-2 px-1">
-                      <select
-                        className="w-full px-2 py-1.5 border border-slate-300 rounded text-xs mb-1"
-                        value={row.productId}
-                        onChange={(e) => handleProductSelect(idx, e.target.value)}
-                      >
-                        <option value="">Select {industryProfile.trackInventory ? 'Product' : 'Service'}...</option>
-                        {(productsData || []).map((p: any) => (
-                          <option key={p._id} value={p._id}>
-                            {p.name} {p.sizeA > 0 && p.sizeB > 0 ? `(${p.sizeA}x${p.sizeB})` : ''} - ₹{p.salesRate}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
-                        placeholder="Item description"
-                        value={row.productName}
-                        onChange={(e) => updateItem(idx, 'productName', e.target.value)}
-                      />
+                      <div className="space-y-1">
+                        <SearchableSelect
+                          compact
+                          dropdownMinWidth={320}
+                          headerAction={
+                            <button
+                              type="button"
+                              onClick={() => openQuickProductModal(idx)}
+                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0f2942] hover:underline cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" /> Add New
+                            </button>
+                          }
+                          placeholder={`Search ${industryProfile.trackInventory ? 'product' : 'service'}...`}
+                          value={row.productId}
+                          onChange={(val) => handleProductSelect(idx, val)}
+                          onAddNew={(typed) => openQuickProductModal(idx, typed)}
+                          addNewLabel={`Add New ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
+                          emptyText={`No matching ${industryProfile.trackInventory ? 'products' : 'services'}`}
+                          options={productOptions}
+                        />
+                        <input
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                          placeholder="Item description"
+                          value={row.productName}
+                          onChange={(e) => updateItem(idx, 'productName', e.target.value)}
+                        />
+                      </div>
                     </td>
                     {isGstBill && (
                       <td className="py-2 px-1">
@@ -1048,6 +1173,161 @@ export const SalesInvoiceFormPage: React.FC = () => {
             </Button>
             <Button type="submit" disabled={createCustomerMut.isPending}>
               {createCustomerMut.isPending ? 'Saving...' : 'Save & Select Customer'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={quickProdOpen}
+        onClose={() => setQuickProdOpen(false)}
+        title={`Add New ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createProductMut.mutate();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+        >
+          <InputField
+            label="Product Code *"
+            required
+            value={quickProdForm.productCode}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, productCode: e.target.value })}
+          />
+          <InputField
+            label={`${industryProfile.trackInventory ? 'Product' : 'Service'} Name *`}
+            required
+            autoFocus
+            value={quickProdForm.name}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, name: e.target.value })}
+          />
+          <InputField
+            label="Brand / Category"
+            value={quickProdForm.brand}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, brand: e.target.value })}
+          />
+          <InputField
+            label={industryProfile.taxCodeLabel}
+            value={quickProdForm.hsnCode}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, hsnCode: e.target.value })}
+          />
+          <SelectField
+            label="Unit"
+            value={quickProdForm.unit}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, unit: e.target.value })}
+          >
+            <option value="Sq.Mtr.">Sq.Mtr.</option>
+            <option value="nos">nos</option>
+            <option value="PCS">PCS</option>
+            <option value="BOX">BOX</option>
+            <option value="HRS">HRS</option>
+            <option value="Kg">Kg</option>
+          </SelectField>
+          <InputField
+            label="Sales Rate (₹) *"
+            type="number"
+            step="0.01"
+            required
+            value={quickProdForm.salesRate}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, salesRate: e.target.value })}
+          />
+          <InputField
+            label="Purchase Rate (₹)"
+            type="number"
+            step="0.01"
+            value={quickProdForm.purchaseRate}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, purchaseRate: e.target.value })}
+          />
+          <SelectField
+            label="GST %"
+            value={quickProdForm.gstPercent}
+            onChange={(e) => setQuickProdForm({ ...quickProdForm, gstPercent: e.target.value })}
+          >
+            <option value="0">0%</option>
+            <option value="5">5%</option>
+            <option value="12">12%</option>
+            <option value="18">18%</option>
+            <option value="28">28%</option>
+          </SelectField>
+          {industryProfile.enableDimensions && (
+            <>
+              <InputField
+                label="Size A (Length)"
+                type="number"
+                step="0.01"
+                value={quickProdForm.sizeA}
+                onChange={(e) => setQuickProdForm({ ...quickProdForm, sizeA: e.target.value })}
+              />
+              <InputField
+                label="Size B (Width)"
+                type="number"
+                step="0.01"
+                value={quickProdForm.sizeB}
+                onChange={(e) => setQuickProdForm({ ...quickProdForm, sizeB: e.target.value })}
+              />
+            </>
+          )}
+          {industryProfile.enableMrp && (
+            <InputField
+              label="MRP (₹)"
+              type="number"
+              step="0.01"
+              value={quickProdForm.mrp}
+              onChange={(e) => setQuickProdForm({ ...quickProdForm, mrp: e.target.value })}
+            />
+          )}
+          {industryProfile.enableBarcode && (
+            <InputField
+              label="Barcode"
+              value={quickProdForm.barcode}
+              onChange={(e) => setQuickProdForm({ ...quickProdForm, barcode: e.target.value })}
+            />
+          )}
+          {industryProfile.enableBatchExpiry && (
+            <>
+              <InputField
+                label="Batch No"
+                value={quickProdForm.batchNo}
+                onChange={(e) => setQuickProdForm({ ...quickProdForm, batchNo: e.target.value })}
+              />
+              <InputField
+                label="Expiry Date"
+                type="date"
+                value={quickProdForm.expiryDate}
+                onChange={(e) => setQuickProdForm({ ...quickProdForm, expiryDate: e.target.value })}
+              />
+            </>
+          )}
+          {industryProfile.enableSerialImei && (
+            <InputField
+              label="Warranty (Months)"
+              type="number"
+              value={quickProdForm.warrantyMonths}
+              onChange={(e) => setQuickProdForm({ ...quickProdForm, warrantyMonths: e.target.value })}
+            />
+          )}
+          {industryProfile.trackInventory && (
+            <InputField
+              label="Opening Stock Qty"
+              type="number"
+              step="0.01"
+              value={quickProdForm.openingQty}
+              onChange={(e) => setQuickProdForm({ ...quickProdForm, openingQty: e.target.value })}
+            />
+          )}
+          {quickProdErr && (
+            <div className="sm:col-span-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {quickProdErr}
+            </div>
+          )}
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setQuickProdOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={createProductMut.isPending}>
+              {createProductMut.isPending ? 'Saving...' : `Save & Select ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
             </Button>
           </div>
         </form>

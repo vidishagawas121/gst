@@ -50,6 +50,8 @@ export const DashboardPage: React.FC = () => {
   }
 
   const s = data.summary;
+  const gstSlabs: Array<{ name: string; value: number }> = data.charts?.salesByGstSlab || [];
+  const gstSlabTotal = gstSlabs.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
   const kpis = [
     { label: 'Total Sales', value: formatINR(s.totalSales), sub: `${s.salesCount} invoices`, icon: TrendingUp, color: 'text-sky-700 bg-sky-50' },
     { label: 'Total Purchases', value: formatINR(s.totalPurchases), sub: `${s.purchaseCount} bills`, icon: ShoppingBag, color: 'text-indigo-700 bg-indigo-50' },
@@ -162,7 +164,13 @@ export const DashboardPage: React.FC = () => {
                 <BarChart data={data.charts.monthly}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
+                  <YAxis
+                    width={56}
+                    tick={{ fontSize: 11 }}
+                    tickFormatter={(v: number) =>
+                      v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : v >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`
+                    }
+                  />
                   <Tooltip formatter={(v: any) => formatINR(Number(v))} />
                   <Legend />
                   <Bar dataKey="sales" name="Sales" fill="#0f2942" radius={[4, 4, 0, 0]} />
@@ -177,27 +185,57 @@ export const DashboardPage: React.FC = () => {
           </div>
         </Card>
 
-        <Card className="p-4">
-          <h3 className="text-sm font-semibold text-slate-800 mb-3">Sales by GST Slab</h3>
-          <div className="h-72">
-            {data.charts.salesByGstSlab.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={data.charts.salesByGstSlab} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={85} label>
-                    {data.charts.salesByGstSlab.map((_: any, i: number) => (
-                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(v: any) => formatINR(Number(v))} />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                No GST slab breakdown available yet.
+        <Card className="p-4 flex flex-col">
+          <h3 className="text-sm font-semibold text-slate-800 mb-2">Sales by GST Slab</h3>
+          {gstSlabs.length > 0 ? (
+            <div className="flex-1 flex flex-col justify-between gap-2">
+              <div className="h-44">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={gstSlabs}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={42}
+                      outerRadius={68}
+                      paddingAngle={2}
+                      minAngle={3}
+                    >
+                      {gstSlabs.map((_, i) => (
+                        <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(v: any, name: any) => [formatINR(Number(v)), name]} />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-            )}
-          </div>
+              <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1 text-xs border-t border-slate-100 pt-2">
+                {gstSlabs.map((slab, i) => {
+                  const pct = gstSlabTotal > 0 ? (Number(slab.value) / gstSlabTotal) * 100 : 0;
+                  const pctLabel = pct > 0 && pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
+                  return (
+                    <div key={slab.name} className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: COLORS[i % COLORS.length] }}
+                        />
+                        <span className="font-medium text-slate-700 truncate">{slab.name}</span>
+                        <span className="text-[11px] text-slate-400 shrink-0">{pctLabel}</span>
+                      </span>
+                      <span className="font-semibold text-slate-900 shrink-0">{formatINR(slab.value)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="h-64 flex items-center justify-center text-xs text-slate-400">
+              No GST slab breakdown available yet.
+            </div>
+          )}
         </Card>
       </div>
 

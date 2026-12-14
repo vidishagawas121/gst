@@ -15,6 +15,19 @@ export interface UserInfo {
   };
 }
 
+export interface NonGstHeaderPreset {
+  name: string;
+  address?: string;
+  logoUrl?: string;
+}
+
+export interface NonGstHeaderConfig {
+  companyName?: string;
+  companyAddress?: string;
+  logoUrl?: string;
+  savedHeaders?: NonGstHeaderPreset[];
+}
+
 export interface CompanyInfo {
   _id: string;
   name: string;
@@ -28,6 +41,7 @@ export interface CompanyInfo {
   bankDetails?: string;
   signatoryLabel?: string;
   logoUrl?: string;
+  nonGstHeader?: NonGstHeaderConfig;
 }
 
 export interface FinancialYearInfo {
@@ -63,6 +77,7 @@ interface AuthContextType {
   setActiveCompany: (companyId: string) => Promise<void>;
   setActiveFy: (fyId: string) => void;
   updateCompanyLogo: (companyId: string, logoUrl: string) => void;
+  updateCompanyNonGstHeader: (companyId: string, nonGstHeader: NonGstHeaderConfig) => void;
   refreshSession: () => Promise<void>;
   hasPermission: (module: string, action?: string) => boolean;
 }
@@ -258,6 +273,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const updateCompanyNonGstHeader = (companyId: string, nonGstHeader: NonGstHeaderConfig) => {
+    setCompanies((prev) => {
+      const next = prev.map((c) => (c._id === companyId ? { ...c, nonGstHeader } : c));
+      const token = localStorage.getItem('erp_token');
+      if (token && user) writeSessionCache(token, user, next, financialYears);
+      return next;
+    });
+  };
+
   const hasPermission = (module: string, action = 'view') => {
     if (!user?.role) return false;
     if (user.role.name === 'Super Admin') return true;
@@ -285,6 +309,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveCompany,
         setActiveFy,
         updateCompanyLogo,
+        updateCompanyNonGstHeader,
         refreshSession,
         hasPermission,
       }}

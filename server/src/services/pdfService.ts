@@ -98,9 +98,11 @@ export function generateDocumentPdfBuffer(
   const hasCustomLogoOverride = typeof printOptions?.customLogo === 'string';
   const rawLogoSource = hasCustomLogoOverride
     ? printOptions?.customLogo || ''
-    : company && 'logoUrl' in company && typeof company.logoUrl === 'string'
-      ? company.logoUrl
-      : '';
+    : docData.billType === 'NON_GST' || isCustomName
+      ? ''
+      : company && 'logoUrl' in company && typeof company.logoUrl === 'string'
+        ? company.logoUrl
+        : '';
   let customLogoBuf: Buffer | null = null;
   if (rawLogoSource.startsWith('data:image/')) {
     const b64 = rawLogoSource.split(',')[1];

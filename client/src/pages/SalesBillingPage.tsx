@@ -11,7 +11,7 @@ import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, S
 export const SalesInvoiceFormPage: React.FC = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { industryProfile } = useAuth();
+  const { activeCompany, industryProfile, updateCompanyNonGstHeader } = useAuth();
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('edit');
   const duplicateId = searchParams.get('duplicate');
@@ -82,6 +82,30 @@ export const SalesInvoiceFormPage: React.FC = () => {
 
   const [items, setItems] = useState<any[]>([createEmptyItem()]);
   const [expandedItemIdx, setExpandedItemIdx] = useState<number>(0);
+
+  const [nonGstHeader, setNonGstHeader] = useState<{
+    companyName: string;
+    companyAddress: string;
+    logoUrl: string;
+  }>({
+    companyName: activeCompany?.nonGstHeader?.companyName || '',
+    companyAddress: activeCompany?.nonGstHeader?.companyAddress || '',
+    logoUrl: activeCompany?.nonGstHeader?.logoUrl || '',
+  });
+  const [rememberNonGstHeader, setRememberNonGstHeader] = useState(true);
+  const nonGstDirtyRef = useRef(false);
+  const nonGstLogoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (nonGstDirtyRef.current || editId || duplicateId) return;
+    if (activeCompany?.nonGstHeader) {
+      setNonGstHeader({
+        companyName: activeCompany.nonGstHeader.companyName || '',
+        companyAddress: activeCompany.nonGstHeader.companyAddress || '',
+        logoUrl: activeCompany.nonGstHeader.logoUrl || '',
+      });
+    }
+  }, [activeCompany, editId, duplicateId]);
 
   const [calcPreview, setCalcPreview] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -157,6 +181,17 @@ export const SalesInvoiceFormPage: React.FC = () => {
           dcDate: d.dcDate ? toInputDate(d.dcDate) : '',
         });
         setItems(d.items || []);
+        if (d.billType === 'NON_GST') {
+          const savedName = d.printConfig?.customCompanyName;
+          if ((editId && savedName !== undefined && savedName !== null) || (duplicateId && (savedName || '').trim())) {
+            nonGstDirtyRef.current = true;
+            setNonGstHeader({
+              companyName: savedName || '',
+              companyAddress: d.printConfig?.customCompanyAddress || '',
+              logoUrl: d.printConfig?.customLogo || '',
+            });
+          }
+        }
       } else if (fromType && fromId) {
         const endpoint =
           fromType === 'QUOTATION'
@@ -459,6 +494,31 @@ export const SalesInvoiceFormPage: React.FC = () => {
     );
   };
 
+  const handleNonGstLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const pngDataUrl = await resizeImageFileToDataUrl(file, 240);
+      nonGstDirtyRef.current = true;
+      setNonGstHeader((prev) => ({ ...prev, logoUrl: pngDataUrl }));
+    } catch {
+      // ignore invalid image
+    }
+  };
+
+  const handleDeleteSavedNonGstPreset = async (name: string) => {
+    if (!activeCompany?._id) return;
+    try {
+      const { data } = await api.delete(`/companies/active/non-gst-header?name=${encodeURIComponent(name)}`);
+      if (data?.nonGstHeader) {
+        updateCompanyNonGstHeader(activeCompany._id, data.nonGstHeader);
+      }
+    } catch {
+      // ignore preset removal error
+    }
+  };
+
   const saveMut = useMutation({
     mutationFn: async (status: 'DRAFT' | 'FINALIZED') => {
       const normalizedItems = items.map((it) => ({
@@ -472,11 +532,38 @@ export const SalesInvoiceFormPage: React.FC = () => {
               .map((s) => s.trim())
               .filter(Boolean),
       }));
-      const payload = { ...header, items: normalizedItems, status };
+      const isNonGstBill = header.billType === 'NON_GST';
+      const hasNonGstHeaderContent = Boolean(
+        nonGstHeader.companyName.trim() || nonGstHeader.companyAddress.trim() || nonGstHeader.logoUrl,
+      );
+      const payload = {
+        ...header,
+        items: normalizedItems,
+        status,
+        ...(isNonGstBill
+          ? {
+              printConfig: {
+                showGst: Boolean(header.showGstInPrint),
+                showHsn: Boolean(header.showGstInPrint),
+                showSize: true,
+                showConsignee: Boolean(header.consigneeName),
+                showBank: Boolean(header.showGstInPrint),
+                showCompany: hasNonGstHeaderContent,
+                customCompanyName: nonGstHeader.companyName,
+                customCompanyAddress: nonGstHeader.companyAddress,
+                customLogo: nonGstHeader.logoUrl || null,
+              },
+              rememberNonGstHeader,
+            }
+          : {}),
+      };
       if (editId) return api.put(`/sales/${editId}`, payload);
       return api.post('/sales', payload);
     },
     onSuccess: (res) => {
+      if (res.data?.nonGstHeader && activeCompany?._id) {
+        updateCompanyNonGstHeader(activeCompany._id, res.data.nonGstHeader);
+      }
       qc.invalidateQueries({ queryKey: ['sales-invoices'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       navigate(`/sales/${res.data.data._id}`);
@@ -487,6 +574,8 @@ export const SalesInvoiceFormPage: React.FC = () => {
   });
 
   const isGstBill = header.billType !== 'NON_GST';
+  const savedNonGstPresets = activeCompany?.nonGstHeader?.savedHeaders || [];
+  const defaultGstAddress = [activeCompany?.addressLine1, activeCompany?.addressLine2].filter(Boolean).join(', ');
 
   return (
     <div className="space-y-4">
@@ -504,38 +593,214 @@ export const SalesInvoiceFormPage: React.FC = () => {
         <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>
       )}
 
-      {/* Tally-style GST vs Non-GST Selector */}
-      <Card className="p-4 flex flex-wrap items-center justify-between gap-4 bg-slate-50/80">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Bill Type:</span>
-          <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
-            <button
-              type="button"
-              onClick={() => setHeader((h: any) => ({ ...h, billType: 'GST', showGstInPrint: true }))}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-            >
-              GST Tax Invoice
-            </button>
-            <button
-              type="button"
-              onClick={() => setHeader((h: any) => ({ ...h, billType: 'NON_GST', showGstInPrint: false }))}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${!isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-            >
-              Non-GST Bill (No GST)
-            </button>
+      {/* Tally-style GST vs Non-GST Selector + Receipt Header Preview */}
+      <Card className="p-4 space-y-3 bg-slate-50/80">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Bill Type:</span>
+            <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setHeader((h: any) => ({ ...h, billType: 'GST', showGstInPrint: true }))}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+              >
+                GST Tax Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => setHeader((h: any) => ({ ...h, billType: 'NON_GST', showGstInPrint: false }))}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${!isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+              >
+                Non-GST Bill (No GST)
+              </button>
+            </div>
           </div>
+
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(header.showGstInPrint)}
+              onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
+            />
+            Show GST &amp; Tax Details in Print / PDF (Tally Style)
+          </label>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={Boolean(header.showGstInPrint)}
-            onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
-          />
-          Show GST &amp; Tax Details in Print / PDF (Tally Style)
-        </label>
+        {isGstBill ? (
+          <div className="p-3 rounded-lg bg-white border border-sky-200 flex items-start gap-3">
+            {activeCompany?.logoUrl && (
+              <img
+                src={activeCompany.logoUrl}
+                alt={activeCompany.name}
+                className="w-10 h-10 object-contain rounded border border-slate-200 p-0.5 shrink-0"
+              />
+            )}
+            <div className="min-w-0 flex-1 text-xs space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                  Supplier / Business Name on GST Receipt
+                </span>
+              </div>
+              <div className="font-bold text-sm text-[#0f2942] truncate">{activeCompany?.name || '-'}</div>
+              {defaultGstAddress && <div className="text-slate-600 truncate">{defaultGstAddress}</div>}
+              <div className="text-slate-500">
+                GSTIN: <strong className="text-slate-700">{activeCompany?.gstin || 'N/A'}</strong> · State:{' '}
+                {activeCompany?.state || 'Maharashtra'} ({activeCompany?.stateCode || '27'})
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-3 rounded-lg bg-white border border-amber-200 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                  Supplier / Business Name on Non-GST Receipt
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Automatically remembered for your next Non-GST bills
+                </span>
+              </div>
+            </div>
+
+            {savedNonGstPresets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-semibold text-slate-600 mr-0.5">Saved Non-GST Names:</span>
+                {savedNonGstPresets.map((preset) => {
+                  const active =
+                    nonGstHeader.companyName.trim().toLowerCase() === (preset.name || '').trim().toLowerCase();
+                  return (
+                    <div
+                      key={preset.name}
+                      className={`inline-flex items-center rounded-full border transition ${
+                        active
+                          ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                          : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          nonGstDirtyRef.current = true;
+                          setNonGstHeader({
+                            companyName: preset.name || '',
+                            companyAddress: preset.address || '',
+                            logoUrl: preset.logoUrl || '',
+                          });
+                        }}
+                        className="px-2.5 py-0.5 font-medium cursor-pointer"
+                      >
+                        {preset.name}
+                      </button>
+                      <button
+                        type="button"
+                        title={`Remove saved name "${preset.name}"`}
+                        onClick={() => handleDeleteSavedNonGstPreset(preset.name)}
+                        className={`pr-2 pl-0.5 cursor-pointer ${
+                          active ? 'text-slate-300 hover:text-white' : 'text-slate-400 hover:text-red-600'
+                        }`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    nonGstDirtyRef.current = true;
+                    setNonGstHeader({ companyName: '', companyAddress: '', logoUrl: '' });
+                  }}
+                  className="px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Blank (No Name)
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Business / Supplier Name (Non-GST)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Enter business name (or leave blank to hide)"
+                  value={nonGstHeader.companyName}
+                  onChange={(e) => {
+                    nonGstDirtyRef.current = true;
+                    setNonGstHeader((prev) => ({ ...prev, companyName: e.target.value }));
+                  }}
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Business Address (Non-GST)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Enter address & phone for Non-GST receipt"
+                  value={nonGstHeader.companyAddress}
+                  onChange={(e) => {
+                    nonGstDirtyRef.current = true;
+                    setNonGstHeader((prev) => ({ ...prev, companyAddress: e.target.value }));
+                  }}
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={nonGstLogoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleNonGstLogoUpload}
+                />
+                {nonGstHeader.logoUrl && (
+                  <img
+                    src={nonGstHeader.logoUrl}
+                    alt="Non-GST Logo"
+                    className="w-7 h-7 object-contain rounded border border-slate-200"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => nonGstLogoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-slate-50 border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <ImagePlus className="w-3.5 h-3.5 text-[#0f2942]" />
+                  {nonGstHeader.logoUrl ? 'Change Non-GST Logo' : 'Add Logo (Optional)'}
+                </button>
+                {nonGstHeader.logoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      nonGstDirtyRef.current = true;
+                      setNonGstHeader((prev) => ({ ...prev, logoUrl: '' }));
+                    }}
+                    className="inline-flex items-center gap-0.5 px-2 py-1 text-xs text-red-600 bg-white border border-red-200 rounded-md hover:bg-red-50 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" /> Remove
+                  </button>
+                )}
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rememberNonGstHeader}
+                  onChange={(e) => setRememberNonGstHeader(e.target.checked)}
+                />
+                Remember this Non-GST name for future clients
+              </label>
+            </div>
+          </div>
+        )}
       </Card>
 
       <Card className="p-4 space-y-4">
@@ -1664,7 +1929,7 @@ export const InvoiceDetailPage: React.FC = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { companies, activeCompanyId } = useAuth();
+  const { companies, activeCompanyId, updateCompanyNonGstHeader } = useAuth();
   const company = companies.find((c) => c._id === activeCompanyId);
 
   const [paperSize, setPaperSize] = useState<'A4' | 'A5' | '80MM' | '58MM'>('A4');
@@ -1751,6 +2016,9 @@ export const InvoiceDetailPage: React.FC = () => {
         dirtyPrintRef.current = false;
         setPrintSaveState('saved');
         qc.setQueryData(['sales-invoice', id], data.data);
+        if (data.nonGstHeader && company?._id) {
+          updateCompanyNonGstHeader(company._id, data.nonGstHeader);
+        }
         qc.invalidateQueries({ queryKey: ['sales-invoices'] });
         qc.invalidateQueries({ queryKey: ['dashboard'] });
       } catch {
@@ -1781,7 +2049,11 @@ export const InvoiceDetailPage: React.FC = () => {
         ? ''
         : defaultCompanyAddress;
   const effectiveLogo =
-    printCfg.customLogo !== null ? printCfg.customLogo : company?.logoUrl || '';
+    printCfg.customLogo !== null
+      ? printCfg.customLogo
+      : inv?.billType === 'NON_GST' || isCustomCompany
+        ? ''
+        : company?.logoUrl || '';
 
   const buildPdfParams = (size: 'A4' | 'A5' | '80MM' | '58MM', includeAuth = true) => {
     const qs = new URLSearchParams({
@@ -1825,6 +2097,9 @@ export const InvoiceDetailPage: React.FC = () => {
       dirtyPrintRef.current = false;
       setPrintSaveState('saved');
       qc.setQueryData(['sales-invoice', id], data.data);
+      if (data.nonGstHeader && company?._id) {
+        updateCompanyNonGstHeader(company._id, data.nonGstHeader);
+      }
       qc.invalidateQueries({ queryKey: ['sales-invoices'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
     } catch {
@@ -2039,6 +2314,53 @@ export const InvoiceDetailPage: React.FC = () => {
           Show Bank Details
         </label>
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:ml-auto">
+          {inv.billType === 'NON_GST' && (company?.nonGstHeader?.savedHeaders?.length || 0) > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 w-full pb-1">
+              <span className="font-medium text-slate-600">Saved Non-GST:</span>
+              {company!.nonGstHeader!.savedHeaders!.map((preset) => {
+                const isSelected =
+                  printCfg.showCompany &&
+                  (printCfg.customCompanyName ?? '').trim().toLowerCase() === (preset.name || '').trim().toLowerCase();
+                return (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() =>
+                      updatePrintCfg((c) => ({
+                        ...c,
+                        showCompany: true,
+                        customCompanyName: preset.name || '',
+                        customCompanyAddress: preset.address || '',
+                        customLogo: preset.logoUrl || null,
+                      }))
+                    }
+                    className={`px-2 py-0.5 rounded-full border text-[11px] font-medium cursor-pointer transition ${
+                      isSelected
+                        ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {preset.name}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  updatePrintCfg((c) => ({
+                    ...c,
+                    showCompany: false,
+                    customCompanyName: '',
+                    customCompanyAddress: '',
+                    customLogo: '',
+                  }))
+                }
+                className="px-2 py-0.5 rounded-full border border-dashed border-slate-300 bg-white text-slate-600 hover:bg-slate-100 text-[11px] cursor-pointer"
+              >
+                Blank
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
             <span className="font-medium text-slate-600 shrink-0">Business Name:</span>
             <input

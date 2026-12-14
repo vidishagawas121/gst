@@ -201,4 +201,32 @@ router.put(
   }),
 );
 
+router.delete(
+  '/active/non-gst-header',
+  asyncHandler(async (req, res) => {
+    const companyId = req.companyId;
+    if (!companyId) throw new AppError('No active company selected', 400);
+    const name = String(req.query.name || '').trim();
+    const companyDoc = await Company.findById(companyId).select('nonGstHeader').lean();
+    const current = companyDoc?.nonGstHeader || {};
+    const existingSaved = Array.isArray(current.savedHeaders) ? current.savedHeaders : [];
+
+    const nextSaved = name
+      ? existingSaved.filter((item) => (item.name || '').trim().toLowerCase() !== name.toLowerCase())
+      : [];
+    const activeWasRemoved = !name || (current.companyName || '').trim().toLowerCase() === name.toLowerCase();
+    const nextPrimary = activeWasRemoved ? nextSaved[0] : undefined;
+
+    const nextNonGstHeader = {
+      companyName: activeWasRemoved ? nextPrimary?.name || '' : current.companyName || '',
+      companyAddress: activeWasRemoved ? nextPrimary?.address || '' : current.companyAddress || '',
+      logoUrl: activeWasRemoved ? nextPrimary?.logoUrl || '' : current.logoUrl || '',
+      savedHeaders: nextSaved,
+    };
+
+    await Company.findByIdAndUpdate(companyId, { $set: { nonGstHeader: nextNonGstHeader } });
+    res.json({ success: true, nonGstHeader: nextNonGstHeader });
+  }),
+);
+
 export default router;

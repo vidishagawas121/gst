@@ -1,6 +1,19 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { BusinessType } from '../config/industryProfiles.js';
 
+export interface NonGstHeaderPreset {
+  name: string;
+  address?: string;
+  logoUrl?: string;
+}
+
+export interface NonGstHeaderConfig {
+  companyName?: string;
+  companyAddress?: string;
+  logoUrl?: string;
+  savedHeaders?: NonGstHeaderPreset[];
+}
+
 export interface ICompany extends Document {
   name: string;
   businessType: BusinessType;
@@ -15,6 +28,7 @@ export interface ICompany extends Document {
   email?: string;
   signatoryLabel?: string;
   logoUrl?: string;
+  nonGstHeader?: NonGstHeaderConfig;
   invoicePrefix?: string;
   isActive: boolean;
   legacyRef?: string;
@@ -41,6 +55,19 @@ const CompanySchema = new Schema<ICompany>(
     email: { type: String, default: '' },
     signatoryLabel: { type: String, default: '' },
     logoUrl: { type: String, default: '' },
+    nonGstHeader: {
+      companyName: { type: String, default: '' },
+      companyAddress: { type: String, default: '' },
+      logoUrl: { type: String, default: '' },
+      savedHeaders: [
+        {
+          _id: false,
+          name: { type: String, trim: true },
+          address: { type: String, default: '' },
+          logoUrl: { type: String, default: '' },
+        },
+      ],
+    },
     invoicePrefix: { type: String, default: 'INV' },
     isActive: { type: Boolean, default: true },
     legacyRef: { type: String, index: true },

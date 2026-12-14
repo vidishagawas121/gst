@@ -106,6 +106,99 @@ const lineItemZod = z.object({
   warehouseId: z.string().optional(),
 });
 
+const printConfigZod = z.object({
+  showGst: z.boolean(),
+  showHsn: z.boolean(),
+  showSize: z.boolean(),
+  showConsignee: z.boolean(),
+  showBank: z.boolean(),
+  showCompany: z.boolean(),
+  customCompanyName: z.string().nullable().optional().default(null),
+  customCompanyAddress: z.string().nullable().optional().default(null),
+  customLogo: z.string().max(1_000_000).nullable().optional().default(null),
+});
+
+async function persistCompanyNonGstHeader(
+  companyId: Types.ObjectId,
+  input: { companyName?: string | null; companyAddress?: string | null; logoUrl?: string | null },
+  session?: any,
+) {
+  const companyName = (input.companyName || '').trim();
+  if (!companyName) return null;
+  const companyAddress = (input.companyAddress || '').trim();
+  const logoUrl = typeof input.logoUrl === 'string' ? input.logoUrl : '';
+
+  const companyDoc = await Company.findById(companyId).select('nonGstHeader').session(session || null).lean();
+  const existingSaved = Array.isArray(companyDoc?.nonGstHeader?.savedHeaders)
+    ? companyDoc!.nonGstHeader!.savedHeaders!
+    : [];
+  const nextSaved = [
+    { name: companyName, address: companyAddress, logoUrl },
+    ...existingSaved.filter((item) => (item.name || '').trim().toLowerCase() !== companyName.toLowerCase()),
+  ].slice(0, 6);
+
+  const nonGstHeader = {
+    companyName,
+    companyAddress,
+    logoUrl,
+    savedHeaders: nextSaved,
+  };
+  await Company.findByIdAndUpdate(
+    companyId,
+    { $set: { nonGstHeader } },
+    session ? { session } : undefined,
+  );
+  return nonGstHeader;
+}
+
+function resolveNonGstPrintConfigForSave(params: {
+  isNonGst: boolean;
+  showGstInPrint?: boolean;
+  consigneeName?: string;
+  bodyPrintConfig?: Partial<z.infer<typeof printConfigZod>>;
+  savedCompanyNonGst?: { companyName?: string; companyAddress?: string; logoUrl?: string } | null;
+}) {
+  if (!params.isNonGst) {
+    return params.bodyPrintConfig;
+  }
+  const gstOn = Boolean(params.showGstInPrint);
+  const cfg = params.bodyPrintConfig;
+  if (cfg) {
+    const customName = typeof cfg.customCompanyName === 'string' ? cfg.customCompanyName : '';
+    const customAddress = typeof cfg.customCompanyAddress === 'string' ? cfg.customCompanyAddress : '';
+    const customLogo = typeof cfg.customLogo === 'string' ? cfg.customLogo : null;
+    const hasHeaderContent = Boolean(customName.trim() || customAddress.trim() || customLogo);
+    return {
+      showGst: typeof cfg.showGst === 'boolean' ? cfg.showGst : gstOn,
+      showHsn: typeof cfg.showHsn === 'boolean' ? cfg.showHsn : gstOn,
+      showSize: typeof cfg.showSize === 'boolean' ? cfg.showSize : true,
+      showConsignee: typeof cfg.showConsignee === 'boolean' ? cfg.showConsignee : Boolean(params.consigneeName),
+      showBank: typeof cfg.showBank === 'boolean' ? cfg.showBank : gstOn,
+      showCompany: typeof cfg.showCompany === 'boolean' ? cfg.showCompany : hasHeaderContent,
+      customCompanyName: customName,
+      customCompanyAddress: customAddress,
+      customLogo,
+    };
+  }
+  const savedName = (params.savedCompanyNonGst?.companyName || '').trim();
+  const savedAddr = (params.savedCompanyNonGst?.companyAddress || '').trim();
+  const savedLogo = params.savedCompanyNonGst?.logoUrl || '';
+  if (savedName || savedAddr || savedLogo) {
+    return {
+      showGst: gstOn,
+      showHsn: gstOn,
+      showSize: true,
+      showConsignee: Boolean(params.consigneeName),
+      showBank: gstOn,
+      showCompany: true,
+      customCompanyName: savedName,
+      customCompanyAddress: savedAddr,
+      customLogo: savedLogo || null,
+    };
+  }
+  return undefined;
+}
+
 const salesInvoiceZod = z.object({
   invoiceDate: z.string().optional(),
   customerId: z.string().optional(),
@@ -117,6 +210,8 @@ const salesInvoiceZod = z.object({
   stateCode: z.string().optional().default('27'),
   billType: z.enum(['GST', 'NON_GST']).optional().default('GST'),
   showGstInPrint: z.boolean().optional(),
+  printConfig: printConfigZod.partial().optional(),
+  rememberNonGstHeader: z.boolean().optional().default(true),
   paymentMode: z.enum(['CASH', 'CREDIT']).default('CREDIT'),
   salesman: z.string().optional().default(''),
   site: z.string().optional().default(''),
@@ -527,7 +622,15 @@ router.post(
       autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
     });
 
-    const created = await runWithTransaction(async (session) => {
+    const resolvedPrintConfig = resolveNonGstPrintConfigForSave({
+      isNonGst,
+      showGstInPrint: body.showGstInPrint,
+      consigneeName: body.consigneeName,
+      bodyPrintConfig: body.printConfig,
+      savedCompanyNonGst: company?.nonGstHeader,
+    });
+
+    const result = await runWithTransaction(async (session) => {
       const prefix = setting?.invoiceSettings?.prefix || company?.invoicePrefix || 'INV';
       const { seq, formattedNumber } = await getNextSequence(
         req.companyId!,
@@ -562,6 +665,7 @@ router.post(
             supplyType: calc.supplyType,
             billType: body.billType,
             showGstInPrint: body.showGstInPrint ?? !isNonGst,
+            ...(resolvedPrintConfig ? { printConfig: resolvedPrintConfig } : {}),
             paymentMode: body.paymentMode,
             salesman: body.salesman,
             site: body.site,
@@ -654,10 +758,23 @@ router.post(
         session,
       });
 
-      return inv;
+      let updatedNonGstHeader: any = null;
+      if (isNonGst && body.rememberNonGstHeader && resolvedPrintConfig?.customCompanyName?.trim()) {
+        updatedNonGstHeader = await persistCompanyNonGstHeader(
+          req.companyId!,
+          {
+            companyName: resolvedPrintConfig.customCompanyName,
+            companyAddress: resolvedPrintConfig.customCompanyAddress,
+            logoUrl: resolvedPrintConfig.customLogo,
+          },
+          session,
+        );
+      }
+
+      return { inv, nonGstHeader: updatedNonGstHeader };
     });
 
-    res.status(201).json({ success: true, data: created });
+    res.status(201).json({ success: true, data: result.inv, nonGstHeader: result.nonGstHeader });
   }),
 );
 
@@ -691,7 +808,15 @@ router.put(
       autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
     });
 
-    const updated = await runWithTransaction(async (session) => {
+    const resolvedPrintConfig = resolveNonGstPrintConfigForSave({
+      isNonGst,
+      showGstInPrint: body.showGstInPrint,
+      consigneeName: body.consigneeName,
+      bodyPrintConfig: body.printConfig,
+      savedCompanyNonGst: company?.nonGstHeader,
+    });
+
+    const updateResult = await runWithTransaction(async (session) => {
       const paidAmount =
         body.status === 'FINALIZED'
           ? body.paymentMode === 'CASH'
@@ -701,6 +826,7 @@ router.put(
 
       Object.assign(existing, {
         ...body,
+        ...(resolvedPrintConfig ? { printConfig: resolvedPrintConfig } : {}),
         showGstInPrint: body.showGstInPrint ?? !isNonGst,
         invoiceDate: body.invoiceDate ? new Date(body.invoiceDate) : existing.invoiceDate,
         dcDate: body.dcDate ? new Date(body.dcDate) : undefined,
@@ -736,11 +862,24 @@ router.put(
         });
       }
 
+      let updatedNonGstHeader: any = null;
+      if (isNonGst && body.rememberNonGstHeader && resolvedPrintConfig?.customCompanyName?.trim()) {
+        updatedNonGstHeader = await persistCompanyNonGstHeader(
+          req.companyId!,
+          {
+            companyName: resolvedPrintConfig.customCompanyName,
+            companyAddress: resolvedPrintConfig.customCompanyAddress,
+            logoUrl: resolvedPrintConfig.customLogo,
+          },
+          session,
+        );
+      }
+
       await logAudit({ req, action: 'UPDATE', module: 'sales', recordId: String(existing._id), session });
-      return existing;
+      return { inv: existing, nonGstHeader: updatedNonGstHeader };
     });
 
-    res.json({ success: true, data: updated });
+    res.json({ success: true, data: updateResult.inv, nonGstHeader: updateResult.nonGstHeader });
   }),
 );
 
@@ -934,18 +1073,6 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
 }
 
 // Auto-save Tally Print Configuration & Custom Header Name/Address per Invoice
-const printConfigZod = z.object({
-  showGst: z.boolean(),
-  showHsn: z.boolean(),
-  showSize: z.boolean(),
-  showConsignee: z.boolean(),
-  showBank: z.boolean(),
-  showCompany: z.boolean(),
-  customCompanyName: z.string().nullable().optional().default(null),
-  customCompanyAddress: z.string().nullable().optional().default(null),
-  customLogo: z.string().max(1_000_000).nullable().optional().default(null),
-});
-
 router.patch(
   '/:id/print-config',
   requirePermission('sales', 'create'),
@@ -962,7 +1089,17 @@ router.patch(
       { new: true },
     ).lean();
     if (!updated) throw new AppError('Invoice not found', 404);
-    res.json({ success: true, data: updated });
+
+    let nonGstHeader: any = null;
+    if (updated.billType === 'NON_GST' && (body.customCompanyName || '').trim()) {
+      nonGstHeader = await persistCompanyNonGstHeader(req.companyId!, {
+        companyName: body.customCompanyName,
+        companyAddress: body.customCompanyAddress,
+        logoUrl: body.customLogo,
+      });
+    }
+
+    res.json({ success: true, data: updated, nonGstHeader });
   }),
 );
 

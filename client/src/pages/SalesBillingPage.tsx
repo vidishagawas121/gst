@@ -2139,7 +2139,37 @@ export const InvoiceDetailPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto mb-4">
+        {/* Mobile Item Cards (hidden on tablet/desktop & print) */}
+        <div className="sm:hidden print:hidden space-y-2 mb-4">
+          {inv.items.map((it: any, idx: number) => (
+            <div key={idx} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <div className="font-semibold text-slate-900 min-w-0">
+                  <span className="text-slate-400 font-mono mr-1">#{idx + 1}</span>
+                  {it.productName}
+                </div>
+                <div className="font-bold text-[#0f2942] shrink-0">{formatINR(it.totalAmount)}</div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                <span>
+                  Qty: <strong>{it.quantity}</strong> × ₹{it.rate.toFixed(2)}
+                </span>
+                {printCfg.showSize && (
+                  <span>{it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : it.unit}</span>
+                )}
+              </div>
+              {(printCfg.showHsn || printCfg.showGst) && (
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                  {printCfg.showHsn && <span>HSN: {it.hsnCode || '-'}</span>}
+                  {printCfg.showGst && <span>GST: {it.gstPercent}%</span>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop & Print Items Table */}
+        <div className="hidden sm:block print:block overflow-x-auto mb-4">
           <table className="w-full text-xs border-collapse border border-slate-200 min-w-[540px]">
           <thead className="bg-slate-100 text-slate-700">
             <tr>
@@ -2175,32 +2205,52 @@ export const InvoiceDetailPage: React.FC = () => {
         </div>
 
         {printCfg.showGst && inv.slabBreakdown?.length > 0 && (
-          <div className="overflow-x-auto mb-4">
-            <table className="w-full text-[11px] border-collapse border border-slate-200 min-w-[440px]">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="border border-slate-200 p-1.5 text-left">GST Slab</th>
-                <th className="border border-slate-200 p-1.5 text-right">Taxable Value</th>
-                <th className="border border-slate-200 p-1.5 text-right">CGST</th>
-                <th className="border border-slate-200 p-1.5 text-right">SGST</th>
-                <th className="border border-slate-200 p-1.5 text-right">IGST</th>
-                <th className="border border-slate-200 p-1.5 text-right">Total Tax</th>
-              </tr>
-            </thead>
-            <tbody>
+          <>
+            <div className="sm:hidden print:hidden space-y-2 mb-4">
               {inv.slabBreakdown.map((s: any, i: number) => (
-                <tr key={i}>
-                  <td className="border border-slate-200 p-1.5 font-medium">{s.gstPercent}%</td>
-                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.taxableValue)}</td>
-                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.cgstAmount)}</td>
-                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.sgstAmount)}</td>
-                  <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.igstAmount)}</td>
-                  <td className="border border-slate-200 p-1.5 text-right font-semibold">{formatINR(s.taxAmount)}</td>
-                </tr>
+                <div key={i} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/50 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-800">{s.gstPercent}% GST Slab</span>
+                    <span className="font-bold text-slate-900">Tax: {formatINR(s.taxAmount)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span>Taxable: {formatINR(s.taxableValue)}</span>
+                    <span>
+                      {s.igstAmount > 0
+                        ? `IGST: ${formatINR(s.igstAmount)}`
+                        : `CGST: ${formatINR(s.cgstAmount)} · SGST: ${formatINR(s.sgstAmount)}`}
+                    </span>
+                  </div>
+                </div>
               ))}
-              </tbody>
-            </table>
-          </div>
+            </div>
+            <div className="hidden sm:block print:block overflow-x-auto mb-4">
+              <table className="w-full text-[11px] border-collapse border border-slate-200 min-w-[440px]">
+              <thead className="bg-slate-50 text-slate-600">
+                <tr>
+                  <th className="border border-slate-200 p-1.5 text-left">GST Slab</th>
+                  <th className="border border-slate-200 p-1.5 text-right">Taxable Value</th>
+                  <th className="border border-slate-200 p-1.5 text-right">CGST</th>
+                  <th className="border border-slate-200 p-1.5 text-right">SGST</th>
+                  <th className="border border-slate-200 p-1.5 text-right">IGST</th>
+                  <th className="border border-slate-200 p-1.5 text-right">Total Tax</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inv.slabBreakdown.map((s: any, i: number) => (
+                  <tr key={i}>
+                    <td className="border border-slate-200 p-1.5 font-medium">{s.gstPercent}%</td>
+                    <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.taxableValue)}</td>
+                    <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.cgstAmount)}</td>
+                    <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.sgstAmount)}</td>
+                    <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.igstAmount)}</td>
+                    <td className="border border-slate-200 p-1.5 text-right font-semibold">{formatINR(s.taxAmount)}</td>
+                  </tr>
+                ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-xs">

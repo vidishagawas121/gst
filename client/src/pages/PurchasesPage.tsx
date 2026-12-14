@@ -204,7 +204,7 @@ export const PurchaseRegisterPage: React.FC = () => {
       />
       <Card className="p-4">
         <div className="relative max-w-sm mb-4">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search purchase # or supplier..." className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg" />
         </div>
         <div className="overflow-x-auto">

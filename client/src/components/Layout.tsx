@@ -470,13 +470,15 @@ export const Layout: React.FC = () => {
 
           {/* Global Search */}
           <div className="relative flex-1 min-w-0 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 sm:left-3 top-2.5" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search customers, invoices..."
-              className="w-full pl-8 sm:pl-9 pr-2.5 sm:pr-3 py-1.5 text-xs bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#0f2942]"
-            />
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search customers, invoices..."
+                className="w-full pl-8 sm:pl-9 pr-2.5 sm:pr-3 py-1.5 text-xs bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#0f2942]"
+              />
+            </div>
             {searchQuery.trim().length >= 2 && searchData && (
               <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-50 max-h-80 overflow-y-auto text-xs space-y-2">
                 {searchData.customers?.length > 0 && (

@@ -276,7 +276,7 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
       <Card className="p-4">
         <div className="flex items-center gap-3 mb-4">
           <div className="relative flex-1 max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -505,7 +505,7 @@ export const ProductMasterPage: React.FC = () => {
       <Card className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={search}
               onChange={(e) => {

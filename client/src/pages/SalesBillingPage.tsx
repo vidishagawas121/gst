@@ -1423,7 +1423,7 @@ export const SalesRegisterPage: React.FC = () => {
             />
           </div>
           <div className="relative flex-1 min-w-0 w-full sm:min-w-[220px] sm:max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}

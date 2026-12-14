@@ -17,7 +17,7 @@ import {
   Search,
   Bell,
   LogOut,
-  KeyRound,
+  LockKeyhole,
   Building2,
   Calendar,
   ImagePlus,
@@ -624,10 +624,10 @@ export const Layout: React.FC = () => {
 
             <button
               onClick={() => setShowPwdModal(true)}
-              className="p-2 rounded-lg hover:bg-slate-100 text-slate-600"
+              className="p-2 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
               title="Change Password"
             >
-              <KeyRound className="w-4 h-4" />
+              <LockKeyhole className="w-4 h-4" />
             </button>
 
             <button

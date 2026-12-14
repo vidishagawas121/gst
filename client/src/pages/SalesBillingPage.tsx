@@ -1458,7 +1458,16 @@ export const SalesRegisterPage: React.FC = () => {
             <div className="py-8 text-center text-xs text-slate-400">No invoices found.</div>
           ) : (
             (data?.data || []).map((inv: any) => (
-              <div key={inv._id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2 text-xs">
+              <div
+                key={inv._id}
+                className={`p-3 rounded-xl border border-slate-200 border-l-4 bg-gradient-to-r from-slate-50/80 to-white space-y-2 text-xs ${
+                  inv.status === 'FINALIZED'
+                    ? 'border-l-emerald-500'
+                    : inv.status === 'DRAFT'
+                      ? 'border-l-amber-400'
+                      : 'border-l-rose-500'
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center flex-wrap gap-1.5 min-w-0">
                     <Link to={`/sales/${inv._id}`} className="font-mono font-bold text-[#0f2942] hover:underline">

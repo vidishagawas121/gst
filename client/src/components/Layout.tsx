@@ -35,12 +35,12 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     label: 'DASHBOARD',
-    icon: <LayoutDashboard className="w-4 h-4" />,
+    icon: <LayoutDashboard className="w-4 h-4 text-sky-300" />,
     items: [{ label: 'Overview', to: '/' }],
   },
   {
     label: 'SALES',
-    icon: <FileText className="w-4 h-4" />,
+    icon: <FileText className="w-4 h-4 text-emerald-300" />,
     items: [
       { label: 'Sales Invoice', to: '/sales/new' },
       { label: 'Sales History', to: '/sales' },
@@ -54,7 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'PURCHASES',
-    icon: <ShoppingCart className="w-4 h-4" />,
+    icon: <ShoppingCart className="w-4 h-4 text-amber-300" />,
     items: [
       { label: 'Purchase Invoice', to: '/purchases/new' },
       { label: 'Purchase History', to: '/purchases' },
@@ -63,7 +63,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'MASTERS',
-    icon: <Users className="w-4 h-4" />,
+    icon: <Users className="w-4 h-4 text-violet-300" />,
     items: [
       { label: 'Customers', to: '/masters/customers' },
       { label: 'Suppliers', to: '/masters/suppliers' },
@@ -78,7 +78,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'INVENTORY',
-    icon: <Warehouse className="w-4 h-4" />,
+    icon: <Warehouse className="w-4 h-4 text-cyan-300" />,
     items: [
       { label: 'Stock Overview', to: '/inventory', matchPaths: ['/inventory', '/inventory/alerts'] },
       { label: 'Stock Ledger', to: '/inventory/ledger', matchPaths: ['/inventory/ledger', '/inventory/movements'] },
@@ -88,7 +88,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'ACCOUNTS',
-    icon: <BookOpen className="w-4 h-4" />,
+    icon: <BookOpen className="w-4 h-4 text-indigo-300" />,
     items: [
       { label: 'Customer Ledger', to: '/accounts/customer-ledger' },
       { label: 'Supplier Ledger', to: '/accounts/supplier-ledger' },
@@ -105,7 +105,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'GST & REPORTS',
-    icon: <ReceiptIndianRupee className="w-4 h-4" />,
+    icon: <ReceiptIndianRupee className="w-4 h-4 text-rose-300" />,
     items: [
       {
         label: 'GST Returns & HSN',
@@ -121,7 +121,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'SETTINGS',
-    icon: <Settings className="w-4 h-4" />,
+    icon: <Settings className="w-4 h-4 text-slate-300" />,
     items: [
       {
         label: 'App Settings',
@@ -242,7 +242,7 @@ export const Layout: React.FC = () => {
     .map((seg) => seg.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
 
   return (
-    <div className="min-h-screen flex bg-slate-50 overflow-x-clip">
+    <div className="min-h-screen flex bg-gradient-to-br from-slate-50 via-sky-50/40 to-indigo-50/30 overflow-x-clip">
       {/* Mobile overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 bg-slate-900/40 z-30 lg:hidden" onClick={() => setMobileOpen(false)} />
@@ -250,7 +250,7 @@ export const Layout: React.FC = () => {
 
       {/* Left Sidebar */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen shrink-0 bg-[#0f2942] text-slate-100 flex flex-col transition-all duration-200 ${
+        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen shrink-0 bg-gradient-to-b from-[#0b1f33] via-[#0f2942] to-[#132c4d] text-slate-100 flex flex-col transition-all duration-200 ${
           collapsed ? 'w-16' : 'w-64'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
@@ -420,7 +420,7 @@ export const Layout: React.FC = () => {
                           onClick={() => setMobileOpen(false)}
                           className={`block px-2.5 py-1.5 rounded-md text-xs transition ${
                             active
-                              ? 'bg-sky-500 text-white font-medium'
+                              ? 'bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-medium shadow-xs'
                               : 'text-slate-300 hover:text-white hover:bg-white/10'
                           }`}
                         >
@@ -450,11 +450,11 @@ export const Layout: React.FC = () => {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar */}
-        <header className="no-print sticky top-0 z-20 h-14 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3">
+        <header className="no-print sticky top-0 z-20 h-14 bg-white/95 backdrop-blur border-b border-sky-100 px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 rounded-lg border border-slate-200 text-slate-600 shrink-0"
+              className="lg:hidden p-1.5 rounded-lg border border-sky-200 bg-sky-50/70 text-[#0f2942] shrink-0"
               aria-label="Open menu"
             >
               <Menu className="w-4 h-4" />
@@ -466,7 +466,7 @@ export const Layout: React.FC = () => {
               {breadcrumbs.map((b, i) => (
                 <React.Fragment key={i}>
                   <span>/</span>
-                  <span className={i === breadcrumbs.length - 1 ? 'text-slate-900 font-semibold' : ''}>{b}</span>
+                  <span className={i === breadcrumbs.length - 1 ? 'text-[#0f2942] font-semibold' : ''}>{b}</span>
                 </React.Fragment>
               ))}
             </div>
@@ -475,12 +475,12 @@ export const Layout: React.FC = () => {
           {/* Global Search */}
           <div className="relative flex-1 min-w-0 max-w-md">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-sky-600/70 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search customers, invoices..."
-                className="w-full pl-8 sm:pl-9 pr-2.5 sm:pr-3 py-1.5 text-xs bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#0f2942]"
+                className="w-full pl-8 sm:pl-9 pr-2.5 sm:pr-3 py-1.5 text-xs bg-sky-50/70 border border-sky-200/80 rounded-lg focus:outline-none focus:bg-white focus:border-sky-500"
               />
             </div>
             {searchQuery.trim().length >= 2 && searchData && (

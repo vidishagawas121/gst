@@ -85,38 +85,40 @@ export const LoginPage: React.FC = () => {
   const selectedProfile = INDUSTRY_PROFILES[businessType];
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm p-6 sm:p-7">
-        <div className="flex items-center gap-3 mb-5">
-          <div className="w-11 h-11 rounded-xl bg-[#0f2942] flex items-center justify-center text-white shrink-0">
-            <Package className="w-6 h-6" />
+    <div className="min-h-screen bg-gradient-to-br from-sky-100/80 via-slate-50 to-indigo-100/80 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white border border-sky-200/80 rounded-2xl shadow-lg overflow-hidden">
+        <div className="h-1.5 bg-gradient-to-r from-[#0f2942] via-sky-500 to-emerald-500" />
+        <div className="p-6 sm:p-7">
+          <div className="flex items-center gap-3 mb-5">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0f2942] to-[#0284c7] flex items-center justify-center text-white shrink-0 shadow-xs">
+              <Package className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-slate-900">SmartGST ERP</h1>
+              <p className="text-xs text-slate-500">Multi-Industry GST Billing, Inventory &amp; Accounts</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-bold text-slate-900">SmartGST ERP</h1>
-            <p className="text-xs text-slate-500">Multi-Industry GST Billing, Inventory &amp; Accounts</p>
-          </div>
-        </div>
 
-        <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mb-5 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => switchMode('login')}
-            className={`py-2 rounded-lg transition cursor-pointer ${
-              mode === 'login' ? 'bg-white text-[#0f2942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode('signup')}
-            className={`py-2 rounded-lg transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-              mode === 'signup' ? 'bg-white text-[#0f2942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <UserPlus className="w-3.5 h-3.5" /> Create Account
-          </button>
-        </div>
+          <div className="grid grid-cols-2 p-1 bg-sky-50 border border-sky-100 rounded-xl mb-5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className={`py-2 rounded-lg transition cursor-pointer ${
+                mode === 'login' ? 'bg-gradient-to-r from-[#0f2942] to-[#0284c7] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('signup')}
+              className={`py-2 rounded-lg transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                mode === 'signup' ? 'bg-gradient-to-r from-[#0f2942] to-[#0284c7] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" /> Create Account
+            </button>
+          </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === 'signup' && (
@@ -272,6 +274,7 @@ export const LoginPage: React.FC = () => {
               Already have an account? Sign In
             </button>
           )}
+        </div>
         </div>
       </div>
 

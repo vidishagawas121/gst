@@ -7,7 +7,7 @@ export const Card: React.FC<{ children: React.ReactNode; className?: string }> =
   children,
   className = '',
 }) => (
-  <div className={`bg-white border border-slate-200 rounded-xl shadow-xs ${className}`}>
+  <div className={`bg-white border border-slate-200/90 rounded-xl shadow-xs ${className}`}>
     {children}
   </div>
 );
@@ -40,8 +40,8 @@ export const PageTabs: React.FC<{
             to={t.to}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition ${
               active
-                ? 'bg-[#0f2942] text-white'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                ? 'bg-gradient-to-r from-[#0f2942] to-[#0284c7] text-white shadow-xs'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-sky-50 hover:text-[#0f2942] hover:border-sky-200'
             }`}
           >
             {t.label}
@@ -65,11 +65,11 @@ export const Button: React.FC<ButtonProps> = ({
   ...rest
 }) => {
   const variants = {
-    primary: 'bg-[#0f2942] hover:bg-[#173b5e] text-white border border-transparent',
-    secondary: 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200',
-    outline: 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-300',
-    danger: 'bg-red-600 hover:bg-red-700 text-white border border-transparent',
-    ghost: 'bg-transparent hover:bg-slate-100 text-slate-700 border border-transparent',
+    primary: 'bg-gradient-to-r from-[#0f2942] via-[#153e63] to-[#0284c7] hover:from-[#0c2136] hover:to-[#0369a1] text-white border border-transparent shadow-xs',
+    secondary: 'bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200',
+    outline: 'bg-white hover:bg-sky-50/70 text-slate-700 border border-slate-300 hover:border-sky-300',
+    danger: 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white border border-transparent shadow-xs',
+    ghost: 'bg-transparent hover:bg-sky-50 text-slate-700 border border-transparent',
   };
   const sizes = {
     sm: 'px-2.5 py-1.5 text-xs',

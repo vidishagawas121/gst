@@ -17,7 +17,6 @@ import {
   Search,
   Bell,
   LogOut,
-  LockKeyhole,
   Building2,
   Calendar,
   ImagePlus,
@@ -26,7 +25,6 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { resizeImageFileToDataUrl } from '../lib/format';
-import { Modal, InputField, Button } from './UI';
 
 interface NavGroup {
   label: string;
@@ -221,9 +219,6 @@ export const Layout: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showPwdModal, setShowPwdModal] = useState(false);
-  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '' });
-  const [pwdMsg, setPwdMsg] = useState('');
 
   const { data: searchData } = useQuery({
     queryKey: ['global-search', searchQuery],
@@ -245,18 +240,6 @@ export const Layout: React.FC = () => {
     .split('/')
     .filter(Boolean)
     .map((seg) => seg.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
-
-  const handlePasswordChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwdMsg('');
-    try {
-      await api.post('/auth/change-password', pwdForm);
-      setPwdMsg('Password changed successfully.');
-      setPwdForm({ currentPassword: '', newPassword: '' });
-    } catch (err: any) {
-      setPwdMsg(err.response?.data?.message || 'Failed to update password');
-    }
-  };
 
   return (
     <div className="min-h-screen flex bg-slate-50 overflow-x-clip">
@@ -623,14 +606,6 @@ export const Layout: React.FC = () => {
             </div>
 
             <button
-              onClick={() => setShowPwdModal(true)}
-              className="p-2 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
-              title="Change Password"
-            >
-              <LockKeyhole className="w-4 h-4" />
-            </button>
-
-            <button
               onClick={logout}
               className="p-2 rounded-lg hover:bg-red-50 text-slate-600 hover:text-red-600"
               title="Logout"
@@ -645,33 +620,6 @@ export const Layout: React.FC = () => {
           <Outlet />
         </main>
       </div>
-
-      <Modal open={showPwdModal} onClose={() => setShowPwdModal(false)} title="Change Password" maxWidth="max-w-md">
-        <form onSubmit={handlePasswordChange} className="space-y-3">
-          <InputField
-            label="Current Password"
-            type="password"
-            required
-            value={pwdForm.currentPassword}
-            onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
-          />
-          <InputField
-            label="New Password (min 6 chars)"
-            type="password"
-            required
-            minLength={6}
-            value={pwdForm.newPassword}
-            onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-          />
-          {pwdMsg && <p className="text-xs font-medium text-sky-700">{pwdMsg}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setShowPwdModal(false)}>
-              Close
-            </Button>
-            <Button type="submit">Update Password</Button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 };

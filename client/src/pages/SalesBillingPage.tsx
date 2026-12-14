@@ -93,6 +93,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
     logoUrl: activeCompany?.nonGstHeader?.logoUrl || '',
   });
   const [rememberNonGstHeader, setRememberNonGstHeader] = useState(true);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const nonGstDirtyRef = useRef(false);
   const nonGstLogoInputRef = useRef<HTMLInputElement>(null);
 
@@ -181,6 +182,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
           dcDate: d.dcDate ? toInputDate(d.dcDate) : '',
         });
         setItems(d.items || []);
+        if (d.salesman || d.dcNo || d.consigneeName || d.consigneeGstin || d.consigneeAddress) {
+          setShowMoreDetails(true);
+        }
         if (d.billType === 'NON_GST') {
           const savedName = d.printConfig?.customCompanyName;
           if ((editId && savedName !== undefined && savedName !== null) || (duplicateId && (savedName || '').trim())) {
@@ -579,181 +583,123 @@ export const SalesInvoiceFormPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title={editId ? 'Edit Draft Sales Invoice' : isGstBill ? 'New GST Sales Invoice' : 'New Non-GST Bill / Cash Memo'}
-        subtitle="Switch between GST Tax Invoice (prints full GSTIN, HSN & CGST/SGST/IGST) and Non-GST Bill (Tally-style clean memo)"
-        actions={
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg sm:text-xl font-bold text-[#0f2942]">
+            {editId ? 'Edit Draft Bill' : isGstBill ? 'Billing · Tax Invoice' : 'Billing · Non-GST Cash Memo'}
+          </h1>
+          <p className="text-xs text-slate-500">
+            Fill the live receipt sheet below directly for your customer
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="inline-flex flex-1 sm:flex-initial rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setHeader((h: any) => ({ ...h, billType: 'GST', showGstInPrint: true }))}
+              className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${
+                isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              GST Tax Invoice
+            </button>
+            <button
+              type="button"
+              onClick={() => setHeader((h: any) => ({ ...h, billType: 'NON_GST', showGstInPrint: false }))}
+              className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${
+                !isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Non-GST Bill
+            </button>
+          </div>
           <Link to="/sales">
-            <Button variant="outline">Sales History</Button>
+            <Button size="sm" variant="outline">
+              Sales History
+            </Button>
           </Link>
-        }
-      />
+        </div>
+      </div>
 
       {errorMsg && (
         <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>
       )}
 
-      {/* Tally-style GST vs Non-GST Selector + Receipt Header Preview */}
-      <Card className="p-4 space-y-3 bg-slate-50/80">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Bill Type:</span>
-            <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
-              <button
-                type="button"
-                onClick={() => setHeader((h: any) => ({ ...h, billType: 'GST', showGstInPrint: true }))}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
-                  }`}
-              >
-                GST Tax Invoice
-              </button>
-              <button
-                type="button"
-                onClick={() => setHeader((h: any) => ({ ...h, billType: 'NON_GST', showGstInPrint: false }))}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${!isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
-                  }`}
-              >
-                Non-GST Bill (No GST)
-              </button>
-            </div>
+      {/* Live Interactive Receipt / Bill Sheet */}
+      <div className="bg-white border-2 border-[#0f2942] rounded-2xl shadow-md overflow-hidden">
+        {/* Receipt Masthead Bar */}
+        <div className="bg-[#0f2942] text-white px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="px-2.5 py-0.5 rounded bg-white text-[#0f2942] text-xs font-extrabold uppercase tracking-wider">
+              {isGstBill ? 'Tax Invoice' : 'Bill / Cash Memo'}
+            </span>
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(header.showGstInPrint)}
+                onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
+              />
+              Show GST in Print
+            </label>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(header.showGstInPrint)}
-              onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
-            />
-            Show GST &amp; Tax Details in Print / PDF (Tally Style)
-          </label>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex items-center gap-1.5 bg-white/10 border border-white/20 rounded-md px-2 py-1">
+              <span className="text-[10px] uppercase tracking-wide text-slate-300">Date:</span>
+              <input
+                type="date"
+                value={header.invoiceDate}
+                onChange={(e) => setHeader({ ...header, invoiceDate: e.target.value })}
+                className="bg-transparent text-white text-xs font-medium focus:outline-none [color-scheme:dark]"
+              />
+            </div>
+            <div className="inline-flex rounded-md bg-white/10 border border-white/20 p-0.5">
+              {(['CREDIT', 'CASH'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setHeader({ ...header, paymentMode: mode })}
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded transition cursor-pointer ${
+                    header.paymentMode === mode ? 'bg-white text-[#0f2942]' : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        {isGstBill ? (
-          <div className="p-3 rounded-lg bg-white border border-sky-200 flex items-start gap-3">
-            {activeCompany?.logoUrl && (
-              <img
-                src={activeCompany.logoUrl}
-                alt={activeCompany.name}
-                className="w-10 h-10 object-contain rounded border border-slate-200 p-0.5 shrink-0"
-              />
-            )}
-            <div className="min-w-0 flex-1 text-xs space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
-                  Supplier / Business Name on GST Receipt
-                </span>
+        {/* Receipt Letterhead / Supplier Header */}
+        <div className="p-3.5 sm:p-5 bg-gradient-to-r from-slate-50 via-white to-sky-50/40 border-b-2 border-[#0f2942]">
+          {isGstBill ? (
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                {activeCompany?.logoUrl && (
+                  <img
+                    src={activeCompany.logoUrl}
+                    alt={activeCompany.name}
+                    className="w-12 h-12 sm:w-14 sm:h-14 object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-base sm:text-lg font-extrabold text-[#0f2942] leading-tight truncate">
+                    {activeCompany?.name || '-'}
+                  </div>
+                  {defaultGstAddress && <div className="text-xs text-slate-600 mt-0.5">{defaultGstAddress}</div>}
+                  <div className="text-xs text-slate-700 mt-0.5">
+                    GSTIN: <strong>{activeCompany?.gstin || 'N/A'}</strong> · State:{' '}
+                    {activeCompany?.state || 'Maharashtra'} ({activeCompany?.stateCode || '27'})
+                  </div>
+                </div>
               </div>
-              <div className="font-bold text-sm text-[#0f2942] truncate">{activeCompany?.name || '-'}</div>
-              {defaultGstAddress && <div className="text-slate-600 truncate">{defaultGstAddress}</div>}
-              <div className="text-slate-500">
-                GSTIN: <strong className="text-slate-700">{activeCompany?.gstin || 'N/A'}</strong> · State:{' '}
-                {activeCompany?.state || 'Maharashtra'} ({activeCompany?.stateCode || '27'})
-              </div>
+              <span className="hidden sm:inline-block shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                GST Letterhead
+              </span>
             </div>
-          </div>
-        ) : (
-          <div className="p-3 rounded-lg bg-white border border-amber-200 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                  Supplier / Business Name on Non-GST Receipt
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  Automatically remembered for your next Non-GST bills
-                </span>
-              </div>
-            </div>
-
-            {savedNonGstPresets.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-semibold text-slate-600 mr-0.5">Saved Non-GST Names:</span>
-                {savedNonGstPresets.map((preset) => {
-                  const active =
-                    nonGstHeader.companyName.trim().toLowerCase() === (preset.name || '').trim().toLowerCase();
-                  return (
-                    <div
-                      key={preset.name}
-                      className={`inline-flex items-center rounded-full border transition ${
-                        active
-                          ? 'bg-[#0f2942] text-white border-[#0f2942]'
-                          : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          nonGstDirtyRef.current = true;
-                          setNonGstHeader({
-                            companyName: preset.name || '',
-                            companyAddress: preset.address || '',
-                            logoUrl: preset.logoUrl || '',
-                          });
-                        }}
-                        className="px-2.5 py-0.5 font-medium cursor-pointer"
-                      >
-                        {preset.name}
-                      </button>
-                      <button
-                        type="button"
-                        title={`Remove saved name "${preset.name}"`}
-                        onClick={() => handleDeleteSavedNonGstPreset(preset.name)}
-                        className={`pr-2 pl-0.5 cursor-pointer ${
-                          active ? 'text-slate-300 hover:text-white' : 'text-slate-400 hover:text-red-600'
-                        }`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => {
-                    nonGstDirtyRef.current = true;
-                    setNonGstHeader({ companyName: '', companyAddress: '', logoUrl: '' });
-                  }}
-                  className="px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                >
-                  Blank (No Name)
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Business / Supplier Name (Non-GST)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Enter business name (or leave blank to hide)"
-                  value={nonGstHeader.companyName}
-                  onChange={(e) => {
-                    nonGstDirtyRef.current = true;
-                    setNonGstHeader((prev) => ({ ...prev, companyName: e.target.value }));
-                  }}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Business Address (Non-GST)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Enter address & phone for Non-GST receipt"
-                  value={nonGstHeader.companyAddress}
-                  onChange={(e) => {
-                    nonGstDirtyRef.current = true;
-                    setNonGstHeader((prev) => ({ ...prev, companyAddress: e.target.value }));
-                  }}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
-              <div className="flex items-center gap-2">
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex items-start gap-3">
                 <input
                   ref={nonGstLogoInputRef}
                   type="file"
@@ -761,155 +707,317 @@ export const SalesInvoiceFormPage: React.FC = () => {
                   className="hidden"
                   onChange={handleNonGstLogoUpload}
                 />
-                {nonGstHeader.logoUrl && (
-                  <img
-                    src={nonGstHeader.logoUrl}
-                    alt="Non-GST Logo"
-                    className="w-7 h-7 object-contain rounded border border-slate-200"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => nonGstLogoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-slate-50 border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <ImagePlus className="w-3.5 h-3.5 text-[#0f2942]" />
-                  {nonGstHeader.logoUrl ? 'Change Non-GST Logo' : 'Add Logo (Optional)'}
-                </button>
-                {nonGstHeader.logoUrl && (
+                {nonGstHeader.logoUrl ? (
+                  <div className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => nonGstLogoInputRef.current?.click()}
+                      title="Click to change Non-GST logo"
+                      className="block rounded-lg border border-slate-200 bg-white p-1 hover:border-[#0f2942] cursor-pointer"
+                    >
+                      <img
+                        src={nonGstHeader.logoUrl}
+                        alt="Non-GST Logo"
+                        className="w-12 h-12 object-contain rounded"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        nonGstDirtyRef.current = true;
+                        setNonGstHeader((prev) => ({ ...prev, logoUrl: '' }));
+                      }}
+                      title="Remove logo"
+                      className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      nonGstDirtyRef.current = true;
-                      setNonGstHeader((prev) => ({ ...prev, logoUrl: '' }));
-                    }}
-                    className="inline-flex items-center gap-0.5 px-2 py-1 text-xs text-red-600 bg-white border border-red-200 rounded-md hover:bg-red-50 cursor-pointer"
+                    onClick={() => nonGstLogoInputRef.current?.click()}
+                    className="w-14 h-12 shrink-0 border border-dashed border-slate-300 rounded-lg bg-white flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-400 hover:border-[#0f2942] hover:text-[#0f2942] cursor-pointer"
                   >
-                    <X className="w-3 h-3" /> Remove
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>Logo</span>
                   </button>
                 )}
+
+                <div className="flex-1 min-w-0">
+                  <input
+                    type="text"
+                    placeholder="Enter business name for Non-GST receipt (or leave blank)"
+                    value={nonGstHeader.companyName}
+                    onChange={(e) => {
+                      nonGstDirtyRef.current = true;
+                      setNonGstHeader((prev) => ({ ...prev, companyName: e.target.value }));
+                    }}
+                    className="w-full text-base sm:text-lg font-bold text-[#0f2942] placeholder:text-slate-400 placeholder:font-normal bg-transparent border-b border-dashed border-slate-300 focus:border-[#0f2942] focus:outline-none pb-0.5"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Enter address & phone for Non-GST receipt"
+                    value={nonGstHeader.companyAddress}
+                    onChange={(e) => {
+                      nonGstDirtyRef.current = true;
+                      setNonGstHeader((prev) => ({ ...prev, companyAddress: e.target.value }));
+                    }}
+                    className="w-full text-xs text-slate-600 placeholder:text-slate-400 bg-transparent border-b border-dashed border-slate-200 focus:border-[#0f2942] focus:outline-none mt-1 pb-0.5"
+                  />
+                </div>
               </div>
 
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={rememberNonGstHeader}
-                  onChange={(e) => setRememberNonGstHeader(e.target.checked)}
-                />
-                Remember this Non-GST name for future clients
-              </label>
-            </div>
-          </div>
-        )}
-      </Card>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                {savedNonGstPresets.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-slate-500">Saved:</span>
+                    {savedNonGstPresets.map((preset) => {
+                      const active =
+                        nonGstHeader.companyName.trim().toLowerCase() === (preset.name || '').trim().toLowerCase();
+                      return (
+                        <div
+                          key={preset.name}
+                          className={`inline-flex items-center rounded-full border transition ${
+                            active
+                              ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              nonGstDirtyRef.current = true;
+                              setNonGstHeader({
+                                companyName: preset.name || '',
+                                companyAddress: preset.address || '',
+                                logoUrl: preset.logoUrl || '',
+                              });
+                            }}
+                            className="px-2.5 py-0.5 font-medium cursor-pointer"
+                          >
+                            {preset.name}
+                          </button>
+                          <button
+                            type="button"
+                            title={`Remove saved name "${preset.name}"`}
+                            onClick={() => handleDeleteSavedNonGstPreset(preset.name)}
+                            className={`pr-2 pl-0.5 cursor-pointer ${
+                              active ? 'text-slate-300 hover:text-white' : 'text-slate-400 hover:text-red-600'
+                            }`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        nonGstDirtyRef.current = true;
+                        setNonGstHeader({ companyName: '', companyAddress: '', logoUrl: '' });
+                      }}
+                      className="px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 bg-white text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Blank (No Name)
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-slate-400">Type a Non-GST business name once to auto-reuse across bills</span>
+                )}
 
-      <Card className="p-4 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <SearchableSelect
-            label="Select Registered Customer"
-            headerAction={
+                <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rememberNonGstHeader}
+                    onChange={(e) => setRememberNonGstHeader(e.target.checked)}
+                  />
+                  Remember for future bills
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Receipt BILL TO & DISPATCH Boxes */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 p-3.5 sm:p-5 bg-slate-50/70 border-b border-slate-200">
+          {/* Bill To Box */}
+          <div className="lg:col-span-7 p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Bill To (Party)</span>
               <button
                 type="button"
                 onClick={() => openQuickCustomerModal()}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f2942] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284c7] hover:underline cursor-pointer"
               >
-                <Plus className="w-3 h-3" /> Add New
+                <Plus className="w-3.5 h-3.5" /> Add New Party
               </button>
-            }
-            placeholder="Type customer name or code (e.g. A.N)..."
-            value={header.customerId}
-            onChange={handleCustomerSelect}
-            onAddNew={(typed) => openQuickCustomerModal(typed)}
-            addNewLabel="Add New Customer"
-            options={(customersData || []).map((c: any) => ({
-              value: c._id,
-              label: c.name,
-              subLabel: c.code,
-              searchText: [c.name, c.code, c.gstin, c.phone].filter(Boolean).join(' '),
-            }))}
-          />
-          <InputField
-            label="Customer / Party Name *"
-            required
-            value={header.customerName}
-            onChange={(e) => setHeader({ ...header, customerName: e.target.value })}
-          />
-          <InputField
-            label="Invoice Date"
-            type="date"
-            value={header.invoiceDate}
-            onChange={(e) => setHeader({ ...header, invoiceDate: e.target.value })}
-          />
-          <SelectField
-            label="Payment Mode"
-            value={header.paymentMode}
-            onChange={(e) => setHeader({ ...header, paymentMode: e.target.value })}
-          >
-            <option value="CREDIT">CREDIT</option>
-            <option value="CASH">CASH</option>
-          </SelectField>
+            </div>
 
-          {isGstBill && (
-            <>
-              <InputField
-                label="Customer GSTIN"
-                value={header.customerGstin}
-                onChange={(e) => setHeader({ ...header, customerGstin: e.target.value.toUpperCase() })}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <SearchableSelect
+                compact
+                placeholder="Pick saved customer (e.g. A.N)..."
+                value={header.customerId}
+                onChange={handleCustomerSelect}
+                onAddNew={(typed) => openQuickCustomerModal(typed)}
+                addNewLabel="Add New Customer"
+                options={(customersData || []).map((c: any) => ({
+                  value: c._id,
+                  label: c.name,
+                  subLabel: c.code,
+                  searchText: [c.name, c.code, c.gstin, c.phone].filter(Boolean).join(' '),
+                }))}
               />
-              <InputField
-                label="Place of Supply State"
-                value={header.state}
-                onChange={(e) => setHeader({ ...header, state: e.target.value })}
-              />
-              <InputField
-                label="State Code (27=MH Intra, other=IGST)"
-                value={header.stateCode}
-                onChange={(e) => setHeader({ ...header, stateCode: e.target.value })}
-              />
-            </>
-          )}
-          <InputField
-            label="Billing Address"
-            value={header.billingAddress}
-            onChange={(e) => setHeader({ ...header, billingAddress: e.target.value })}
-          />
-
-          <InputField label="Site" value={header.site} onChange={(e) => setHeader({ ...header, site: e.target.value })} />
-          <InputField label="Salesman" value={header.salesman} onChange={(e) => setHeader({ ...header, salesman: e.target.value })} />
-          <InputField label="Vehicle No" value={header.vehicleNo} onChange={(e) => setHeader({ ...header, vehicleNo: e.target.value })} />
-          <InputField label="Transport / Delivery At" value={header.transport} onChange={(e) => setHeader({ ...header, transport: e.target.value })} />
-          <InputField label="DC No" value={header.dcNo} onChange={(e) => setHeader({ ...header, dcNo: e.target.value })} />
-          <InputField label="Consignee Name" value={header.consigneeName} onChange={(e) => setHeader({ ...header, consigneeName: e.target.value })} />
-          <InputField label="Consignee GSTIN" value={header.consigneeGstin} onChange={(e) => setHeader({ ...header, consigneeGstin: e.target.value.toUpperCase() })} />
-          <InputField label="Consignee Address" value={header.consigneeAddress} onChange={(e) => setHeader({ ...header, consigneeAddress: e.target.value })} />
-        </div>
-      </Card>
-
-      {/* Line Item Grid */}
-      <Card className="p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-slate-800">Invoice Line Items</h3>
-            <Badge tone="blue">{industryProfile.shortLabel}</Badge>
-          </div>
-          {industryProfile.enableBarcode && (
-            <form onSubmit={handleBarcodeScan} className="flex items-center gap-2 flex-1 max-w-sm">
               <input
-                value={barcodeInput}
-                onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="Scan or type barcode & press Enter..."
-                className="flex-1 px-3 py-1.5 text-xs border border-sky-300 bg-sky-50/40 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                required
+                placeholder="Customer / Party Name *"
+                value={header.customerName}
+                onChange={(e) => setHeader({ ...header, customerName: e.target.value })}
+                className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
               />
-              <Button type="submit" size="sm" variant="secondary">
-                Add
-              </Button>
-            </form>
-          )}
-          <Button size="sm" variant="outline" onClick={handleAddItemRow}>
-            <Plus className="w-3.5 h-3.5" /> Add Row
-          </Button>
+            </div>
+
+            <input
+              placeholder="Billing address / city..."
+              value={header.billingAddress}
+              onChange={(e) => setHeader({ ...header, billingAddress: e.target.value })}
+              className="w-full px-2.5 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+            />
+
+            {isGstBill && (
+              <div className="grid grid-cols-12 gap-2">
+                <input
+                  placeholder="Party GSTIN"
+                  value={header.customerGstin}
+                  onChange={(e) => setHeader({ ...header, customerGstin: e.target.value.toUpperCase() })}
+                  className="col-span-12 sm:col-span-6 px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <input
+                  placeholder="State"
+                  value={header.state}
+                  onChange={(e) => setHeader({ ...header, state: e.target.value })}
+                  className="col-span-8 sm:col-span-4 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <input
+                  placeholder="Code"
+                  title="State Code (27=MH Intra, other=IGST)"
+                  value={header.stateCode}
+                  onChange={(e) => setHeader({ ...header, stateCode: e.target.value })}
+                  className="col-span-4 sm:col-span-2 px-2.5 py-1.5 text-xs text-center font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Dispatch / Extra Details Box */}
+          <div className="lg:col-span-5 p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Dispatch Details</span>
+              <button
+                type="button"
+                onClick={() => setShowMoreDetails((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284c7] hover:underline cursor-pointer"
+              >
+                {showMoreDetails ? (
+                  <>
+                    Hide Extra <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    More (Salesman, DC, Consignee) <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                placeholder="Site / Reference"
+                value={header.site}
+                onChange={(e) => setHeader({ ...header, site: e.target.value })}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+              />
+              <input
+                placeholder="Vehicle No"
+                value={header.vehicleNo}
+                onChange={(e) => setHeader({ ...header, vehicleNo: e.target.value })}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+              />
+            </div>
+
+            <input
+              placeholder="Transport / Delivery At"
+              value={header.transport}
+              onChange={(e) => setHeader({ ...header, transport: e.target.value })}
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+            />
+
+            {showMoreDetails && (
+              <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-100">
+                <input
+                  placeholder="Salesman"
+                  value={header.salesman}
+                  onChange={(e) => setHeader({ ...header, salesman: e.target.value })}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <input
+                  placeholder="DC No"
+                  value={header.dcNo}
+                  onChange={(e) => setHeader({ ...header, dcNo: e.target.value })}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <input
+                  placeholder="Consignee Name"
+                  value={header.consigneeName}
+                  onChange={(e) => setHeader({ ...header, consigneeName: e.target.value })}
+                  className="col-span-2 sm:col-span-1 w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <input
+                  placeholder="Consignee GSTIN"
+                  value={header.consigneeGstin}
+                  onChange={(e) => setHeader({ ...header, consigneeGstin: e.target.value.toUpperCase() })}
+                  className="col-span-2 sm:col-span-1 w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <input
+                  placeholder="Consignee Address"
+                  value={header.consigneeAddress}
+                  onChange={(e) => setHeader({ ...header, consigneeAddress: e.target.value })}
+                  className="col-span-2 w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+              </div>
+            )}
+          </div>
         </div>
-        {barcodeMsg && <p className="text-xs text-amber-700">{barcodeMsg}</p>}
+
+        {/* Receipt Line Items / Particulars */}
+        <div className="p-3.5 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Particulars / Items
+              </span>
+              <Badge tone="blue">{items.length}</Badge>
+              <Badge tone="slate">{industryProfile.shortLabel}</Badge>
+            </div>
+            {industryProfile.enableBarcode && (
+              <form onSubmit={handleBarcodeScan} className="flex items-center gap-2 flex-1 max-w-sm">
+                <input
+                  value={barcodeInput}
+                  onChange={(e) => setBarcodeInput(e.target.value)}
+                  placeholder="Scan or type barcode & press Enter..."
+                  className="flex-1 px-3 py-1.5 text-xs border border-sky-300 bg-sky-50/40 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <Button type="submit" size="sm" variant="secondary">
+                  Add
+                </Button>
+              </form>
+            )}
+            <Button size="sm" variant="outline" onClick={handleAddItemRow}>
+              <Plus className="w-3.5 h-3.5" /> Add Item
+            </Button>
+          </div>
+          {barcodeMsg && <p className="text-xs text-amber-700">{barcodeMsg}</p>}
 
         {/* Mobile Line Item Cards (descending newest-first, collapsible accordion) */}
         <div className="md:hidden space-y-2.5">
@@ -1337,110 +1445,116 @@ export const SalesInvoiceFormPage: React.FC = () => {
           </table>
         </div>
 
-        {/* Summary & Actions */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-slate-200">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <InputField label="Cartage / Freight (₹)" type="number" step="0.01" value={header.cartage} onChange={(e) => setHeader({ ...header, cartage: e.target.value })} />
-            <InputField label="Extra Discount %" type="number" step="0.1" value={header.headerDiscountPercent} onChange={(e) => setHeader({ ...header, headerDiscountPercent: e.target.value })} />
-            <InputField label="Advance Paid (₹)" type="number" step="0.01" value={header.advance} onChange={(e) => setHeader({ ...header, advance: e.target.value })} />
-            <div className="sm:col-span-3">
-              <InputField label="Invoice Note / Remarks" value={header.note} onChange={(e) => setHeader({ ...header, note: e.target.value })} />
-            </div>
-            {industryProfile.enableRecurring && (
-              <div className="sm:col-span-3 p-3 bg-sky-50 border border-sky-200 rounded-lg space-y-2 text-xs">
-                <label className="inline-flex items-center gap-2 font-semibold text-sky-900 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(header.isRecurring)}
-                    onChange={(e) => setHeader({ ...header, isRecurring: e.target.checked })}
-                  />
-                  Recurring Retainer / Subscription Invoice
-                </label>
-                {header.isRecurring && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <SelectField
-                      label="Interval"
-                      value={header.recurrenceInterval || 'MONTHLY'}
-                      onChange={(e) => setHeader({ ...header, recurrenceInterval: e.target.value })}
-                    >
-                      <option value="MONTHLY">Monthly</option>
-                      <option value="QUARTERLY">Quarterly</option>
-                      <option value="YEARLY">Yearly</option>
-                    </SelectField>
-                    <InputField
-                      label="Next Billing Date"
-                      type="date"
-                      value={header.nextBillingDate || ''}
-                      onChange={(e) => setHeader({ ...header, nextBillingDate: e.target.value })}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-            {calcPreview?.amountInWords && (
-              <div className="sm:col-span-3 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
-                <strong>Amount in Words:</strong> {calcPreview.amountInWords}
-              </div>
-            )}
-          </div>
+        </div>
 
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-1.5 text-xs">
-            <div className="flex justify-between">
-              <span className="text-slate-600">Print Mode:</span>
-              <Badge tone={header.showGstInPrint ? 'blue' : 'slate'}>
-                {header.showGstInPrint ? 'Full GST Tax Invoice' : 'Non-GST Memo (GST Hidden)'}
-              </Badge>
+        {/* Receipt Footer: Charges & Live Bill Totals */}
+        <div className="p-3.5 sm:p-5 bg-slate-50/90 border-t-2 border-slate-200">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <InputField label="Cartage / Freight (₹)" type="number" step="0.01" value={header.cartage} onChange={(e) => setHeader({ ...header, cartage: e.target.value })} />
+              <InputField label="Extra Discount %" type="number" step="0.1" value={header.headerDiscountPercent} onChange={(e) => setHeader({ ...header, headerDiscountPercent: e.target.value })} />
+              <InputField label="Advance Paid (₹)" type="number" step="0.01" value={header.advance} onChange={(e) => setHeader({ ...header, advance: e.target.value })} />
+              <div className="sm:col-span-3">
+                <InputField label="Remarks / Note on Receipt" placeholder="Optional note printed on receipt..." value={header.note} onChange={(e) => setHeader({ ...header, note: e.target.value })} />
+              </div>
+              {industryProfile.enableRecurring && (
+                <div className="sm:col-span-3 p-3 bg-sky-50 border border-sky-200 rounded-lg space-y-2 text-xs">
+                  <label className="inline-flex items-center gap-2 font-semibold text-sky-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(header.isRecurring)}
+                      onChange={(e) => setHeader({ ...header, isRecurring: e.target.checked })}
+                    />
+                    Recurring Retainer / Subscription Invoice
+                  </label>
+                  {header.isRecurring && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <SelectField
+                        label="Interval"
+                        value={header.recurrenceInterval || 'MONTHLY'}
+                        onChange={(e) => setHeader({ ...header, recurrenceInterval: e.target.value })}
+                      >
+                        <option value="MONTHLY">Monthly</option>
+                        <option value="QUARTERLY">Quarterly</option>
+                        <option value="YEARLY">Yearly</option>
+                      </SelectField>
+                      <InputField
+                        label="Next Billing Date"
+                        type="date"
+                        value={header.nextBillingDate || ''}
+                        onChange={(e) => setHeader({ ...header, nextBillingDate: e.target.value })}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+              {calcPreview?.amountInWords && (
+                <div className="sm:col-span-3 p-2.5 bg-white rounded-lg border border-slate-200 text-xs text-slate-700">
+                  <strong>Amount in Words:</strong> {calcPreview.amountInWords}
+                </div>
+              )}
             </div>
-            {isGstBill ? (
-              <>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">Supply Type:</span>
-                  <Badge tone={calcPreview?.supplyType === 'INTER_STATE' ? 'amber' : 'blue'}>
-                    {calcPreview?.supplyType === 'INTER_STATE' ? 'Inter-State (IGST)' : 'Intra-State (CGST + SGST)'}
+
+            <div className="lg:col-span-5 bg-white rounded-xl border-2 border-[#0f2942]/20 overflow-hidden text-xs shadow-2xs">
+              <div className="p-3.5 space-y-1.5">
+                <div className="flex justify-between items-center pb-1.5 border-b border-slate-100">
+                  <span className="font-bold uppercase tracking-wider text-[10px] text-slate-500">Bill Summary</span>
+                  <Badge tone={header.showGstInPrint ? 'blue' : 'slate'}>
+                    {header.showGstInPrint ? 'GST Tax Invoice' : 'Non-GST Memo'}
                   </Badge>
                 </div>
+                {isGstBill ? (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Supply Type:</span>
+                      <Badge tone={calcPreview?.supplyType === 'INTER_STATE' ? 'amber' : 'blue'}>
+                        {calcPreview?.supplyType === 'INTER_STATE' ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}
+                      </Badge>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Taxable Value:</span>
+                      <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">CGST:</span>
+                      <span>{formatINR(calcPreview?.cgstTotal)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">SGST:</span>
+                      <span>{formatINR(calcPreview?.sgstTotal)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">IGST:</span>
+                      <span>{formatINR(calcPreview?.igstTotal)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Sub Total (No GST):</span>
+                    <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Taxable Value:</span>
-                  <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
+                  <span className="text-slate-600">Round Off:</span>
+                  <span>{formatINR(calcPreview?.roundOff)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">CGST:</span>
-                  <span>{formatINR(calcPreview?.cgstTotal)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">SGST:</span>
-                  <span>{formatINR(calcPreview?.sgstTotal)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">IGST:</span>
-                  <span>{formatINR(calcPreview?.igstTotal)}</span>
-                </div>
-              </>
-            ) : (
-              <div className="flex justify-between">
-                <span className="text-slate-600">Sub Total (No GST):</span>
-                <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
               </div>
-            )}
-            <div className="flex justify-between">
-              <span className="text-slate-600">Round Off:</span>
-              <span>{formatINR(calcPreview?.roundOff)}</span>
-            </div>
-            <div className="flex justify-between text-base font-bold text-slate-900 pt-2 border-t border-slate-300">
-              <span>Grand Total:</span>
-              <span>{formatINR(calcPreview?.grandTotal)}</span>
-            </div>
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3">
-              <Button variant="outline" className="w-full sm:w-auto" disabled={saveMut.isPending} onClick={() => saveMut.mutate('DRAFT')}>
-                Save as Draft
-              </Button>
-              <Button className="w-full sm:w-auto" disabled={saveMut.isPending} onClick={() => saveMut.mutate('FINALIZED')}>
-                {saveMut.isPending ? 'Saving...' : 'Finalize & Save Invoice'}
-              </Button>
+              <div className="bg-[#0f2942] text-white px-3.5 py-2.5 flex justify-between items-center text-base font-bold">
+                <span>Grand Total</span>
+                <span>{formatINR(calcPreview?.grandTotal)}</span>
+              </div>
+              <div className="p-3 bg-slate-50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <Button variant="outline" className="w-full sm:w-auto justify-center" disabled={saveMut.isPending} onClick={() => saveMut.mutate('DRAFT')}>
+                  Save Draft
+                </Button>
+                <Button className="w-full sm:w-auto justify-center" disabled={saveMut.isPending} onClick={() => saveMut.mutate('FINALIZED')}>
+                  {saveMut.isPending ? 'Generating...' : 'Generate & Save Bill'}
+                </Button>
+              </div>
             </div>
           </div>
         </div>
-      </Card>
+      </div>
 
       <Modal open={quickCustOpen} onClose={() => setQuickCustOpen(false)} title="Add New Customer">
         <form

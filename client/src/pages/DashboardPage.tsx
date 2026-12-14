@@ -74,9 +74,9 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          <div className="order-2 xl:order-1 xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="order-2 xl:order-1 xl:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-24 bg-white border border-slate-200 rounded-xl p-3.5 space-y-2">
+              <div key={i} className="h-20 sm:h-24 bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3.5 space-y-2">
                 <div className="h-3 w-20 bg-slate-200 rounded" />
                 <div className="h-5 w-28 bg-slate-200 rounded" />
                 <div className="h-2.5 w-16 bg-slate-100 rounded" />
@@ -139,21 +139,21 @@ export const DashboardPage: React.FC = () => {
 
       {/* Top Section: Latest Invoice History first on mobile; 8 Summary Cards (Left) + Latest Invoice History (Right) on desktop */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        <div className="order-2 xl:order-1 xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="order-2 xl:order-1 xl:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
           {kpis.map((k) => {
             const Icon = k.icon;
             return (
-              <Card key={k.label} className="p-3.5 flex flex-col justify-between">
-                <div className="flex items-start justify-between gap-2">
+              <Card key={k.label} className="p-2.5 sm:p-3.5 flex flex-col justify-between">
+                <div className="flex items-start justify-between gap-1.5 sm:gap-2">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-500">{k.label}</p>
-                    <p className="text-base font-bold text-slate-900 mt-1 truncate" title={k.value}>
+                    <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">{k.label}</p>
+                    <p className="text-sm sm:text-base font-bold text-slate-900 mt-0.5 sm:mt-1 truncate" title={k.value}>
                       {k.value}
                     </p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">{k.sub}</p>
+                    <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate">{k.sub}</p>
                   </div>
-                  <div className={`p-2 rounded-lg shrink-0 ${k.color}`}>
-                    <Icon className="w-4 h-4" />
+                  <div className={`p-1.5 sm:p-2 rounded-lg shrink-0 ${k.color}`}>
+                    <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </div>
                 </div>
               </Card>

@@ -1380,8 +1380,8 @@ export const SalesRegisterPage: React.FC = () => {
         title="Sales History"
         subtitle="View past invoices, print, export PDF, share via WhatsApp, or cancel sales invoices"
         actions={
-          <Link to="/sales/new">
-            <Button>
+          <Link to="/sales/new" className="w-full sm:w-auto">
+            <Button className="w-full sm:w-auto justify-center">
               <Plus className="w-4 h-4" /> New Sales Invoice
             </Button>
           </Link>

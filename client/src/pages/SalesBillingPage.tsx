@@ -1452,7 +1452,68 @@ export const SalesRegisterPage: React.FC = () => {
           </select>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden space-y-2.5">
+          {(data?.data || []).length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">No invoices found.</div>
+          ) : (
+            (data?.data || []).map((inv: any) => (
+              <div key={inv._id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                    <Link to={`/sales/${inv._id}`} className="font-mono font-bold text-[#0f2942] hover:underline">
+                      {inv.invoiceNumber}
+                    </Link>
+                    <Badge tone={inv.billType === 'NON_GST' ? 'slate' : 'blue'}>
+                      {inv.billType === 'NON_GST' ? 'Non-GST' : 'GST'}
+                    </Badge>
+                    {inv.printConfig?.customCompanyName && (
+                      <Badge tone="slate">{inv.printConfig.customCompanyName}</Badge>
+                    )}
+                    {inv.printConfig?.showCompany === false && !inv.printConfig?.customCompanyName && (
+                      <Badge tone="slate">No Header</Badge>
+                    )}
+                  </div>
+                  <Badge tone={inv.status === 'FINALIZED' ? 'green' : inv.status === 'DRAFT' ? 'amber' : 'red'}>
+                    {inv.status}
+                  </Badge>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="font-semibold text-slate-900 truncate">{inv.customerName}</div>
+                  <div className="font-bold text-sm text-[#0f2942] shrink-0">{formatINR(inv.grandTotal)}</div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span>
+                    {formatDateIN(inv.invoiceDate)} · {inv.paymentMode}
+                  </span>
+                  <span>
+                    Taxable {formatINR(inv.taxableTotal)} + GST {formatINR(inv.taxTotal)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1 border-t border-slate-200/80">
+                  <Link to={`/sales/${inv._id}`} className="flex-1">
+                    <Button size="sm" variant="outline" className="w-full justify-center">
+                      View / Print
+                    </Button>
+                  </Link>
+                  {inv.status === 'DRAFT' && (
+                    <Link to={`/sales/new?edit=${inv._id}`} className="flex-1">
+                      <Button size="sm" variant="secondary" className="w-full justify-center">
+                        Edit
+                      </Button>
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs text-left min-w-[680px]">
             <thead className="bg-slate-50 border-y border-slate-200 uppercase text-slate-600">
               <tr>

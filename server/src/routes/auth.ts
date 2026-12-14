@@ -405,8 +405,9 @@ router.put(
 router.get(
   '/roles',
   authenticate,
-  asyncHandler(async (_req, res) => {
-    const roles = await Role.find({}).sort({ name: 1 }).lean();
+  asyncHandler(async (req, res) => {
+    const filter = req.user?.roleName === 'Super Admin' ? {} : { name: { $ne: 'Super Admin' } };
+    const roles = await Role.find(filter).sort({ name: 1 }).lean();
     res.json({ success: true, data: roles });
   }),
 );

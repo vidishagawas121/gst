@@ -437,8 +437,12 @@ export const Layout: React.FC = () => {
 
         {!collapsed && (
           <div className="p-3 border-t border-white/10 text-[11px] text-slate-300 flex items-center justify-between shrink-0">
-            <span className="truncate">{user?.fullName}</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">{user?.role?.name}</span>
+            <span className="truncate">
+              {user?.fullName === 'System Administrator' ? activeCompany?.name || 'Business Owner' : user?.fullName}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">
+              {user?.role?.name === 'Super Admin' || user?.role?.name === 'Company Admin' ? 'Admin' : user?.role?.name}
+            </span>
           </div>
         )}
       </aside>

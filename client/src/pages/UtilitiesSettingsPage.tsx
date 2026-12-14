@@ -296,6 +296,9 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
     onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
   });
 
+  const visibleRoles = roles.filter((r: any) => r.name !== 'Super Admin');
+  const formatRoleName = (name?: string) => (name === 'Company Admin' || name === 'Super Admin' ? 'Admin' : name || '-');
+
   if (mode === 'roles') {
     return (
       <div>
@@ -307,11 +310,11 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
           ]}
         />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {roles.map((r: any) => (
+          {visibleRoles.map((r: any) => (
             <Card key={r._id} className="p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm flex items-center gap-1.5">
-                  <Shield className="w-4 h-4 text-[#0f2942]" /> {r.name}
+                  <Shield className="w-4 h-4 text-[#0f2942]" /> {formatRoleName(r.name)}
                 </h3>
                 <Badge tone={r.isSystem ? 'blue' : 'slate'}>{r.isSystem ? 'System' : 'Custom'}</Badge>
               </div>
@@ -352,9 +355,9 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
           <InputField label="Password" type="password" required minLength={6} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
           <SelectField label="Role" required value={userForm.roleId} onChange={(e) => setUserForm({ ...userForm, roleId: e.target.value })}>
             <option value="">-- Choose Role --</option>
-            {roles.map((r: any) => (
+            {visibleRoles.map((r: any) => (
               <option key={r._id} value={r._id}>
-                {r.name}
+                {formatRoleName(r.name)}
               </option>
             ))}
           </SelectField>
@@ -378,7 +381,7 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
               <tr key={u._id}>
                 <td className="py-2 px-3 font-mono font-semibold">{u.username}</td>
                 <td className="py-2 px-3">{u.fullName}</td>
-                <td className="py-2 px-3">{u.roleId?.name || '-'}</td>
+                <td className="py-2 px-3">{formatRoleName(u.roleId?.name)}</td>
                 <td className="py-2 px-3">
                   <Badge tone={u.isActive ? 'green' : 'red'}>{u.isActive ? 'Active' : 'Inactive'}</Badge>
                 </td>

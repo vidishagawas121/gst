@@ -177,10 +177,10 @@ export async function ensureSeedData() {
     const hash = await bcrypt.hash('Admin@123', 10);
     await User.create({
       username: 'admin',
-      fullName: 'System Administrator',
+      fullName: 'Dhanwantari Admin',
       email: 'admin@gstply.local',
       passwordHash: hash,
-      roleId: roleDocs['Super Admin']._id,
+      roleId: roleDocs['Company Admin']._id,
       companyIds: [company._id],
       defaultCompanyId: company._id,
       isActive: true,

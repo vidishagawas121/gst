@@ -136,7 +136,11 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/utilities/backups',
         matchPaths: ['/utilities/backups', '/utilities/restore', '/utilities/import', '/utilities/export'],
       },
-      { label: 'Audit Logs', to: '/utilities/audit-logs' },
+      {
+        label: 'Recent Activities',
+        to: '/settings/activities',
+        matchPaths: ['/settings/activities', '/utilities/audit-logs'],
+      },
     ],
   },
 ];

@@ -189,43 +189,81 @@ export const BackupsPage: React.FC<{ restoreFocus?: boolean }> = ({ restoreFocus
   );
 };
 
-// ================= AUDIT LOGS =================
+// ================= RECENT ACTIVITIES & AUDIT LOGS =================
 export const AuditLogsPage: React.FC = () => {
-  const { data: logs = [] } = useQuery({
+  const { data: logs = [], isLoading } = useQuery({
     queryKey: ['audit-logs'],
     queryFn: async () => (await api.get('/utilities/audit-logs?limit=150')).data.data,
   });
 
   return (
-    <div>
-      <PageHeader title="System Audit Logs" subtitle="Immutable trail of logins, billing, edits, cancellations, stock changes, and backups" />
-      <Card className="p-4 overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 border-y">
-            <tr>
-              <th className="py-2 px-3">Timestamp</th>
-              <th className="py-2 px-3">User</th>
-              <th className="py-2 px-3">Action</th>
-              <th className="py-2 px-3">Module</th>
-              <th className="py-2 px-3">Record ID</th>
-              <th className="py-2 px-3">IP</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {logs.map((l: any) => (
-              <tr key={l._id}>
-                <td className="py-2 px-3">{new Date(l.timestamp).toLocaleString('en-IN')}</td>
-                <td className="py-2 px-3 font-medium">{l.username}</td>
-                <td className="py-2 px-3">
-                  <Badge tone="blue">{l.action}</Badge>
-                </td>
-                <td className="py-2 px-3">{l.module}</td>
-                <td className="py-2 px-3 font-mono text-slate-500">{l.recordId || '-'}</td>
-                <td className="py-2 px-3 font-mono text-slate-400">{l.ipAddress || '-'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="space-y-4">
+      <PageHeader
+        title="Recent Activities & Audit Logs"
+        subtitle="Track logins, billing, edits, cancellations, stock changes, and backups"
+      />
+      <PageTabs
+        tabs={[
+          { label: 'Invoice & Inventory', to: '/settings/invoice' },
+          { label: 'GST Rules', to: '/settings/gst' },
+          { label: 'Print Layout', to: '/settings/print' },
+          { label: 'WhatsApp', to: '/settings/notifications' },
+          { label: 'Recent Activities', to: '/settings/activities' },
+        ]}
+      />
+      <Card className="p-3 sm:p-4">
+        {isLoading ? (
+          <div className="py-6 text-center text-xs text-slate-500">Loading activity history...</div>
+        ) : logs.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-400">No activity recorded yet.</div>
+        ) : (
+          <>
+            <div className="md:hidden space-y-2">
+              {logs.map((l: any) => (
+                <div key={l._id} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/60 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800 truncate">
+                      {l.username} · <span className="text-[#0f2942]">{l.action}</span> ({l.module})
+                    </span>
+                    <span className="text-[11px] text-slate-400 shrink-0">{formatDateIN(l.timestamp)}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-2">
+                    <span>{new Date(l.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                    {l.recordId && <span className="font-mono">ID: {l.recordId}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 border-y">
+                  <tr>
+                    <th className="py-2 px-3">Timestamp</th>
+                    <th className="py-2 px-3">User</th>
+                    <th className="py-2 px-3">Action</th>
+                    <th className="py-2 px-3">Module</th>
+                    <th className="py-2 px-3">Record ID</th>
+                    <th className="py-2 px-3">IP</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {logs.map((l: any) => (
+                    <tr key={l._id}>
+                      <td className="py-2 px-3">{new Date(l.timestamp).toLocaleString('en-IN')}</td>
+                      <td className="py-2 px-3 font-medium">{l.username}</td>
+                      <td className="py-2 px-3">
+                        <Badge tone="blue">{l.action}</Badge>
+                      </td>
+                      <td className="py-2 px-3">{l.module}</td>
+                      <td className="py-2 px-3 font-mono text-slate-500">{l.recordId || '-'}</td>
+                      <td className="py-2 px-3 font-mono text-slate-400">{l.ipAddress || '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </Card>
     </div>
   );
@@ -394,6 +432,7 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
           { label: 'GST Rules', to: '/settings/gst' },
           { label: 'Print Layout', to: '/settings/print' },
           { label: 'WhatsApp', to: '/settings/notifications' },
+          { label: 'Recent Activities', to: '/settings/activities' },
         ]}
       />
       {savedMsg && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800">{savedMsg}</div>}

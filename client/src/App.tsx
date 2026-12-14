@@ -144,6 +144,7 @@ export function App() {
               <Route path="settings/gst" element={<SettingsPage section="gst" />} />
               <Route path="settings/print" element={<SettingsPage section="print" />} />
               <Route path="settings/notifications" element={<SettingsPage section="notifications" />} />
+              <Route path="settings/activities" element={<AuditLogsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

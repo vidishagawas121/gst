@@ -4,7 +4,6 @@ import { SalesReturn } from '../models/SalesReturn.js';
 import { PurchaseInvoice, PurchaseReturn } from '../models/PurchaseInvoice.js';
 import { Product } from '../models/Product.js';
 import { CustomerLedger, Payment, Receipt, SupplierLedger, Voucher } from '../models/AccountingModels.js';
-import { AuditLog } from '../models/SystemModels.js';
 import { authenticate, requireContext, requirePermission } from '../middleware/auth.js';
 import { generateCsvString, generateExcelBuffer } from '../services/excelService.js';
 import { asyncHandler } from '../utils/errors.js';
@@ -34,7 +33,6 @@ router.get(
       productFacetRes,
       recentSales,
       recentPurchases,
-      recentActivities,
     ] = await Promise.all([
       SalesInvoice.aggregate([
         { $match: matchFy },
@@ -162,11 +160,6 @@ router.get(
         .sort({ purchaseDate: -1 })
         .limit(6)
         .lean(),
-      AuditLog.find({ companyId: req.companyId })
-        .select('_id username action module timestamp')
-        .sort({ timestamp: -1 })
-        .limit(8)
-        .lean(),
     ]);
 
     const sf = salesFacetRes[0] || {};
@@ -225,7 +218,6 @@ router.get(
       lowStockProducts,
       pendingPayments: [],
       pendingReceipts: [],
-      recentActivities,
     });
   }),
 );

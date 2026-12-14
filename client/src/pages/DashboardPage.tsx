@@ -22,7 +22,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Package,
-  Clock,
   FileText,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -330,7 +329,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Operational Lists */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card className="p-4">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-slate-800">Recent Purchases</h3>
@@ -380,28 +379,6 @@ export const DashboardPage: React.FC = () => {
               </div>
             ))}
             {data.lowStockProducts.length === 0 && <p className="text-xs text-slate-400">No low-stock alerts.</p>}
-          </div>
-        </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-slate-500" /> Recent Activities
-            </h3>
-            <Link to="/utilities/audit-logs" className="text-xs text-[#0f2942] hover:underline">
-              Audit Logs
-            </Link>
-          </div>
-          <div className="space-y-2">
-            {data.recentActivities.map((a: any) => (
-              <div key={a._id} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
-                <span className="text-slate-700">
-                  <strong>{a.username}</strong> · {a.action} ({a.module})
-                </span>
-                <span className="text-[11px] text-slate-400">{formatDateIN(a.timestamp)}</span>
-              </div>
-            ))}
-            {data.recentActivities.length === 0 && <p className="text-xs text-slate-400">No audit activity yet.</p>}
           </div>
         </Card>
       </div>

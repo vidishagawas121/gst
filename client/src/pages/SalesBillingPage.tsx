@@ -1770,11 +1770,6 @@ export const InvoiceDetailPage: React.FC = () => {
     }
   };
 
-  const previewPdf = async (size: 'A4' | 'A5' | '80MM' | '58MM') => {
-    await flushPrintConfig();
-    window.open(`/api/sales/${id}/pdf?${buildPdfParams(size, true)}`, '_blank');
-  };
-
   const downloadPdfFile = async (size: 'A4' | 'A5' | '80MM' | '58MM') => {
     await flushPrintConfig();
     const resp = await api.get(`/sales/${id}/pdf?${buildPdfParams(size, false)}&download=1`, {
@@ -1872,45 +1867,47 @@ export const InvoiceDetailPage: React.FC = () => {
         title={`Invoice ${inv.invoiceNumber}`}
         subtitle={`${inv.customerName} · ${formatDateIN(inv.invoiceDate)} · Status: ${inv.status}`}
         actions={
-          <>
+          <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
             <select
               value={paperSize}
               onChange={(e) => setPaperSize(e.target.value as 'A4' | 'A5' | '80MM' | '58MM')}
-              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              className="w-full sm:w-auto h-9 px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
             >
               <option value="A4">A4 Print</option>
               <option value="A5">A5 Print</option>
               <option value="80MM">80mm Thermal POS</option>
               <option value="58MM">58mm Thermal POS</option>
             </select>
-            <Button variant="outline" onClick={() => window.print()}>
-              <Printer className="w-4 h-4" /> Print
+            <Button variant="outline" className="w-full sm:w-auto justify-center" onClick={() => window.print()}>
+              <Printer className="w-4 h-4 shrink-0" /> Print
             </Button>
-            <Button variant="outline" onClick={() => previewPdf(paperSize)}>
-              <Printer className="w-4 h-4" /> Preview PDF
-            </Button>
-            <Button variant="outline" onClick={() => downloadPdfFile(paperSize)}>
-              <FileDown className="w-4 h-4" /> Download PDF ({paperSize})
+            <Button variant="outline" className="w-full sm:w-auto justify-center" onClick={() => downloadPdfFile(paperSize)}>
+              <FileDown className="w-4 h-4 shrink-0" /> Download PDF ({paperSize})
             </Button>
             <Button
               variant="outline"
+              className="w-full sm:w-auto justify-center"
               onClick={() => {
                 setWaErr('');
                 setWaStatus('');
                 setWaModal(true);
               }}
             >
-              <MessageCircle className="w-4 h-4 text-emerald-600" /> WhatsApp PDF
+              <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" /> WhatsApp PDF
             </Button>
-            <Button variant="outline" onClick={() => navigate(`/sales/new?duplicate=${inv._id}`)}>
-              <Copy className="w-4 h-4" /> Duplicate
+            <Button
+              variant="outline"
+              className={`w-full sm:w-auto justify-center ${inv.status === 'CANCELLED' ? 'col-span-2 sm:col-auto' : ''}`}
+              onClick={() => navigate(`/sales/new?duplicate=${inv._id}`)}
+            >
+              <Copy className="w-4 h-4 shrink-0" /> Duplicate
             </Button>
             {inv.status !== 'CANCELLED' && (
-              <Button variant="danger" onClick={() => setCancelModal(true)}>
-                <XCircle className="w-4 h-4" /> Cancel Invoice
+              <Button variant="danger" className="w-full sm:w-auto justify-center" onClick={() => setCancelModal(true)}>
+                <XCircle className="w-4 h-4 shrink-0" /> Cancel Invoice
               </Button>
             )}
-          </>
+          </div>
         }
       />
 

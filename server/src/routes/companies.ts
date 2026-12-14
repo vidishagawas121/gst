@@ -8,6 +8,7 @@ import { FinancialYear } from '../models/FinancialYear.js';
 import { Warehouse } from '../models/CatalogMasters.js';
 import { Setting } from '../models/SystemModels.js';
 import { User } from '../models/User.js';
+import { seedStarterCatalogForCompany } from '../services/starterCatalogService.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { env } from '../config/env.js';
@@ -36,7 +37,7 @@ const upload = multer({
 const companySchema = z.object({
   name: z.string().min(2),
   businessType: z
-    .enum(['PLYWOOD_TIMBER', 'RETAIL_POS', 'PHARMA_FMCG', 'ELECTRONICS', 'SERVICES'])
+    .enum(['PLYWOOD_TIMBER', 'STATIONERY', 'RETAIL_POS', 'PHARMA_FMCG', 'ELECTRONICS', 'SERVICES'])
     .optional()
     .default('PLYWOOD_TIMBER'),
   featureOverrides: z.record(z.boolean()).optional(),
@@ -100,6 +101,7 @@ router.post(
       endDate: new Date(`${nowYear + 1}-03-31`),
       isCurrent: true,
     });
+    await seedStarterCatalogForCompany(company._id, body.businessType);
     await logAudit({ req, action: 'CREATE', module: 'companies', recordId: String(company._id) });
     res.status(201).json({ success: true, data: company });
   }),

@@ -27,7 +27,7 @@ const CompanySchema = new Schema<ICompany>(
     name: { type: String, required: true, trim: true },
     businessType: {
       type: String,
-      enum: ['PLYWOOD_TIMBER', 'RETAIL_POS', 'PHARMA_FMCG', 'ELECTRONICS', 'SERVICES'],
+      enum: ['PLYWOOD_TIMBER', 'STATIONERY', 'RETAIL_POS', 'PHARMA_FMCG', 'ELECTRONICS', 'SERVICES'],
       default: 'PLYWOOD_TIMBER',
     },
     featureOverrides: { type: Schema.Types.Mixed, default: {} },

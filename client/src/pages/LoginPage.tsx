@@ -13,7 +13,7 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [businessName, setBusinessName] = useState('');
-  const [businessType, setBusinessType] = useState<BusinessType>('RETAIL_POS');
+  const [businessType, setBusinessType] = useState<BusinessType>('STATIONERY');
   const [gstin, setGstin] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -124,7 +124,7 @@ export const LoginPage: React.FC = () => {
               <div className="relative">
                 <InputField
                   label="Business / Shop Name *"
-                  placeholder="e.g. Sharma Electronics, CarePlus Pharma"
+                  placeholder="e.g. Vidya Stationery, Sharma Electronics"
                   required
                   minLength={2}
                   value={businessName}

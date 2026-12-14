@@ -9,6 +9,7 @@ import { Company } from '../models/Company.js';
 import { FinancialYear } from '../models/FinancialYear.js';
 import { Warehouse } from '../models/CatalogMasters.js';
 import { Setting } from '../models/SystemModels.js';
+import { seedStarterCatalogForCompany } from '../services/starterCatalogService.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
@@ -23,8 +24,8 @@ const loginSchema = z.object({
 const registerSchema = z.object({
   businessName: z.string().trim().min(2, 'Business / Shop name must be at least 2 characters'),
   businessType: z
-    .enum(['PLYWOOD_TIMBER', 'RETAIL_POS', 'PHARMA_FMCG', 'ELECTRONICS', 'SERVICES'])
-    .default('RETAIL_POS'),
+    .enum(['PLYWOOD_TIMBER', 'STATIONERY', 'RETAIL_POS', 'PHARMA_FMCG', 'ELECTRONICS', 'SERVICES'])
+    .default('STATIONERY'),
   gstin: z.string().trim().optional().default(''),
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
   username: z
@@ -171,6 +172,7 @@ router.post(
         endDate: new Date(`${nowYear + 1}-03-31`),
         isCurrent: true,
       }),
+      seedStarterCatalogForCompany(company._id, body.businessType),
     ]);
 
     const passwordHash = await bcrypt.hash(body.password, 10);

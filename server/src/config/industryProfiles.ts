@@ -1,5 +1,6 @@
 export type BusinessType =
   | 'PLYWOOD_TIMBER'
+  | 'STATIONERY'
   | 'RETAIL_POS'
   | 'PHARMA_FMCG'
   | 'ELECTRONICS'
@@ -37,6 +38,22 @@ export const INDUSTRY_PROFILES: Record<BusinessType, IndustryProfileConfig> = {
     enableBatchExpiry: false,
     enableSerialImei: false,
     enableThermalPrint: false,
+    enableRecurring: false,
+  },
+  STATIONERY: {
+    id: 'STATIONERY',
+    label: 'Stationery, Books & Office Supplies',
+    shortLabel: 'Stationery & Books',
+    description: 'Books, notebooks, pens, paper reams & school/office supplies with MRP, barcode, and GST billing.',
+    defaultUnit: 'PCS',
+    taxCodeLabel: 'HSN Code',
+    trackInventory: true,
+    enableDimensions: false,
+    enableBarcode: true,
+    enableMrp: true,
+    enableBatchExpiry: false,
+    enableSerialImei: false,
+    enableThermalPrint: true,
     enableRecurring: false,
   },
   RETAIL_POS: {

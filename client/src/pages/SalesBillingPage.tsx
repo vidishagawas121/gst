@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, Search, Trash2, X, XCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, Search, Trash2, X, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -55,32 +55,33 @@ export const SalesInvoiceFormPage: React.FC = () => {
     nextBillingDate: '',
   });
 
-  const [items, setItems] = useState<any[]>([
-    {
-      productId: '',
-      productCode: '',
-      barcode: '',
-      productName: '',
-      hsnCode: industryProfile.id === 'SERVICES' ? '998314' : '44123190',
-      isService: !industryProfile.trackInventory,
-      unit: industryProfile.defaultUnit,
-      mrp: 0,
-      batchNo: '',
-      expiryDate: '',
-      serialNumbers: [],
-      serialInput: '',
-      warrantyMonths: 0,
-      sizeA: industryProfile.enableDimensions ? 2.44 : 0,
-      sizeB: industryProfile.enableDimensions ? 1.22 : 0,
-      sizeC: 0,
-      quantity: 1,
-      freeQuantity: 0,
-      rate: 0,
-      discountPercent: 0,
-      additionalDiscountPercent: 0,
-      gstPercent: 18,
-    },
-  ]);
+  const createEmptyItem = () => ({
+    productId: '',
+    productCode: '',
+    barcode: '',
+    productName: '',
+    hsnCode: industryProfile.id === 'SERVICES' ? '998314' : '44123190',
+    isService: !industryProfile.trackInventory,
+    unit: industryProfile.defaultUnit,
+    mrp: 0,
+    batchNo: '',
+    expiryDate: '',
+    serialNumbers: [],
+    serialInput: '',
+    warrantyMonths: 0,
+    sizeA: industryProfile.enableDimensions ? 2.44 : 0,
+    sizeB: industryProfile.enableDimensions ? 1.22 : 0,
+    sizeC: 0,
+    quantity: 1,
+    freeQuantity: 0,
+    rate: 0,
+    discountPercent: 0,
+    additionalDiscountPercent: 0,
+    gstPercent: 18,
+  });
+
+  const [items, setItems] = useState<any[]>([createEmptyItem()]);
+  const [expandedItemIdx, setExpandedItemIdx] = useState<number>(0);
 
   const [calcPreview, setCalcPreview] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -414,13 +415,32 @@ export const SalesInvoiceFormPage: React.FC = () => {
           discountPercent: p.discountPercent || 0,
           additionalDiscountPercent: 0,
         };
-        if (prev.length === 1 && !prev[0].productName) return [newRow];
+        if (prev.length === 1 && !prev[0].productName) {
+          setExpandedItemIdx(0);
+          return [newRow];
+        }
+        setExpandedItemIdx(prev.length);
         return [...prev, newRow];
       });
       setBarcodeInput('');
     } catch {
       setBarcodeMsg('Barcode lookup failed');
     }
+  };
+
+  const handleAddItemRow = () => {
+    const nextIdx = items.length;
+    setItems((prev) => [...prev, createEmptyItem()]);
+    setExpandedItemIdx(nextIdx);
+  };
+
+  const handleRemoveItem = (idx: number) => {
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+    setExpandedItemIdx((cur) => {
+      if (cur === idx) return Math.max(0, items.length - 2);
+      if (cur > idx) return cur - 1;
+      return cur;
+    });
   };
 
   const updateItem = (idx: number, field: string, value: any) => {
@@ -620,240 +640,290 @@ export const SalesInvoiceFormPage: React.FC = () => {
               </Button>
             </form>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              setItems((prev) => [
-                ...prev,
-                {
-                  productId: '',
-                  productCode: '',
-                  barcode: '',
-                  productName: '',
-                  hsnCode: industryProfile.id === 'SERVICES' ? '998314' : '44123190',
-                  isService: !industryProfile.trackInventory,
-                  unit: industryProfile.defaultUnit,
-                  mrp: 0,
-                  batchNo: '',
-                  expiryDate: '',
-                  serialNumbers: [],
-                  serialInput: '',
-                  warrantyMonths: 0,
-                  sizeA: industryProfile.enableDimensions ? 2.44 : 0,
-                  sizeB: industryProfile.enableDimensions ? 1.22 : 0,
-                  sizeC: 0,
-                  quantity: 1,
-                  freeQuantity: 0,
-                  rate: 0,
-                  discountPercent: 0,
-                  additionalDiscountPercent: 0,
-                  gstPercent: 18,
-                },
-              ])
-            }
-          >
+          <Button size="sm" variant="outline" onClick={handleAddItemRow}>
             <Plus className="w-3.5 h-3.5" /> Add Row
           </Button>
         </div>
         {barcodeMsg && <p className="text-xs text-amber-700">{barcodeMsg}</p>}
 
-        {/* Mobile Line Item Cards */}
-        <div className="md:hidden space-y-3">
-          {items.map((row, idx) => {
-            const sq =
-              row.sizeA > 0 && row.sizeB > 0
-                ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
-                : '-';
-            const previewRow = calcPreview?.items?.[idx];
-            return (
-              <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-700">Item #{idx + 1}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#0f2942]">{formatINR(previewRow?.totalAmount || 0)}</span>
-                    {items.length > 1 && (
+        {/* Mobile Line Item Cards (descending newest-first, collapsible accordion) */}
+        <div className="md:hidden space-y-2.5">
+          {items
+            .map((_, i) => i)
+            .reverse()
+            .map((idx) => {
+              const row = items[idx];
+              const isExpanded = expandedItemIdx === idx;
+              const sq =
+                row.sizeA > 0 && row.sizeB > 0
+                  ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
+                  : '-';
+              const previewRow = calcPreview?.items?.[idx];
+
+              if (!isExpanded) {
+                return (
+                  <div
+                    key={idx}
+                    onClick={() => setExpandedItemIdx(idx)}
+                    className="p-2.5 rounded-xl border border-slate-200 border-l-4 border-l-sky-500 bg-white hover:bg-sky-50/70 flex items-center justify-between gap-2 text-xs cursor-pointer transition shadow-2xs"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="px-1.5 py-0.5 rounded bg-sky-100 text-[#0f2942] font-mono font-semibold text-[11px] shrink-0">
+                        #{idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 truncate">
+                          {row.productName || `Tap to select ${industryProfile.trackInventory ? 'product' : 'service'}...`}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          Qty {row.quantity} × ₹{Number(row.rate || 0).toFixed(2)}
+                          {isGstBill ? ` · GST ${row.gstPercent}%` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-bold text-[#0f2942]">{formatINR(previewRow?.totalAmount || 0)}</span>
+                      <ChevronDown className="w-4 h-4 text-slate-400" />
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveItem(idx);
+                          }}
+                          className="p-1 text-red-500 hover:bg-red-50 rounded"
+                          aria-label="Remove item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={idx} className="p-3 rounded-xl border border-sky-200 border-t-2 border-t-[#0284c7] bg-sky-50/30 space-y-2.5 text-xs">
+                  <div
+                    onClick={() => setExpandedItemIdx(-1)}
+                    className="flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-[#0f2942] text-white font-mono font-semibold text-[11px] shrink-0">
+                        Item #{idx + 1}
+                      </span>
+                      {row.productName && (
+                        <span className="font-medium text-slate-700 truncate">{row.productName}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-bold text-[#0f2942]">{formatINR(previewRow?.totalAmount || 0)}</span>
+                      <ChevronUp className="w-4 h-4 text-slate-500" />
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveItem(idx);
+                          }}
+                          className="p-1 text-red-500"
+                          aria-label="Remove item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <SearchableSelect
+                    label={industryProfile.trackInventory ? 'Product' : 'Service'}
+                    headerAction={
                       <button
                         type="button"
-                        onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                        className="p-1 text-red-500"
-                        aria-label="Remove item"
+                        onClick={() => openQuickProductModal(idx)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f2942] hover:underline cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Plus className="w-3 h-3" /> Add New
                       </button>
+                    }
+                    placeholder={`Type ${industryProfile.trackInventory ? 'product' : 'service'} name, size or code...`}
+                    value={row.productId}
+                    onChange={(val) => handleProductSelect(idx, val)}
+                    onAddNew={(typed) => openQuickProductModal(idx, typed)}
+                    addNewLabel={`Add New ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
+                    emptyText={`No matching ${industryProfile.trackInventory ? 'products' : 'services'} found`}
+                    options={productOptions}
+                  />
+                  <input
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                    placeholder="Item description"
+                    value={row.productName}
+                    onChange={(e) => updateItem(idx, 'productName', e.target.value)}
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    {isGstBill && (
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">{industryProfile.taxCodeLabel}</label>
+                        <input
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.hsnCode}
+                          onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
+                        />
+                      </div>
                     )}
-                  </div>
-                </div>
-                <SearchableSelect
-                  label={industryProfile.trackInventory ? 'Product' : 'Service'}
-                  headerAction={
-                    <button
-                      type="button"
-                      onClick={() => openQuickProductModal(idx)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f2942] hover:underline cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" /> Add New
-                    </button>
-                  }
-                  placeholder={`Type ${industryProfile.trackInventory ? 'product' : 'service'} name, size or code...`}
-                  value={row.productId}
-                  onChange={(val) => handleProductSelect(idx, val)}
-                  onAddNew={(typed) => openQuickProductModal(idx, typed)}
-                  addNewLabel={`Add New ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
-                  emptyText={`No matching ${industryProfile.trackInventory ? 'products' : 'services'} found`}
-                  options={productOptions}
-                />
-                <input
-                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                  placeholder="Item description"
-                  value={row.productName}
-                  onChange={(e) => updateItem(idx, 'productName', e.target.value)}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  {isGstBill && (
                     <div>
-                      <label className="block text-[11px] text-slate-500 mb-0.5">{industryProfile.taxCodeLabel}</label>
-                      <input
+                      <label className="block text-[11px] text-slate-500 mb-0.5">Unit</label>
+                      <select
                         className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                        value={row.hsnCode}
-                        onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
-                      />
+                        value={row.unit}
+                        onChange={(e) => updateItem(idx, 'unit', e.target.value)}
+                      >
+                        <option value="Sq.Mtr.">Sq.Mtr.</option>
+                        <option value="nos">nos</option>
+                        <option value="PCS">PCS</option>
+                        <option value="BOX">BOX</option>
+                        <option value="HRS">HRS</option>
+                      </select>
                     </div>
-                  )}
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-0.5">Unit</label>
-                    <select
-                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                      value={row.unit}
-                      onChange={(e) => updateItem(idx, 'unit', e.target.value)}
-                    >
-                      <option value="Sq.Mtr.">Sq.Mtr.</option>
-                      <option value="nos">nos</option>
-                      <option value="PCS">PCS</option>
-                      <option value="BOX">BOX</option>
-                      <option value="HRS">HRS</option>
-                    </select>
-                  </div>
-                  {industryProfile.enableDimensions && (
-                    <>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-0.5">Size A</label>
+                    {industryProfile.enableDimensions && (
+                      <>
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">Size A</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                            value={row.sizeA}
+                            onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">Size B</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                            value={row.sizeB}
+                            onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))}
+                          />
+                        </div>
+                      </>
+                    )}
+                    {industryProfile.enableBatchExpiry && (
+                      <>
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">Batch No</label>
+                          <input
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                            value={row.batchNo || ''}
+                            onChange={(e) => updateItem(idx, 'batchNo', e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">Expiry</label>
+                          <input
+                            type="date"
+                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                            value={row.expiryDate || ''}
+                            onChange={(e) => updateItem(idx, 'expiryDate', e.target.value)}
+                          />
+                        </div>
+                      </>
+                    )}
+                    {industryProfile.enableSerialImei && (
+                      <div className="col-span-2">
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Serial / IMEI</label>
                         <input
-                          type="number"
-                          step="0.01"
                           className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                          value={row.sizeA}
-                          onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))}
+                          placeholder="IMEI1, IMEI2"
+                          value={row.serialInput ?? (row.serialNumbers || []).join(', ')}
+                          onChange={(e) => updateItem(idx, 'serialInput', e.target.value)}
                         />
                       </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-0.5">Size B</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                          value={row.sizeB}
-                          onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))}
-                        />
-                      </div>
-                    </>
-                  )}
-                  {industryProfile.enableBatchExpiry && (
-                    <>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-0.5">Batch No</label>
-                        <input
-                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                          value={row.batchNo || ''}
-                          onChange={(e) => updateItem(idx, 'batchNo', e.target.value)}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-0.5">Expiry</label>
-                        <input
-                          type="date"
-                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                          value={row.expiryDate || ''}
-                          onChange={(e) => updateItem(idx, 'expiryDate', e.target.value)}
-                        />
-                      </div>
-                    </>
-                  )}
-                  {industryProfile.enableSerialImei && (
-                    <div className="col-span-2">
-                      <label className="block text-[11px] text-slate-500 mb-0.5">Serial / IMEI</label>
-                      <input
-                        className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                        placeholder="IMEI1, IMEI2"
-                        value={row.serialInput ?? (row.serialNumbers || []).join(', ')}
-                        onChange={(e) => updateItem(idx, 'serialInput', e.target.value)}
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-0.5">
-                      Qty {industryProfile.enableDimensions && sq !== '-' ? `(SqM: ${sq})` : ''}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                      value={row.quantity}
-                      onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
-                    />
-                  </div>
-                  {industryProfile.enableMrp && (
+                    )}
                     <div>
-                      <label className="block text-[11px] text-slate-500 mb-0.5">MRP</label>
+                      <label className="block text-[11px] text-slate-500 mb-0.5">
+                        Qty {industryProfile.enableDimensions && sq !== '-' ? `(SqM: ${sq})` : ''}
+                      </label>
                       <input
                         type="number"
                         step="0.01"
                         className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                        value={row.mrp || 0}
-                        onChange={(e) => updateItem(idx, 'mrp', Number(e.target.value))}
+                        value={row.quantity}
+                        onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
                       />
                     </div>
-                  )}
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-0.5">Rate (₹)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                      value={row.rate}
-                      onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-0.5">Discount %</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                      value={row.discountPercent}
-                      onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))}
-                    />
-                  </div>
-                  {isGstBill && (
+                    {industryProfile.enableMrp && (
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">MRP</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.mrp || 0}
+                          onChange={(e) => updateItem(idx, 'mrp', Number(e.target.value))}
+                        />
+                      </div>
+                    )}
                     <div>
-                      <label className="block text-[11px] text-slate-500 mb-0.5">GST %</label>
-                      <select
+                      <label className="block text-[11px] text-slate-500 mb-0.5">Rate (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
                         className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                        value={row.gstPercent}
-                        onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}
-                      >
-                        <option value={0}>0%</option>
-                        <option value={5}>5%</option>
-                        <option value={12}>12%</option>
-                        <option value={18}>18%</option>
-                        <option value={28}>28%</option>
-                      </select>
+                        value={row.rate}
+                        onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
+                      />
                     </div>
-                  )}
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-0.5">Discount %</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                        value={row.discountPercent}
+                        onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))}
+                      />
+                    </div>
+                    {isGstBill && (
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">GST %</label>
+                        <select
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.gstPercent}
+                          onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}
+                        >
+                          <option value={0}>0%</option>
+                          <option value={5}>5%</option>
+                          <option value={12}>12%</option>
+                          <option value={18}>18%</option>
+                          <option value={28}>28%</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 pt-1.5 border-t border-sky-200/70">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="flex-1 justify-center"
+                      onClick={() => setExpandedItemIdx(-1)}
+                    >
+                      Minimize
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="flex-1 justify-center"
+                      onClick={handleAddItemRow}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Another
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
         </div>
 
         {/* Desktop Line Item Table */}

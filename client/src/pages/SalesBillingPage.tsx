@@ -631,6 +631,13 @@ export const SalesInvoiceFormPage: React.FC = () => {
   });
 
   const isGstBill = header.billType !== 'NON_GST';
+  const isInterStateBill =
+    calcPreview?.supplyType === 'INTER_STATE' ||
+    Boolean(
+      header.stateCode?.trim() &&
+        activeCompany?.stateCode?.trim() &&
+        header.stateCode.trim() !== activeCompany.stateCode.trim(),
+    );
   const savedNonGstPresets = activeCompany?.nonGstHeader?.savedHeaders || [];
   const defaultGstAddress = [activeCompany?.addressLine1, activeCompany?.addressLine2].filter(Boolean).join(', ');
 
@@ -1067,19 +1074,19 @@ export const SalesInvoiceFormPage: React.FC = () => {
           </div>
           {barcodeMsg && <p className="text-xs text-amber-700">{barcodeMsg}</p>}
 
-        {/* Mobile Line Item Cards (descending newest-first, collapsible accordion) */}
-        <div className="md:hidden space-y-2.5">
-          {items
-            .map((_, i) => i)
-            .reverse()
-            .map((idx) => {
-              const row = items[idx];
-              const isExpanded = expandedItemIdx === idx;
-              const sq =
-                row.sizeA > 0 && row.sizeB > 0
-                  ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
-                  : '-';
-              const previewRow = calcPreview?.byRowIdx?.[idx];
+          {/* Mobile Line Item Cards (descending newest-first, collapsible accordion) */}
+          <div className="md:hidden space-y-2.5">
+            {items
+              .map((_, i) => i)
+              .reverse()
+              .map((idx) => {
+                const row = items[idx];
+                const isExpanded = expandedItemIdx === idx;
+                const sq =
+                  row.sizeA > 0 && row.sizeB > 0
+                    ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
+                    : '-';
+                const previewRow = calcPreview?.byRowIdx?.[idx];
 
                 if (!isExpanded) {
                   return (
@@ -1098,7 +1105,11 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">
                             Qty {row.quantity} × ₹{Number(row.rate || 0).toFixed(2)}
-                            {isGstBill ? ` · GST ${row.gstPercent}%` : ''}
+                            {isGstBill
+                              ? isInterStateBill
+                                ? ` · IGST ${row.gstPercent}%${previewRow ? ` (₹${Number(previewRow.igstAmount || 0).toFixed(2)})` : ''}`
+                                : ` · CGST ${Number(row.gstPercent || 0) / 2}%${previewRow ? ` (₹${Number(previewRow.cgstAmount || 0).toFixed(2)})` : ''} + SGST ${Number(row.gstPercent || 0) / 2}%${previewRow ? ` (₹${Number(previewRow.sgstAmount || 0).toFixed(2)})` : ''}`
+                              : ''}
                           </div>
                         </div>
                       </div>
@@ -1306,20 +1317,41 @@ export const SalesInvoiceFormPage: React.FC = () => {
                         />
                       </div>
                       {isGstBill && (
-                        <div>
-                          <label className="block text-[11px] text-slate-500 mb-0.5">GST %</label>
-                          <select
-                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                            value={row.gstPercent}
-                            onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}
-                          >
-                            <option value={0}>0%</option>
-                            <option value={5}>5%</option>
-                            <option value={12}>12%</option>
-                            <option value={18}>18%</option>
-                            <option value={28}>28%</option>
-                          </select>
-                        </div>
+                        <>
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">GST %</label>
+                            <select
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                              value={row.gstPercent}
+                              onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}
+                            >
+                              <option value={0}>0%</option>
+                              <option value={5}>5%</option>
+                              <option value={12}>12%</option>
+                              <option value={18}>18%</option>
+                              <option value={28}>28%</option>
+                            </select>
+                          </div>
+                          <div className="col-span-2 grid grid-cols-2 gap-2">
+                            {isInterStateBill ? (
+                              <div className="col-span-2 px-2.5 py-1.5 rounded bg-amber-50/80 border border-amber-200 flex items-center justify-between text-[11px] text-amber-900">
+                                <span>IGST ({Number(row.gstPercent || 0)}%)</span>
+                                <strong>{formatINR(previewRow?.igstAmount || 0)}</strong>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="px-2.5 py-1.5 rounded bg-sky-50/80 border border-sky-200 flex items-center justify-between text-[11px] text-[#0f2942]">
+                                  <span>CGST ({Number(row.gstPercent || 0) / 2}%)</span>
+                                  <strong>{formatINR(previewRow?.cgstAmount || 0)}</strong>
+                                </div>
+                                <div className="px-2.5 py-1.5 rounded bg-sky-50/80 border border-sky-200 flex items-center justify-between text-[11px] text-[#0f2942]">
+                                  <span>SGST ({Number(row.gstPercent || 0) / 2}%)</span>
+                                  <strong>{formatINR(previewRow?.sgstAmount || 0)}</strong>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </>
                       )}
                     </div>
                     <div className="flex items-center gap-2 pt-1.5 border-t border-sky-200/70">
@@ -1369,6 +1401,13 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 <th className="py-2 px-2 w-24">Rate</th>
                 <th className="py-2 px-2 w-16">Dis%</th>
                 {isGstBill && <th className="py-2 px-2 w-16">GST%</th>}
+                {isGstBill && !isInterStateBill && (
+                  <>
+                    <th className="py-2 px-2 text-right w-20">CGST</th>
+                    <th className="py-2 px-2 text-right w-20">SGST</th>
+                  </>
+                )}
+                {isGstBill && isInterStateBill && <th className="py-2 px-2 text-right w-24">IGST</th>}
                 <th className="py-2 px-2 text-right w-24">Total</th>
                 <th className="py-2 px-1"></th>
               </tr>
@@ -1478,6 +1517,24 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           </select>
                         </td>
                       )}
+                      {isGstBill && !isInterStateBill && (
+                        <>
+                          <td className="py-2 px-2 text-right text-[11px] text-slate-700 whitespace-nowrap">
+                            <div>{formatINR(previewRow?.cgstAmount || 0)}</div>
+                            <div className="text-[10px] text-slate-400">{Number(row.gstPercent || 0) / 2}%</div>
+                          </td>
+                          <td className="py-2 px-2 text-right text-[11px] text-slate-700 whitespace-nowrap">
+                            <div>{formatINR(previewRow?.sgstAmount || 0)}</div>
+                            <div className="text-[10px] text-slate-400">{Number(row.gstPercent || 0) / 2}%</div>
+                          </td>
+                        </>
+                      )}
+                      {isGstBill && isInterStateBill && (
+                        <td className="py-2 px-2 text-right text-[11px] text-slate-700 whitespace-nowrap">
+                          <div>{formatINR(previewRow?.igstAmount || 0)}</div>
+                          <div className="text-[10px] text-slate-400">{Number(row.gstPercent || 0)}%</div>
+                        </td>
+                      )}
                       <td className="py-2 px-2 text-right font-semibold">{formatINR(previewRow?.totalAmount || 0)}</td>
                       <td className="py-2 px-1">
                         {items.length > 1 && (
@@ -1536,6 +1593,47 @@ export const SalesInvoiceFormPage: React.FC = () => {
                   )}
                 </div>
               )}
+              {isGstBill && calcPreview?.slabBreakdown?.length > 0 && (
+                <div className="sm:col-span-3 p-2.5 bg-white rounded-lg border border-slate-200 overflow-x-auto">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                    GST Tax Breakdown ({isInterStateBill ? 'IGST' : 'CGST + SGST'})
+                  </div>
+                  <table className="w-full text-[11px] text-left">
+                    <thead className="text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="py-1 pr-2">Slab</th>
+                        <th className="py-1 px-2 text-right">Taxable</th>
+                        {isInterStateBill ? (
+                          <th className="py-1 px-2 text-right">IGST</th>
+                        ) : (
+                          <>
+                            <th className="py-1 px-2 text-right">CGST</th>
+                            <th className="py-1 px-2 text-right">SGST</th>
+                          </>
+                        )}
+                        <th className="py-1 pl-2 text-right">Tax</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {calcPreview.slabBreakdown.map((s: any, i: number) => (
+                        <tr key={i}>
+                          <td className="py-1 pr-2 font-semibold">{s.gstPercent}%</td>
+                          <td className="py-1 px-2 text-right">{formatINR(s.taxableValue)}</td>
+                          {isInterStateBill ? (
+                            <td className="py-1 px-2 text-right">{formatINR(s.igstAmount)}</td>
+                          ) : (
+                            <>
+                              <td className="py-1 px-2 text-right">{formatINR(s.cgstAmount)}</td>
+                              <td className="py-1 px-2 text-right">{formatINR(s.sgstAmount)}</td>
+                            </>
+                          )}
+                          <td className="py-1 pl-2 text-right font-semibold">{formatINR(s.taxAmount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {calcPreview?.amountInWords && (
                 <div className="sm:col-span-3 p-2.5 bg-white rounded-lg border border-slate-200 text-xs text-slate-700">
                   <strong>Amount in Words:</strong> {calcPreview.amountInWords}
@@ -1555,26 +1653,31 @@ export const SalesInvoiceFormPage: React.FC = () => {
                   <>
                     <div className="flex justify-between">
                       <span className="text-slate-600">Supply Type:</span>
-                      <Badge tone={calcPreview?.supplyType === 'INTER_STATE' ? 'amber' : 'blue'}>
-                        {calcPreview?.supplyType === 'INTER_STATE' ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}
+                      <Badge tone={isInterStateBill ? 'amber' : 'blue'}>
+                        {isInterStateBill ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}
                       </Badge>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-600">Taxable Value:</span>
                       <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600">CGST:</span>
-                      <span>{formatINR(calcPreview?.cgstTotal)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600">SGST:</span>
-                      <span>{formatINR(calcPreview?.sgstTotal)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600">IGST:</span>
-                      <span>{formatINR(calcPreview?.igstTotal)}</span>
-                    </div>
+                    {isInterStateBill ? (
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">IGST:</span>
+                        <span className="font-medium">{formatINR(calcPreview?.igstTotal)}</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">CGST:</span>
+                          <span className="font-medium">{formatINR(calcPreview?.cgstTotal)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">SGST:</span>
+                          <span className="font-medium">{formatINR(calcPreview?.sgstTotal)}</span>
+                        </div>
+                      </>
+                    )}
                   </>
                 ) : (
                   <div className="flex justify-between">
@@ -2722,7 +2825,13 @@ export const InvoiceDetailPage: React.FC = () => {
               {(printCfg.showHsn || printCfg.showGst) && (
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                   {printCfg.showHsn && <span>HSN: {it.hsnCode || '-'}</span>}
-                  {printCfg.showGst && <span>GST: {it.gstPercent}%</span>}
+                  {printCfg.showGst && (
+                    <span>
+                      {inv.supplyType === 'INTER_STATE'
+                        ? `IGST ${it.igstPercent ?? it.gstPercent}%: ${formatINR(it.igstAmount || 0)}`
+                        : `CGST ${it.cgstPercent ?? Number(it.gstPercent || 0) / 2}%: ${formatINR(it.cgstAmount || 0)} · SGST ${it.sgstPercent ?? Number(it.gstPercent || 0) / 2}%: ${formatINR(it.sgstAmount || 0)}`}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -2740,7 +2849,16 @@ export const InvoiceDetailPage: React.FC = () => {
                 {printCfg.showSize && <th className="border border-slate-200 p-2 text-right">Size / Sq.Mtr</th>}
                 <th className="border border-slate-200 p-2 text-right">Qty</th>
                 <th className="border border-slate-200 p-2 text-right">Rate</th>
-                {printCfg.showGst && <th className="border border-slate-200 p-2 text-right">GST%</th>}
+                {printCfg.showGst && (
+                  inv.supplyType === 'INTER_STATE' ? (
+                    <th className="border border-slate-200 p-2 text-right">IGST</th>
+                  ) : (
+                    <>
+                      <th className="border border-slate-200 p-2 text-right">CGST</th>
+                      <th className="border border-slate-200 p-2 text-right">SGST</th>
+                    </>
+                  )
+                )}
                 <th className="border border-slate-200 p-2 text-right">Total</th>
               </tr>
             </thead>
@@ -2757,7 +2875,25 @@ export const InvoiceDetailPage: React.FC = () => {
                   )}
                   <td className="border border-slate-200 p-2 text-right">{it.quantity}</td>
                   <td className="border border-slate-200 p-2 text-right">{it.rate.toFixed(2)}</td>
-                  {printCfg.showGst && <td className="border border-slate-200 p-2 text-right">{it.gstPercent}%</td>}
+                  {printCfg.showGst && (
+                    inv.supplyType === 'INTER_STATE' ? (
+                      <td className="border border-slate-200 p-2 text-right whitespace-nowrap">
+                        {(it.igstAmount || 0).toFixed(2)}{' '}
+                        <span className="text-[10px] text-slate-500">({it.igstPercent ?? it.gstPercent}%)</span>
+                      </td>
+                    ) : (
+                      <>
+                        <td className="border border-slate-200 p-2 text-right whitespace-nowrap">
+                          {(it.cgstAmount || 0).toFixed(2)}{' '}
+                          <span className="text-[10px] text-slate-500">({it.cgstPercent ?? Number(it.gstPercent || 0) / 2}%)</span>
+                        </td>
+                        <td className="border border-slate-200 p-2 text-right whitespace-nowrap">
+                          {(it.sgstAmount || 0).toFixed(2)}{' '}
+                          <span className="text-[10px] text-slate-500">({it.sgstPercent ?? Number(it.gstPercent || 0) / 2}%)</span>
+                        </td>
+                      </>
+                    )
+                  )}
                   <td className="border border-slate-200 p-2 text-right font-semibold">{it.totalAmount.toFixed(2)}</td>
                 </tr>
               ))}

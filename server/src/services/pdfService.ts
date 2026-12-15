@@ -156,7 +156,14 @@ export function generateDocumentPdfBuffer(
       docData.items.forEach((it) => {
         doc.font('Helvetica-Bold').fontSize(7).text(`${it.productName}`, { width: w });
         const metaParts = [`${it.quantity} x ${it.rate.toFixed(2)}`];
-        if (showGst) metaParts.push(`GST ${it.gstPercent}%`);
+        if (showGst) {
+          if (docData.igstTotal > 0 && docData.cgstTotal === 0) {
+            metaParts.push(`IGST ${it.igstPercent ?? it.gstPercent}%`);
+          } else {
+            const half = it.cgstPercent ?? Number(it.gstPercent || 0) / 2;
+            metaParts.push(`CGST ${half}% + SGST ${half}%`);
+          }
+        }
         doc.font('Helvetica').fontSize(7).text(`${metaParts.join(' | ')}   = ${it.totalAmount.toFixed(2)}`, { width: w, align: 'right' });
       });
 
@@ -359,6 +366,52 @@ export function generateDocumentPdfBuffer(
     });
 
     doc.moveDown(0.5);
+
+    if (showGst && docData.slabBreakdown && docData.slabBreakdown.length > 0) {
+      if (doc.y > doc.page.height - 150) doc.addPage();
+      const sCols = [
+        { header: 'GST Slab', width: isSmall ? 46 : 62, align: 'left' as const },
+        { header: 'Taxable', width: isSmall ? 70 : 100, align: 'right' as const },
+        { header: 'CGST', width: isSmall ? 64 : 92, align: 'right' as const },
+        { header: 'SGST', width: isSmall ? 64 : 92, align: 'right' as const },
+        { header: 'IGST', width: isSmall ? 56 : 80, align: 'right' as const },
+        { header: 'Total Tax', width: 0, align: 'right' as const },
+      ];
+      const fixedSum = sCols.slice(0, 5).reduce((sum, c) => sum + c.width, 0);
+      sCols[5].width = Math.max(58, pageW - fixedSum);
+
+      const slabHdrY = doc.y;
+      doc.rect(left, slabHdrY, pageW, 14).fill('#f1f5f9');
+      doc.fillColor('#334155').font('Helvetica-Bold').fontSize(isSmall ? 6.5 : 7.5);
+      let sx = left + 2;
+      sCols.forEach((c) => {
+        doc.text(c.header, sx, slabHdrY + 3, { width: c.width - 4, align: c.align });
+        sx += c.width;
+      });
+      doc.y = slabHdrY + 16;
+
+      doc.font('Helvetica').fontSize(isSmall ? 6.5 : 7.5).fillColor('#0f172a');
+      docData.slabBreakdown.forEach((s) => {
+        const sy = doc.y;
+        const vals = [
+          `${s.gstPercent}%`,
+          s.taxableValue.toFixed(2),
+          s.cgstAmount.toFixed(2),
+          s.sgstAmount.toFixed(2),
+          s.igstAmount.toFixed(2),
+          s.taxAmount.toFixed(2),
+        ];
+        let xPos = left + 2;
+        sCols.forEach((c, idx) => {
+          doc.text(vals[idx], xPos, sy, { width: c.width - 4, align: c.align });
+          xPos += c.width;
+        });
+        doc.y = sy + (isSmall ? 12 : 14);
+        doc.moveTo(left, doc.y - 2).lineTo(left + pageW, doc.y - 2).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+      });
+      doc.moveDown(0.5);
+    }
+
     const sumX = left + pageW * 0.56;
     const labelW = 100;
     const valW = pageW * 0.44 - labelW;

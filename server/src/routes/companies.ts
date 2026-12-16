@@ -51,6 +51,8 @@ const companySchema = z.object({
   email: z.string().optional().default(''),
   signatoryLabel: z.string().optional().default(''),
   logoUrl: z.string().max(1_000_000).optional(),
+  upiId: z.string().trim().optional().default(''),
+  upiName: z.string().trim().optional().default(''),
   invoicePrefix: z.string().optional().default('INV'),
   isActive: z.boolean().optional().default(true),
 });
@@ -226,6 +228,29 @@ router.delete(
 
     await Company.findByIdAndUpdate(companyId, { $set: { nonGstHeader: nextNonGstHeader } });
     res.json({ success: true, nonGstHeader: nextNonGstHeader });
+  }),
+);
+
+router.put(
+  '/active/upi',
+  requirePermission('settings', 'edit'),
+  asyncHandler(async (req, res) => {
+    const companyId = req.companyId;
+    if (!companyId) throw new AppError('No active company selected', 400);
+    const body = z
+      .object({
+        upiId: z.string().trim().max(120).optional().default(''),
+        upiName: z.string().trim().max(120).optional().default(''),
+      })
+      .parse(req.body);
+    const updated = await Company.findByIdAndUpdate(
+      companyId,
+      { $set: { upiId: body.upiId, upiName: body.upiName } },
+      { new: true },
+    ).lean();
+    if (!updated) throw new AppError('Company not found', 404);
+    await logAudit({ req, action: 'UPDATE', module: 'companies', recordId: String(updated._id) });
+    res.json({ success: true, data: updated });
   }),
 );
 

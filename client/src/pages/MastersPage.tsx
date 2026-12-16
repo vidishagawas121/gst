@@ -26,6 +26,8 @@ export const CompanyMasterPage: React.FC = () => {
     phone: '',
     email: '',
     signatoryLabel: '',
+    upiId: '',
+    upiName: '',
     invoicePrefix: 'INV',
   });
 
@@ -74,6 +76,8 @@ export const CompanyMasterPage: React.FC = () => {
                 phone: '',
                 email: '',
                 signatoryLabel: '',
+                upiId: '',
+                upiName: '',
                 invoicePrefix: 'INV',
               });
               setOpen(true);
@@ -101,6 +105,11 @@ export const CompanyMasterPage: React.FC = () => {
                 <p className="text-xs text-slate-700 mt-1">
                   GSTIN: <strong>{c.gstin || 'N/A'}</strong> · State: {c.state} ({c.stateCode})
                 </p>
+                {c.upiId && (
+                  <p className="text-xs text-emerald-700 mt-0.5">
+                    UPI QR ID: <strong>{c.upiId}</strong>
+                  </p>
+                )}
               </div>
               <Button
                 variant="outline"
@@ -166,6 +175,18 @@ export const CompanyMasterPage: React.FC = () => {
           <InputField label="State Code" value={form.stateCode} onChange={(e) => setForm({ ...form, stateCode: e.target.value })} />
           <InputField label="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           <InputField label="Signatory Label" value={form.signatoryLabel} onChange={(e) => setForm({ ...form, signatoryLabel: e.target.value })} />
+          <InputField
+            label="UPI ID (for Invoice QR Code)"
+            placeholder="e.g. yourshop@okaxis"
+            value={form.upiId || ''}
+            onChange={(e) => setForm({ ...form, upiId: e.target.value })}
+          />
+          <InputField
+            label="UPI Payee Name (Optional)"
+            placeholder="e.g. Merchant / Business Name"
+            value={form.upiName || ''}
+            onChange={(e) => setForm({ ...form, upiName: e.target.value })}
+          />
           <div className="sm:col-span-2">
             <InputField label="Bank Details" value={form.bankDetails} onChange={(e) => setForm({ ...form, bankDetails: e.target.value })} />
           </div>

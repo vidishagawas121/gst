@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ChevronUp, Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, Search, Trash2, X, XCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
+import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -635,8 +636,8 @@ export const SalesInvoiceFormPage: React.FC = () => {
     calcPreview?.supplyType === 'INTER_STATE' ||
     Boolean(
       header.stateCode?.trim() &&
-        activeCompany?.stateCode?.trim() &&
-        header.stateCode.trim() !== activeCompany.stateCode.trim(),
+      activeCompany?.stateCode?.trim() &&
+      header.stateCode.trim() !== activeCompany.stateCode.trim(),
     );
   const savedNonGstPresets = activeCompany?.nonGstHeader?.savedHeaders || [];
   const defaultGstAddress = [activeCompany?.addressLine1, activeCompany?.addressLine2].filter(Boolean).join(', ');
@@ -1379,79 +1380,79 @@ export const SalesInvoiceFormPage: React.FC = () => {
               })}
           </div>
 
-        {/* Desktop Line Item Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-xs text-left min-w-[780px]">
-            <thead className="bg-slate-50 border-y border-slate-200 text-slate-600 uppercase">
-              <tr>
-                <th className="py-2 px-2 w-56">{industryProfile.trackInventory ? 'Product' : 'Service'}</th>
-                {isGstBill && <th className="py-2 px-2 w-24">{industryProfile.taxCodeLabel}</th>}
-                <th className="py-2 px-2 w-20">Unit</th>
-                {industryProfile.enableDimensions && (
-                  <>
-                    <th className="py-2 px-2 w-16">SizeA</th>
-                    <th className="py-2 px-2 w-16">SizeB</th>
-                  </>
-                )}
-                {industryProfile.enableBatchExpiry && <th className="py-2 px-2 w-32">Batch / Expiry</th>}
-                {industryProfile.enableSerialImei && <th className="py-2 px-2 w-36">Serial / IMEI</th>}
-                <th className="py-2 px-2 w-16">Qty</th>
-                {industryProfile.enableDimensions && <th className="py-2 px-2 w-20">Sq.Mtr</th>}
-                {industryProfile.enableMrp && <th className="py-2 px-2 w-20">MRP</th>}
-                <th className="py-2 px-2 w-24">Rate</th>
-                <th className="py-2 px-2 w-16">Dis%</th>
-                {isGstBill && <th className="py-2 px-2 w-16">GST%</th>}
-                {isGstBill && !isInterStateBill && (
-                  <>
-                    <th className="py-2 px-2 text-right w-20">CGST</th>
-                    <th className="py-2 px-2 text-right w-20">SGST</th>
-                  </>
-                )}
-                {isGstBill && isInterStateBill && <th className="py-2 px-2 text-right w-24">IGST</th>}
-                <th className="py-2 px-2 text-right w-24">Total</th>
-                <th className="py-2 px-1"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {items.map((row, idx) => {
-                const sq =
-                  row.sizeA > 0 && row.sizeB > 0
-                    ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
-                    : '-';
-                const previewRow = calcPreview?.byRowIdx?.[idx];
-                return (
-                  <tr key={idx}>
-                    <td className="py-2 px-1">
-                      <div className="space-y-1">
-                        <SearchableSelect
-                          compact
-                          dropdownMinWidth={320}
-                          headerAction={
-                            <button
-                              type="button"
-                              onClick={() => openQuickProductModal(idx)}
-                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0f2942] hover:underline cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" /> Add New
-                            </button>
-                          }
-                          placeholder={`Search ${industryProfile.trackInventory ? 'product' : 'service'}...`}
-                          value={row.productId}
-                          onChange={(val) => handleProductSelect(idx, val)}
-                          onAddNew={(typed) => openQuickProductModal(idx, typed)}
-                          addNewLabel={`Add New ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
-                          emptyText={`No matching ${industryProfile.trackInventory ? 'products' : 'services'}`}
-                          options={productOptions}
-                        />
-                        <input
-                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
-                          placeholder="Item description"
-                          value={row.productName}
-                          onChange={(e) => updateItem(idx, 'productName', e.target.value)}
-                        />
-                      </div>
-                    </td>
-                    {isGstBill && (
+          {/* Desktop Line Item Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-xs text-left min-w-[780px]">
+              <thead className="bg-slate-50 border-y border-slate-200 text-slate-600 uppercase">
+                <tr>
+                  <th className="py-2 px-2 w-56">{industryProfile.trackInventory ? 'Product' : 'Service'}</th>
+                  {isGstBill && <th className="py-2 px-2 w-24">{industryProfile.taxCodeLabel}</th>}
+                  <th className="py-2 px-2 w-20">Unit</th>
+                  {industryProfile.enableDimensions && (
+                    <>
+                      <th className="py-2 px-2 w-16">SizeA</th>
+                      <th className="py-2 px-2 w-16">SizeB</th>
+                    </>
+                  )}
+                  {industryProfile.enableBatchExpiry && <th className="py-2 px-2 w-32">Batch / Expiry</th>}
+                  {industryProfile.enableSerialImei && <th className="py-2 px-2 w-36">Serial / IMEI</th>}
+                  <th className="py-2 px-2 w-16">Qty</th>
+                  {industryProfile.enableDimensions && <th className="py-2 px-2 w-20">Sq.Mtr</th>}
+                  {industryProfile.enableMrp && <th className="py-2 px-2 w-20">MRP</th>}
+                  <th className="py-2 px-2 w-24">Rate</th>
+                  <th className="py-2 px-2 w-16">Dis%</th>
+                  {isGstBill && <th className="py-2 px-2 w-16">GST%</th>}
+                  {isGstBill && !isInterStateBill && (
+                    <>
+                      <th className="py-2 px-2 text-right w-20">CGST</th>
+                      <th className="py-2 px-2 text-right w-20">SGST</th>
+                    </>
+                  )}
+                  {isGstBill && isInterStateBill && <th className="py-2 px-2 text-right w-24">IGST</th>}
+                  <th className="py-2 px-2 text-right w-24">Total</th>
+                  <th className="py-2 px-1"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {items.map((row, idx) => {
+                  const sq =
+                    row.sizeA > 0 && row.sizeB > 0
+                      ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
+                      : '-';
+                  const previewRow = calcPreview?.byRowIdx?.[idx];
+                  return (
+                    <tr key={idx}>
+                      <td className="py-2 px-1">
+                        <div className="space-y-1">
+                          <SearchableSelect
+                            compact
+                            dropdownMinWidth={320}
+                            headerAction={
+                              <button
+                                type="button"
+                                onClick={() => openQuickProductModal(idx)}
+                                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0f2942] hover:underline cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" /> Add New
+                              </button>
+                            }
+                            placeholder={`Search ${industryProfile.trackInventory ? 'product' : 'service'}...`}
+                            value={row.productId}
+                            onChange={(val) => handleProductSelect(idx, val)}
+                            onAddNew={(typed) => openQuickProductModal(idx, typed)}
+                            addNewLabel={`Add New ${industryProfile.trackInventory ? 'Product' : 'Service'}`}
+                            emptyText={`No matching ${industryProfile.trackInventory ? 'products' : 'services'}`}
+                            options={productOptions}
+                          />
+                          <input
+                            className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                            placeholder="Item description"
+                            value={row.productName}
+                            onChange={(e) => updateItem(idx, 'productName', e.target.value)}
+                          />
+                        </div>
+                      </td>
+                      {isGstBill && (
                         <td className="py-2 px-1">
                           <input className="w-full px-2 py-1 border border-slate-300 rounded" value={row.hsnCode} onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)} />
                         </td>
@@ -2193,7 +2194,7 @@ export const InvoiceDetailPage: React.FC = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { companies, activeCompanyId, updateCompanyNonGstHeader } = useAuth();
+  const { companies, activeCompanyId, updateCompanyNonGstHeader, updateCompanyUpi } = useAuth();
   const company = companies.find((c) => c._id === activeCompanyId);
 
   const [paperSize, setPaperSize] = useState<'A4' | 'A5' | '80MM' | '58MM'>('A4');
@@ -2204,6 +2205,7 @@ export const InvoiceDetailPage: React.FC = () => {
     showConsignee: boolean;
     showBank: boolean;
     showCompany: boolean;
+    showQr: boolean;
     customCompanyName: string | null;
     customCompanyAddress: string | null;
     customLogo: string | null;
@@ -2214,10 +2216,15 @@ export const InvoiceDetailPage: React.FC = () => {
     showConsignee: true,
     showBank: true,
     showCompany: true,
+    showQr: Boolean(company?.upiId),
     customCompanyName: null,
     customCompanyAddress: null,
     customLogo: null,
   });
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [upiModal, setUpiModal] = useState(false);
+  const [upiDraft, setUpiDraft] = useState({ upiId: company?.upiId || '', upiName: company?.upiName || '' });
+  const [upiErr, setUpiErr] = useState('');
   const [printSaveState, setPrintSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const loadedInvIdRef = useRef<string>('');
   const dirtyPrintRef = useRef(false);
@@ -2257,6 +2264,7 @@ export const InvoiceDetailPage: React.FC = () => {
         typeof saved.showCompany === 'boolean'
           ? saved.showCompany
           : gstOn || Boolean((savedCustomName || '').trim()),
+      showQr: typeof saved.showQr === 'boolean' ? saved.showQr : Boolean(company?.upiId),
       customCompanyName: savedCustomName,
       customCompanyAddress:
         saved.customCompanyAddress !== undefined ? saved.customCompanyAddress : null,
@@ -2328,6 +2336,7 @@ export const InvoiceDetailPage: React.FC = () => {
       showConsignee: String(printCfg.showConsignee),
       showSize: String(printCfg.showSize),
       showCompany: String(printCfg.showCompany),
+      showQr: String(printCfg.showQr),
       ...(printCfg.customCompanyName !== null
         ? { customCompanyName: printCfg.customCompanyName.trim() }
         : {}),
@@ -2410,6 +2419,7 @@ export const InvoiceDetailPage: React.FC = () => {
         showConsignee: printCfg.showConsignee,
         showSize: printCfg.showSize,
         showCompany: printCfg.showCompany,
+        showQr: printCfg.showQr,
         ...(printCfg.customCompanyName !== null
           ? { customCompanyName: printCfg.customCompanyName.trim() }
           : {}),
@@ -2474,6 +2484,53 @@ export const InvoiceDetailPage: React.FC = () => {
     },
     onError: (err: any) => {
       setWaErr(err?.response?.data?.message || 'Failed to prepare WhatsApp PDF');
+    },
+  });
+
+  const effectiveUpiId = (company?.upiId || '').trim();
+  const qrPayableAmount =
+    inv && typeof inv.balanceAmount === 'number' && inv.balanceAmount > 0
+      ? inv.balanceAmount
+      : inv?.grandTotal || 0;
+  const effectiveUpiName =
+    (company?.upiName || '').trim() || displayCompanyName.trim() || company?.name || 'Merchant';
+
+  useEffect(() => {
+    let active = true;
+    if (!inv || !printCfg.showQr || !effectiveUpiId || !(qrPayableAmount > 0)) {
+      setQrDataUrl('');
+      return () => {
+        active = false;
+      };
+    }
+    const upiUri = `upi://pay?pa=${encodeURIComponent(effectiveUpiId)}&pn=${encodeURIComponent(effectiveUpiName)}&am=${qrPayableAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill ${inv.invoiceNumber}`)}`;
+    QRCode.toDataURL(upiUri, { width: 180, margin: 1 })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [inv, printCfg.showQr, effectiveUpiId, effectiveUpiName, qrPayableAmount]);
+
+  const saveUpiMut = useMutation({
+    mutationFn: async () => {
+      setUpiErr('');
+      return api.put('/companies/active/upi', upiDraft);
+    },
+    onSuccess: (res) => {
+      if (company?._id) {
+        updateCompanyUpi(company._id, res.data?.data?.upiId || upiDraft.upiId.trim(), res.data?.data?.upiName || upiDraft.upiName.trim());
+      }
+      qc.invalidateQueries({ queryKey: ['companies'] });
+      updatePrintCfg((c) => ({ ...c, showQr: Boolean(upiDraft.upiId.trim()) }));
+      setUpiModal(false);
+    },
+    onError: (err: any) => {
+      setUpiErr(err?.response?.data?.message || 'Failed to save UPI details');
     },
   });
 
@@ -2577,6 +2634,41 @@ export const InvoiceDetailPage: React.FC = () => {
           <input type="checkbox" checked={printCfg.showBank} onChange={(e) => updatePrintCfg((c) => ({ ...c, showBank: e.target.checked }))} />
           Show Bank Details
         </label>
+        {effectiveUpiId ? (
+          <div className="inline-flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={printCfg.showQr}
+                onChange={(e) => updatePrintCfg((c) => ({ ...c, showQr: e.target.checked }))}
+              />
+              Show UPI QR
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setUpiErr('');
+                setUpiDraft({ upiId: company?.upiId || '', upiName: company?.upiName || '' });
+                setUpiModal(true);
+              }}
+              className="text-[11px] font-semibold text-[#0284c7] hover:underline cursor-pointer"
+            >
+              Edit UPI
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setUpiErr('');
+              setUpiDraft({ upiId: '', upiName: '' });
+              setUpiModal(true);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold hover:bg-emerald-100 cursor-pointer"
+          >
+            <QrCode className="w-3.5 h-3.5" /> + Add UPI QR
+          </button>
+        )}
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:ml-auto">
           {inv.billType === 'NON_GST' && (company?.nonGstHeader?.savedHeaders?.length || 0) > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 w-full pb-1">
@@ -3013,17 +3105,77 @@ export const InvoiceDetailPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-10 text-right text-xs">
-          {printCfg.showCompany && displayCompanyName.trim() && (
-            <div className="font-bold">
-              {isCustomCompany
-                ? `For ${displayCompanyName.trim()}`
-                : company?.signatoryLabel || `For ${company?.name}`}
+        <div className="mt-6 pt-4 border-t border-slate-200 flex flex-col sm:flex-row print:flex-row items-start sm:items-end print:items-end justify-between gap-6 text-xs">
+          {printCfg.showQr && qrDataUrl ? (
+            <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
+              <img
+                src={qrDataUrl}
+                alt="UPI Payment QR"
+                className="w-20 h-20 object-contain rounded bg-white p-1 border border-slate-200 shrink-0"
+              />
+              <div className="space-y-0.5">
+                <div className="font-bold text-[#0f2942] flex items-center gap-1">
+                  <QrCode className="w-3.5 h-3.5 text-emerald-600 print:hidden" /> Scan &amp; Pay via UPI
+                </div>
+                <div className="text-[11px] font-mono text-slate-700">{effectiveUpiId}</div>
+                <div className="text-[11px] font-semibold text-slate-900">
+                  {inv.balanceAmount > 0 ? 'Balance Due: ' : 'Amount: '}
+                  {formatINR(qrPayableAmount)}
+                </div>
+                <div className="text-[10px] text-slate-500">GPay · PhonePe · Paytm · Any UPI</div>
+              </div>
             </div>
+          ) : (
+            <div />
           )}
-          <div className="mt-8 text-slate-500">Authorised Signatory</div>
+
+          <div className="text-right ml-auto">
+            {printCfg.showCompany && displayCompanyName.trim() && (
+              <div className="font-bold">
+                {isCustomCompany
+                  ? `For ${displayCompanyName.trim()}`
+                  : company?.signatoryLabel || `For ${company?.name}`}
+              </div>
+            )}
+            <div className="mt-8 text-slate-500">Authorised Signatory</div>
+          </div>
         </div>
       </Card>
+
+      <Modal open={upiModal} onClose={() => setUpiModal(false)} title="Configure UPI Payment QR Code" maxWidth="max-w-md">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveUpiMut.mutate();
+          }}
+          className="space-y-3"
+        >
+          <p className="text-xs text-slate-500">
+            Save your business UPI ID once to display a dynamic Scan &amp; Pay QR code on all your receipts and PDFs.
+          </p>
+          <InputField
+            label="UPI ID (VPA)"
+            placeholder="e.g. yourshop@okaxis or 9876543210@ybl"
+            value={upiDraft.upiId}
+            onChange={(e) => setUpiDraft((prev) => ({ ...prev, upiId: e.target.value }))}
+          />
+          <InputField
+            label="UPI Payee Name (Optional)"
+            placeholder="Defaults to your Business Name"
+            value={upiDraft.upiName}
+            onChange={(e) => setUpiDraft((prev) => ({ ...prev, upiName: e.target.value }))}
+          />
+          {upiErr && <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{upiErr}</div>}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => setUpiModal(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saveUpiMut.isPending}>
+              {saveUpiMut.isPending ? 'Saving...' : 'Save UPI QR Settings'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal open={waModal} onClose={() => setWaModal(false)} title="Send Invoice PDF via WhatsApp" maxWidth="max-w-md">
         <div className="space-y-3">

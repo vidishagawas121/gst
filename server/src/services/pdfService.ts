@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import QRCode from 'qrcode';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -14,6 +15,7 @@ export interface PdfPrintOptions {
   showConsignee?: boolean;
   showSize?: boolean;
   showCompany?: boolean;
+  showQr?: boolean;
   customCompanyName?: string;
   customCompanyAddress?: string;
   customLogo?: string;
@@ -54,6 +56,7 @@ export interface PrintableDocument {
   cartage?: number;
   roundOff: number;
   grandTotal: number;
+  balanceAmount?: number;
   amountInWords: string;
   note?: string;
 }
@@ -68,11 +71,13 @@ export interface CompanyPrintInfo {
   bankDetails?: string;
   signatoryLabel?: string;
   logoUrl?: string;
+  upiId?: string;
+  upiName?: string;
 }
 
 export type PaperSizeOption = 'A4' | 'A5' | '80MM' | '58MM';
 
-export function generateDocumentPdfBuffer(
+export async function generateDocumentPdfBuffer(
   docData: PrintableDocument,
   company: CompanyPrintInfo | ICompany | null,
   paperSize: PaperSizeOption = 'A4',
@@ -115,11 +120,32 @@ export function generateDocumentPdfBuffer(
     }
   }
 
+  const upiId = (company && 'upiId' in company ? company.upiId : '')?.trim() || '';
+  const showQr = printOptions?.showQr ?? Boolean(upiId);
+  const qrAmount =
+    typeof docData.balanceAmount === 'number' && docData.balanceAmount > 0
+      ? docData.balanceAmount
+      : docData.grandTotal;
+  const upiPayeeName =
+    (company && 'upiName' in company ? company.upiName : '')?.trim() ||
+    effectiveCompanyName ||
+    company?.name ||
+    'Merchant';
+  let qrBuf: Buffer | null = null;
+  if (showQr && upiId && qrAmount > 0) {
+    const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiPayeeName)}&am=${qrAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill ${docData.docNumber}`)}`;
+    try {
+      qrBuf = await QRCode.toBuffer(upiUri, { type: 'png', width: 160, margin: 1 });
+    } catch {
+      qrBuf = null;
+    }
+  }
+
   if (paperSize === '80MM' || paperSize === '58MM') {
     const receiptWidth = paperSize === '58MM' ? 164 : 226;
     return new Promise((resolve, reject) => {
       const doc = new PDFDocument({
-        size: [receiptWidth, Math.max(360, 260 + docData.items.length * 26)],
+        size: [receiptWidth, Math.max(qrBuf ? 470 : 360, (qrBuf ? 370 : 260) + docData.items.length * 26)],
         margin: 10,
       });
       const chunks: Buffer[] = [];
@@ -175,6 +201,17 @@ export function generateDocumentPdfBuffer(
         if (docData.igstTotal > 0) doc.text(`IGST: INR ${docData.igstTotal.toFixed(2)}`, { width: w, align: 'right' });
       }
       doc.font('Helvetica-Bold').fontSize(9).text(`TOTAL: INR ${docData.grandTotal.toFixed(2)}`, { width: w, align: 'right' });
+      if (qrBuf) {
+        const qrSize = paperSize === '58MM' ? 68 : 82;
+        doc.moveDown(0.5);
+        doc.font('Helvetica-Bold').fontSize(7).text('SCAN & PAY VIA UPI', { align: 'center', width: w });
+        doc.moveDown(0.2);
+        const qrX = (receiptWidth - qrSize) / 2;
+        doc.image(qrBuf, qrX, doc.y, { fit: [qrSize, qrSize] });
+        doc.y += qrSize + 4;
+        doc.font('Helvetica').fontSize(6.5).text(`UPI: ${upiId}`, { align: 'center', width: w });
+        doc.font('Helvetica-Bold').fontSize(7).text(`Payable: INR ${qrAmount.toFixed(2)}`, { align: 'center', width: w });
+      }
       doc.moveDown(0.4);
       doc.font('Helvetica').fontSize(7).text('Thank you! Visit Again.', { align: 'center', width: w });
       doc.end();
@@ -452,7 +489,25 @@ export function generateDocumentPdfBuffer(
       doc.font('Helvetica').fontSize(isSmall ? 6.5 : 7.5).text(`Note: ${docData.note}`, left);
     }
 
-    doc.moveDown(1.2);
+    doc.moveDown(0.9);
+    const qrSize = isSmall ? 64 : 76;
+    if (qrBuf && doc.y > doc.page.height - 130) {
+      doc.addPage();
+    }
+    const footerStartY = doc.y;
+
+    if (qrBuf) {
+      doc.font('Helvetica-Bold').fontSize(isSmall ? 7 : 8).fillColor('#0f2942').text('Scan & Pay via UPI', left, footerStartY);
+      const qrImgY = footerStartY + 12;
+      doc.image(qrBuf, left, qrImgY, { fit: [qrSize, qrSize] });
+      const infoX = left + qrSize + 10;
+      const infoW = pageW * 0.54 - qrSize - 10;
+      doc.font('Helvetica-Bold').fontSize(isSmall ? 6.5 : 7.5).fillColor('#0f172a').text(`UPI ID: ${upiId}`, infoX, qrImgY + 8, { width: infoW });
+      doc.font('Helvetica').fontSize(isSmall ? 6.5 : 7.5).fillColor('#334155').text(`Payable: INR ${qrAmount.toFixed(2)}`, infoX, qrImgY + 20, { width: infoW });
+      doc.font('Helvetica').fontSize(isSmall ? 6 : 6.5).fillColor('#64748b').text('GPay · PhonePe · Paytm · Any UPI', infoX, qrImgY + 32, { width: infoW });
+    }
+
+    const signY = qrBuf ? footerStartY + 18 : footerStartY;
     if (showCompany && effectiveCompanyName) {
       const signText = isCustomName
         ? `For ${customCompanyName}`
@@ -460,12 +515,13 @@ export function generateDocumentPdfBuffer(
       doc
         .font('Helvetica-Bold')
         .fontSize(isSmall ? 7 : 8)
-        .text(signText, left, doc.y, {
+        .fillColor('#0f172a')
+        .text(signText, left, signY, {
           width: pageW,
           align: 'right',
         });
     }
-    doc.font('Helvetica').fontSize(isSmall ? 7 : 8).text('Authorised Signatory', left, doc.y + 18, { width: pageW, align: 'right' });
+    doc.font('Helvetica').fontSize(isSmall ? 7 : 8).fillColor('#475569').text('Authorised Signatory', left, (qrBuf ? signY + 24 : doc.y + 18), { width: pageW, align: 'right' });
 
     doc.end();
   });

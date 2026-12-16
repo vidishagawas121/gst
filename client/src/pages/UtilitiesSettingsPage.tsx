@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, RotateCcw, Shield, Upload } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { formatDateIN } from '../lib/format';
 import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } from '../components/UI';
 
@@ -404,7 +405,9 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
 // ================= APPLICATION SETTINGS =================
 export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | 'print' | 'notifications' }> = ({ section }) => {
   const qc = useQueryClient();
+  const { activeCompany, updateCompanyUpi } = useAuth();
   const [form, setForm] = useState<any>(null);
+  const [upiForm, setUpiForm] = useState({ upiId: activeCompany?.upiId || '', upiName: activeCompany?.upiName || '' });
   const [savedMsg, setSavedMsg] = useState('');
 
   const { data } = useQuery({
@@ -416,11 +419,30 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
     if (data) setForm(data);
   }, [data]);
 
+  useEffect(() => {
+    if (activeCompany) {
+      setUpiForm({
+        upiId: activeCompany.upiId || '',
+        upiName: activeCompany.upiName || '',
+      });
+    }
+  }, [activeCompany]);
+
   const saveMut = useMutation({
-    mutationFn: async () => api.put('/companies/settings/active', form),
+    mutationFn: async () => {
+      const settingsRes = await api.put('/companies/settings/active', form);
+      if (section === 'print') {
+        await api.put('/companies/active/upi', upiForm);
+      }
+      return settingsRes;
+    },
     onSuccess: () => {
+      if (section === 'print' && activeCompany?._id) {
+        updateCompanyUpi(activeCompany._id, upiForm.upiId.trim(), upiForm.upiName.trim());
+      }
       setSavedMsg('Settings saved successfully.');
       qc.invalidateQueries({ queryKey: ['active-settings'] });
+      qc.invalidateQueries({ queryKey: ['companies'] });
     },
   });
 
@@ -503,6 +525,30 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
               value={form.printSettings?.footerNote || ''}
               onChange={(e) => setForm({ ...form, printSettings: { ...form.printSettings, footerNote: e.target.value } })}
             />
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-[#0f2942]">
+                  Dynamic UPI QR Code on Invoices &amp; PDFs
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Enter your shop UPI ID once to automatically print a Scan &amp; Pay QR code pre-filled with the exact bill amount.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <InputField
+                  label="UPI ID (VPA)"
+                  placeholder="e.g. myshop@okaxis or 9876543210@ybl"
+                  value={upiForm.upiId}
+                  onChange={(e) => setUpiForm((prev) => ({ ...prev, upiId: e.target.value }))}
+                />
+                <InputField
+                  label="UPI Payee Name (Optional)"
+                  placeholder="Defaults to your Business Name"
+                  value={upiForm.upiName}
+                  onChange={(e) => setUpiForm((prev) => ({ ...prev, upiName: e.target.value }))}
+                />
+              </div>
+            </div>
           </>
         )}
         {section === 'notifications' && (

@@ -41,6 +41,8 @@ export interface CompanyInfo {
   bankDetails?: string;
   signatoryLabel?: string;
   logoUrl?: string;
+  upiId?: string;
+  upiName?: string;
   nonGstHeader?: NonGstHeaderConfig;
 }
 
@@ -78,6 +80,7 @@ interface AuthContextType {
   setActiveFy: (fyId: string) => void;
   updateCompanyLogo: (companyId: string, logoUrl: string) => void;
   updateCompanyNonGstHeader: (companyId: string, nonGstHeader: NonGstHeaderConfig) => void;
+  updateCompanyUpi: (companyId: string, upiId: string, upiName: string) => void;
   refreshSession: () => Promise<void>;
   hasPermission: (module: string, action?: string) => boolean;
 }
@@ -282,6 +285,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const updateCompanyUpi = (companyId: string, upiId: string, upiName: string) => {
+    setCompanies((prev) => {
+      const next = prev.map((c) => (c._id === companyId ? { ...c, upiId, upiName } : c));
+      const token = localStorage.getItem('erp_token');
+      if (token && user) writeSessionCache(token, user, next, financialYears);
+      return next;
+    });
+  };
+
   const hasPermission = (module: string, action = 'view') => {
     if (!user?.role) return false;
     if (user.role.name === 'Super Admin') return true;
@@ -310,6 +322,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveFy,
         updateCompanyLogo,
         updateCompanyNonGstHeader,
+        updateCompanyUpi,
         refreshSession,
         hasPermission,
       }}

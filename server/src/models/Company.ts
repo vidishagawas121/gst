@@ -28,6 +28,8 @@ export interface ICompany extends Document {
   email?: string;
   signatoryLabel?: string;
   logoUrl?: string;
+  upiId?: string;
+  upiName?: string;
   nonGstHeader?: NonGstHeaderConfig;
   invoicePrefix?: string;
   isActive: boolean;
@@ -55,6 +57,8 @@ const CompanySchema = new Schema<ICompany>(
     email: { type: String, default: '' },
     signatoryLabel: { type: String, default: '' },
     logoUrl: { type: String, default: '' },
+    upiId: { type: String, default: '', trim: true },
+    upiName: { type: String, default: '', trim: true },
     nonGstHeader: {
       companyName: { type: String, default: '' },
       companyAddress: { type: String, default: '' },

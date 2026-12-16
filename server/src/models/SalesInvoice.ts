@@ -24,6 +24,7 @@ export interface ISalesInvoice extends Document {
     showConsignee?: boolean;
     showBank?: boolean;
     showCompany?: boolean;
+    showQr?: boolean;
     customCompanyName?: string | null;
     customCompanyAddress?: string | null;
     customLogo?: string | null;
@@ -110,6 +111,7 @@ const SalesInvoiceSchema = new Schema<ISalesInvoice>(
       showConsignee: { type: Boolean },
       showBank: { type: Boolean },
       showCompany: { type: Boolean },
+      showQr: { type: Boolean },
       customCompanyName: { type: String, default: null },
       customCompanyAddress: { type: String, default: null },
       customLogo: { type: String, default: null },

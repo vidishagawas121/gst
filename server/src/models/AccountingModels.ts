@@ -106,7 +106,7 @@ export interface IPayment extends Document {
   customerId?: Types.ObjectId;
   partyName: string;
   amount: number;
-  paymentMode: 'CASH' | 'BANK' | 'CHEQUE' | 'UPI' | 'NEFT_RTGS';
+  paymentMode: 'CASH' | 'BANK' | 'CHEQUE' | 'UPI' | 'NEFT_RTGS' | 'CARD';
   bankName?: string;
   chequeNo?: string;
   chequeDate?: Date;
@@ -129,7 +129,7 @@ const PaymentSchema = new Schema<IPayment>(
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer' },
     partyName: { type: String, required: true },
     amount: { type: Number, required: true },
-    paymentMode: { type: String, enum: ['CASH', 'BANK', 'CHEQUE', 'UPI', 'NEFT_RTGS'], default: 'CASH' },
+    paymentMode: { type: String, enum: ['CASH', 'BANK', 'CHEQUE', 'UPI', 'NEFT_RTGS', 'CARD'], default: 'CASH' },
     bankName: { type: String, default: '' },
     chequeNo: { type: String, default: '' },
     chequeDate: { type: Date },
@@ -153,7 +153,7 @@ export interface IReceipt extends Document {
   customerId?: Types.ObjectId;
   partyName: string;
   amount: number;
-  paymentMode: 'CASH' | 'BANK' | 'CHEQUE' | 'UPI' | 'NEFT_RTGS';
+  paymentMode: 'CASH' | 'BANK' | 'CHEQUE' | 'UPI' | 'NEFT_RTGS' | 'CARD';
   bankName?: string;
   chequeNo?: string;
   chequeDate?: Date;
@@ -175,7 +175,7 @@ const ReceiptSchema = new Schema<IReceipt>(
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer' },
     partyName: { type: String, required: true },
     amount: { type: Number, required: true },
-    paymentMode: { type: String, enum: ['CASH', 'BANK', 'CHEQUE', 'UPI', 'NEFT_RTGS'], default: 'CASH' },
+    paymentMode: { type: String, enum: ['CASH', 'BANK', 'CHEQUE', 'UPI', 'NEFT_RTGS', 'CARD'], default: 'CASH' },
     bankName: { type: String, default: '' },
     chequeNo: { type: String, default: '' },
     chequeDate: { type: Date },

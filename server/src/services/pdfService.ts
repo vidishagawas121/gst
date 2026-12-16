@@ -33,6 +33,12 @@ export interface PrintableDocument {
   partyState?: string;
   partyStateCode?: string;
   paymentMode?: string;
+  paymentReference?: string;
+  paymentSplits?: Array<{
+    mode: string;
+    amount: number;
+    referenceNo?: string;
+  }>;
   vehicleNo?: string;
   transport?: string;
   site?: string;
@@ -56,6 +62,7 @@ export interface PrintableDocument {
   cartage?: number;
   roundOff: number;
   grandTotal: number;
+  paidAmount?: number;
   balanceAmount?: number;
   amountInWords: string;
   note?: string;
@@ -201,6 +208,18 @@ export async function generateDocumentPdfBuffer(
         if (docData.igstTotal > 0) doc.text(`IGST: INR ${docData.igstTotal.toFixed(2)}`, { width: w, align: 'right' });
       }
       doc.font('Helvetica-Bold').fontSize(9).text(`TOTAL: INR ${docData.grandTotal.toFixed(2)}`, { width: w, align: 'right' });
+      if (docData.paymentSplits && docData.paymentSplits.length > 0) {
+        const splitText = docData.paymentSplits
+          .filter((s) => Number(s.amount) > 0)
+          .map((s) => `${s.mode}: INR ${Number(s.amount).toFixed(2)}`)
+          .join(' | ');
+        if (splitText) doc.font('Helvetica').fontSize(6.5).text(splitText, { width: w, align: 'right' });
+      } else if (docData.paymentMode) {
+        doc.font('Helvetica').fontSize(6.5).text(`Mode: ${docData.paymentMode}${docData.paymentReference ? ` (${docData.paymentReference})` : ''}`, { width: w, align: 'right' });
+      }
+      if (typeof docData.balanceAmount === 'number' && docData.balanceAmount > 0) {
+        doc.font('Helvetica-Bold').fontSize(7).text(`Balance Due: INR ${docData.balanceAmount.toFixed(2)}`, { width: w, align: 'right' });
+      }
       if (qrBuf) {
         const qrSize = paperSize === '58MM' ? 68 : 82;
         doc.moveDown(0.5);
@@ -317,7 +336,13 @@ export async function generateDocumentPdfBuffer(
     const rightX = left + pageW * 0.56;
     doc.font('Helvetica-Bold').text(`No: ${docData.docNumber}`, rightX, metaY);
     doc.font('Helvetica').text(`Date: ${new Date(docData.docDate).toLocaleDateString('en-IN')}`, rightX, doc.y + 2);
-    if (docData.paymentMode) doc.text(`Mode: ${docData.paymentMode}`, rightX, doc.y + 2);
+    if (docData.paymentMode) {
+      doc.text(
+        `Mode: ${docData.paymentMode}${docData.paymentReference ? ` (${docData.paymentReference})` : ''}`,
+        rightX,
+        doc.y + 2,
+      );
+    }
     if (docData.vehicleNo) doc.text(`Vehicle: ${docData.vehicleNo}`, rightX, doc.y + 2);
     if (docData.transport) doc.text(`Transport: ${docData.transport}`, rightX, doc.y + 2);
     if (docData.site) doc.text(`Site: ${docData.site}`, rightX, doc.y + 2);
@@ -472,6 +497,21 @@ export async function generateDocumentPdfBuffer(
     if (docData.cartage) addSummaryRow('Cartage / Freight:', docData.cartage);
     if (docData.roundOff) addSummaryRow('Round Off:', docData.roundOff);
     addSummaryRow('Grand Total:', docData.grandTotal, true);
+    if (typeof docData.paidAmount === 'number' && docData.paidAmount > 0 && docData.paidAmount < docData.grandTotal) {
+      addSummaryRow('Paid Amount:', docData.paidAmount);
+      addSummaryRow('Balance Due:', docData.balanceAmount ?? Math.max(0, docData.grandTotal - docData.paidAmount), true);
+    }
+
+    if (docData.paymentSplits && docData.paymentSplits.length > 0) {
+      doc.moveDown(0.3);
+      const splitParts = docData.paymentSplits
+        .filter((s) => Number(s.amount) > 0)
+        .map((s) => `${s.mode}: INR ${Number(s.amount).toFixed(2)}${s.referenceNo ? ` (${s.referenceNo})` : ''}`)
+        .join('  |  ');
+      if (splitParts) {
+        doc.font('Helvetica').fontSize(isSmall ? 6.5 : 7.5).text(`Payment Split: ${splitParts}`, left, doc.y, { width: pageW });
+      }
+    }
 
     doc.moveDown(0.4);
     doc

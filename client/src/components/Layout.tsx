@@ -20,6 +20,8 @@ import {
   Building2,
   Calendar,
   ImagePlus,
+  Plus,
+  Smartphone,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -220,6 +222,49 @@ export const Layout: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [showIosTip, setShowIosTip] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true
+      : false,
+  );
+  const isIos =
+    typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+      setShowIosTip(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (installPrompt) {
+      installPrompt.prompt();
+      const choice = await installPrompt.userChoice.catch(() => null);
+      if (choice?.outcome === 'accepted') {
+        setInstallPrompt(null);
+      }
+      return;
+    }
+    if (isIos) {
+      setShowIosTip((v) => !v);
+    }
+  };
+
+  const canShowInstall = !isStandalone && (Boolean(installPrompt) || isIos);
 
   const { data: searchData } = useQuery({
     queryKey: ['global-search', searchQuery],
@@ -437,13 +482,27 @@ export const Layout: React.FC = () => {
         </nav>
 
         {!collapsed && (
-          <div className="p-3 border-t border-white/10 text-[11px] text-slate-300 flex items-center justify-between shrink-0">
-            <span className="truncate">
-              {user?.fullName === 'System Administrator' ? activeCompany?.name || 'Business Owner' : user?.fullName}
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">
-              {user?.role?.name === 'Super Admin' || user?.role?.name === 'Company Admin' ? 'Admin' : user?.role?.name}
-            </span>
+          <div className="p-3 border-t border-white/10 space-y-2 shrink-0">
+            {canShowInstall && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  handleInstallApp();
+                }}
+                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-semibold cursor-pointer transition"
+              >
+                <Smartphone className="w-3.5 h-3.5" /> Install App on Phone
+              </button>
+            )}
+            <div className="text-[11px] text-slate-300 flex items-center justify-between">
+              <span className="truncate">
+                {user?.fullName === 'System Administrator' ? activeCompany?.name || 'Business Owner' : user?.fullName}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">
+                {user?.role?.name === 'Super Admin' || user?.role?.name === 'Company Admin' ? 'Admin' : user?.role?.name}
+              </span>
+            </div>
           </div>
         )}
       </aside>
@@ -612,6 +671,17 @@ export const Layout: React.FC = () => {
               )}
             </div>
 
+            {canShowInstall && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                title="Install SmartGST App"
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0f2942] hover:bg-[#173a5e] text-white text-xs font-semibold cursor-pointer transition shadow-2xs"
+              >
+                <Smartphone className="w-3.5 h-3.5" /> Install App
+              </button>
+            )}
+
             <button
               onClick={logout}
               className="p-2 rounded-lg hover:bg-red-50 text-slate-600 hover:text-red-600"
@@ -622,11 +692,92 @@ export const Layout: React.FC = () => {
           </div>
         </header>
 
+        {showIosTip && (
+          <div className="no-print bg-sky-50 border-b border-sky-200 px-3 py-2 flex items-center justify-between gap-2 text-xs text-sky-900">
+            <span>
+              To install on iPhone/iPad: tap the Safari <strong>Share</strong> icon and choose{' '}
+              <strong>Add to Home Screen</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowIosTip(false)}
+              className="p-1 text-sky-700 hover:bg-sky-100 rounded cursor-pointer"
+              aria-label="Dismiss install tip"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Page Content */}
-        <main className="flex-1 p-3 sm:p-4 md:p-6 max-w-[1600px] w-full mx-auto min-w-0">
+        <main className="flex-1 p-3 sm:p-4 md:p-6 pb-24 lg:pb-6 max-w-[1600px] w-full mx-auto min-w-0">
           <Outlet />
         </main>
       </div>
+
+      {/* Mobile Bottom Action Bar (Vyapar-style one-thumb navigation) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,41,66,0.08)]"
+      >
+        <div className="grid grid-cols-5 items-center h-16 px-1 max-w-lg mx-auto">
+          <Link
+            to="/"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition ${
+              location.pathname === '/' ? 'text-[#0f2942] font-bold' : 'text-slate-500'
+            }`}
+          >
+            <LayoutDashboard className="w-5 h-5" />
+            <span>Home</span>
+          </Link>
+
+          <Link
+            to="/masters/customers"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition ${
+              location.pathname.startsWith('/masters/customers') || location.pathname.startsWith('/accounts/outstanding')
+                ? 'text-[#0f2942] font-bold'
+                : 'text-slate-500'
+            }`}
+          >
+            <Users className="w-5 h-5" />
+            <span>Parties</span>
+          </Link>
+
+          <Link
+            to="/sales/new"
+            className="flex flex-col items-center justify-center -mt-4"
+            aria-label="New Sales Bill"
+          >
+            <span className="w-12 h-12 rounded-full bg-gradient-to-tr from-[#0f2942] to-[#0284c7] text-white flex items-center justify-center shadow-lg ring-4 ring-white">
+              <Plus className="w-6 h-6" />
+            </span>
+            <span className="text-[10px] font-bold text-[#0f2942] mt-0.5">+ Bill</span>
+          </Link>
+
+          <Link
+            to="/masters/products"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition ${
+              location.pathname.startsWith('/masters/products') || location.pathname.startsWith('/inventory')
+                ? 'text-[#0f2942] font-bold'
+                : 'text-slate-500'
+            }`}
+          >
+            <Package className="w-5 h-5" />
+            <span>Items</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen((o) => !o)}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition ${
+              mobileOpen ? 'text-[#0f2942] font-bold' : 'text-slate-500'
+            }`}
+          >
+            <Menu className="w-5 h-5" />
+            <span>Menu</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 };

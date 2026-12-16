@@ -33,6 +33,11 @@ export const SalesInvoiceFormPage: React.FC = () => {
     billType: 'GST' as 'GST' | 'NON_GST',
     showGstInPrint: true,
     paymentMode: 'CREDIT',
+    paymentReference: '',
+    paymentSplits: [
+      { mode: 'CASH', amount: 0, referenceNo: '' },
+      { mode: 'UPI', amount: 0, referenceNo: '' },
+    ],
     salesman: '',
     site: '',
     deliveryAddress: '',
@@ -181,6 +186,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
           ...d,
           invoiceDate: editId ? toInputDate(d.invoiceDate) : toInputDate(),
           dcDate: d.dcDate ? toInputDate(d.dcDate) : '',
+          paymentReference: d.paymentReference || '',
+          paymentSplits:
+            Array.isArray(d.paymentSplits) && d.paymentSplits.length > 0
+              ? d.paymentSplits
+              : [
+                  { mode: 'CASH', amount: 0, referenceNo: '' },
+                  { mode: 'UPI', amount: 0, referenceNo: '' },
+                ],
         });
         setItems(d.items || []);
         if (d.salesman || d.dcNo || d.consigneeName || d.consigneeGstin || d.consigneeAddress) {
@@ -569,6 +582,20 @@ export const SalesInvoiceFormPage: React.FC = () => {
       const hasNonGstHeaderContent = Boolean(
         nonGstHeader.companyName.trim() || nonGstHeader.companyAddress.trim() || nonGstHeader.logoUrl,
       );
+      const isSplitMode = header.paymentMode === 'SPLIT';
+      const cleanedSplits = isSplitMode
+        ? (header.paymentSplits || [])
+            .filter((s: any) => Number(s.amount) > 0)
+            .map((s: any) => ({
+              mode: s.mode,
+              amount: Number(s.amount),
+              referenceNo: (s.referenceNo || '').trim(),
+            }))
+        : [];
+      const grandEst = Number(calcPreview?.grandTotal || 0);
+      if (isSplitMode && cleanedSplits.reduce((sum: number, s: any) => sum + s.amount, 0) > grandEst + 0.01 && grandEst > 0) {
+        throw new Error('Split payment total cannot exceed the invoice Grand Total.');
+      }
       const {
         _id: _ignoredId,
         __v: _ignoredV,
@@ -580,6 +607,8 @@ export const SalesInvoiceFormPage: React.FC = () => {
       } = header;
       const payload = {
         ...cleanHeader,
+        paymentReference: (header.paymentReference || '').trim(),
+        paymentSplits: cleanedSplits,
         customerName: header.customerName.trim(),
         customerId: header.customerId || undefined,
         dcDate: header.dcDate || undefined,
@@ -712,18 +741,21 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 className="bg-transparent text-white text-xs font-medium focus:outline-none [color-scheme:dark]"
               />
             </div>
-            <div className="inline-flex rounded-md bg-white/10 border border-white/20 p-0.5">
-              {(['CREDIT', 'CASH'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setHeader({ ...header, paymentMode: mode })}
-                  className={`px-2 py-0.5 text-[11px] font-semibold rounded transition cursor-pointer ${header.paymentMode === mode ? 'bg-white text-[#0f2942]' : 'text-slate-200 hover:bg-white/10'
-                    }`}
-                >
-                  {mode}
-                </button>
-              ))}
+            <div className="flex items-center gap-1.5 bg-white text-[#0f2942] rounded-md px-2 py-1 font-semibold">
+              <span className="text-[10px] uppercase tracking-wide text-slate-500">Mode:</span>
+              <select
+                value={header.paymentMode}
+                onChange={(e) => setHeader({ ...header, paymentMode: e.target.value })}
+                className="bg-transparent text-[#0f2942] text-xs font-bold focus:outline-none cursor-pointer"
+              >
+                <option value="CREDIT">CREDIT</option>
+                <option value="CASH">CASH</option>
+                <option value="UPI">UPI</option>
+                <option value="CARD">CARD</option>
+                <option value="BANK">BANK TRANSFER</option>
+                <option value="CHEQUE">CHEQUE</option>
+                <option value="SPLIT">SPLIT PAY</option>
+              </select>
             </div>
           </div>
         </div>
@@ -1559,7 +1591,181 @@ export const SalesInvoiceFormPage: React.FC = () => {
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <InputField label="Cartage / Freight (₹)" type="number" step="0.01" value={header.cartage} onChange={(e) => setHeader({ ...header, cartage: e.target.value })} />
               <InputField label="Extra Discount %" type="number" step="0.1" value={header.headerDiscountPercent} onChange={(e) => setHeader({ ...header, headerDiscountPercent: e.target.value })} />
-              <InputField label="Advance Paid (₹)" type="number" step="0.01" value={header.advance} onChange={(e) => setHeader({ ...header, advance: e.target.value })} />
+              {header.paymentMode === 'CREDIT' ? (
+                <InputField label="Advance Paid (₹)" type="number" step="0.01" value={header.advance} onChange={(e) => setHeader({ ...header, advance: e.target.value })} />
+              ) : header.paymentMode === 'SPLIT' ? (
+                <div className="flex flex-col justify-end text-xs">
+                  <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold text-center">
+                    Split Paid:{' '}
+                    {formatINR(
+                      (header.paymentSplits || []).reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0),
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <InputField
+                  label={`${header.paymentMode} Ref / Txn #`}
+                  placeholder="Optional ref / UTR / cheque #"
+                  value={header.paymentReference || ''}
+                  onChange={(e) => setHeader({ ...header, paymentReference: e.target.value })}
+                />
+              )}
+
+              {/* Payment Mode & Split Payment Selector */}
+              <div className="sm:col-span-3 p-3 bg-white rounded-xl border border-slate-200 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Payment Mode
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { value: 'CREDIT', label: 'Credit' },
+                      { value: 'CASH', label: 'Cash' },
+                      { value: 'UPI', label: 'UPI' },
+                      { value: 'CARD', label: 'Card' },
+                      { value: 'BANK', label: 'Bank' },
+                      { value: 'CHEQUE', label: 'Cheque' },
+                      { value: 'SPLIT', label: 'Split Pay' },
+                    ].map((pm) => {
+                      const active = header.paymentMode === pm.value;
+                      return (
+                        <button
+                          key={pm.value}
+                          type="button"
+                          onClick={() => setHeader({ ...header, paymentMode: pm.value })}
+                          className={`px-2.5 py-1 rounded-md font-semibold border transition cursor-pointer ${
+                            active
+                              ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
+                          }`}
+                        >
+                          {pm.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {header.paymentMode === 'SPLIT' && (() => {
+                  const splits: any[] = header.paymentSplits || [];
+                  const totalBill = Number(calcPreview?.grandTotal || 0);
+                  const splitPaid = splits.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+                  const remCredit = Math.max(0, totalBill - splitPaid);
+                  return (
+                    <div className="space-y-2 pt-2 border-t border-slate-100">
+                      {splits.map((sp, sIdx) => (
+                        <div key={sIdx} className="grid grid-cols-12 gap-1.5 items-center">
+                          <select
+                            value={sp.mode}
+                            onChange={(e) =>
+                              setHeader((h: any) => ({
+                                ...h,
+                                paymentSplits: (h.paymentSplits || []).map((r: any, i: number) =>
+                                  i === sIdx ? { ...r, mode: e.target.value } : r,
+                                ),
+                              }))
+                            }
+                            className="col-span-4 sm:col-span-3 px-2 py-1.5 border border-slate-300 rounded-md bg-white text-xs font-semibold"
+                          >
+                            <option value="CASH">Cash</option>
+                            <option value="UPI">UPI</option>
+                            <option value="CARD">Card</option>
+                            <option value="BANK">Bank Transfer</option>
+                            <option value="CHEQUE">Cheque</option>
+                          </select>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Amount ₹"
+                            value={sp.amount}
+                            onChange={(e) =>
+                              setHeader((h: any) => ({
+                                ...h,
+                                paymentSplits: (h.paymentSplits || []).map((r: any, i: number) =>
+                                  i === sIdx ? { ...r, amount: Number(e.target.value) } : r,
+                                ),
+                              }))
+                            }
+                            className="col-span-4 sm:col-span-3 px-2 py-1.5 border border-slate-300 rounded-md bg-white text-xs font-semibold"
+                          />
+                          <input
+                            placeholder="Ref / Txn #"
+                            value={sp.referenceNo || ''}
+                            onChange={(e) =>
+                              setHeader((h: any) => ({
+                                ...h,
+                                paymentSplits: (h.paymentSplits || []).map((r: any, i: number) =>
+                                  i === sIdx ? { ...r, referenceNo: e.target.value } : r,
+                                ),
+                              }))
+                            }
+                            className="col-span-4 sm:col-span-4 px-2 py-1.5 border border-slate-200 rounded-md bg-white text-xs"
+                          />
+                          <div className="col-span-12 sm:col-span-2 flex items-center justify-end gap-1">
+                            {remCredit > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setHeader((h: any) => ({
+                                    ...h,
+                                    paymentSplits: (h.paymentSplits || []).map((r: any, i: number) =>
+                                      i === sIdx
+                                        ? { ...r, amount: Number((Number(r.amount || 0) + remCredit).toFixed(2)) }
+                                        : r,
+                                    ),
+                                  }))
+                                }
+                                className="px-1.5 py-1 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold hover:bg-sky-100 cursor-pointer"
+                              >
+                                Fill Bal
+                              </button>
+                            )}
+                            {splits.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setHeader((h: any) => ({
+                                    ...h,
+                                    paymentSplits: (h.paymentSplits || []).filter((_: any, i: number) => i !== sIdx),
+                                  }))
+                                }
+                                className="p-1 text-red-500 hover:bg-red-50 rounded cursor-pointer"
+                                aria-label="Remove payment split"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHeader((h: any) => ({
+                              ...h,
+                              paymentSplits: [
+                                ...(h.paymentSplits || []),
+                                { mode: 'CARD', amount: 0, referenceNo: '' },
+                              ],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284c7] hover:underline cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Payment Mode
+                        </button>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="text-emerald-700 font-semibold">Paid: {formatINR(splitPaid)}</span>
+                          <span className={remCredit > 0 ? 'text-amber-700 font-semibold' : 'text-slate-500'}>
+                            {remCredit > 0 ? `Credit Due: ${formatINR(remCredit)}` : 'Settled in Full'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
               <div className="sm:col-span-3">
                 <InputField label="Remarks / Note on Receipt" placeholder="Optional note printed on receipt..." value={header.note} onChange={(e) => setHeader({ ...header, note: e.target.value })} />
               </div>
@@ -2866,7 +3072,10 @@ export const InvoiceDetailPage: React.FC = () => {
             </div>
             <div className="font-bold text-slate-900 mt-1.5">{inv.invoiceNumber}</div>
             <div className="text-xs text-slate-600">Date: {formatDateIN(inv.invoiceDate)}</div>
-            <div className="text-xs text-slate-600">Mode: {inv.paymentMode}</div>
+            <div className="text-xs text-slate-600">
+              Mode: {inv.paymentMode}
+              {inv.paymentReference ? ` (${inv.paymentReference})` : ''}
+            </div>
           </div>
         </div>
 
@@ -3053,6 +3262,15 @@ export const InvoiceDetailPage: React.FC = () => {
               </div>
             )}
             {inv.note && <div className="text-slate-600">Note: {inv.note}</div>}
+            {Array.isArray(inv.paymentSplits) && inv.paymentSplits.length > 0 && (
+              <div className="text-slate-700 pt-1">
+                <strong>Payment Split:</strong>{' '}
+                {inv.paymentSplits
+                  .filter((s: any) => Number(s.amount) > 0)
+                  .map((s: any) => `${s.mode}: ${formatINR(s.amount)}${s.referenceNo ? ` (${s.referenceNo})` : ''}`)
+                  .join(' · ')}
+              </div>
+            )}
           </div>
           <div className="space-y-1 border border-slate-200 p-3 rounded bg-slate-50">
             {printCfg.showGst ? (
@@ -3102,6 +3320,18 @@ export const InvoiceDetailPage: React.FC = () => {
               <span>Grand Total:</span>
               <span>{formatINR(inv.grandTotal)}</span>
             </div>
+            {inv.paidAmount > 0 && inv.paidAmount < inv.grandTotal && (
+              <>
+                <div className="flex justify-between text-emerald-700 font-medium pt-0.5">
+                  <span>Paid Amount:</span>
+                  <span>{formatINR(inv.paidAmount)}</span>
+                </div>
+                <div className="flex justify-between text-rose-700 font-bold">
+                  <span>Balance Due:</span>
+                  <span>{formatINR(inv.balanceAmount)}</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 

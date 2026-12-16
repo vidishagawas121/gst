@@ -212,9 +212,10 @@ export const PaymentReceiptFormPage: React.FC<{ mode: 'payment' | 'receipt' }> =
           <InputField label="Amount (INR) *" type="number" step="0.01" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
           <SelectField label="Mode" value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })}>
             <option value="CASH">CASH</option>
+            <option value="UPI">UPI</option>
+            <option value="CARD">CARD</option>
             <option value="BANK">BANK</option>
             <option value="CHEQUE">CHEQUE</option>
-            <option value="UPI">UPI</option>
             <option value="NEFT_RTGS">NEFT / RTGS</option>
           </SelectField>
           <InputField label="Bank Name" value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} />

@@ -29,7 +29,15 @@ export interface ISalesInvoice extends Document {
     customCompanyAddress?: string | null;
     customLogo?: string | null;
   };
-  paymentMode: 'CASH' | 'CREDIT';
+  paymentMode: 'CASH' | 'CREDIT' | 'UPI' | 'CARD' | 'BANK' | 'CHEQUE' | 'SPLIT';
+  paymentReference?: string;
+  paymentSplits?: Array<{
+    mode: 'CASH' | 'UPI' | 'CARD' | 'BANK' | 'CHEQUE';
+    amount: number;
+    referenceNo?: string;
+    bankName?: string;
+    chequeNo?: string;
+  }>;
   salesman?: string;
   site?: string;
   deliveryAddress?: string;
@@ -116,7 +124,22 @@ const SalesInvoiceSchema = new Schema<ISalesInvoice>(
       customCompanyAddress: { type: String, default: null },
       customLogo: { type: String, default: null },
     },
-    paymentMode: { type: String, enum: ['CASH', 'CREDIT'], default: 'CREDIT' },
+    paymentMode: {
+      type: String,
+      enum: ['CASH', 'CREDIT', 'UPI', 'CARD', 'BANK', 'CHEQUE', 'SPLIT'],
+      default: 'CREDIT',
+    },
+    paymentReference: { type: String, default: '' },
+    paymentSplits: [
+      {
+        _id: false,
+        mode: { type: String, enum: ['CASH', 'UPI', 'CARD', 'BANK', 'CHEQUE'], required: true },
+        amount: { type: Number, required: true },
+        referenceNo: { type: String, default: '' },
+        bankName: { type: String, default: '' },
+        chequeNo: { type: String, default: '' },
+      },
+    ],
     salesman: { type: String, default: '' },
     site: { type: String, default: '' },
     deliveryAddress: { type: String, default: '' },

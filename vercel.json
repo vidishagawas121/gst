@@ -18,7 +18,7 @@
       "destination": "/api/index.ts"
     },
     {
-      "source": "/((?!api/|uploads/|assets/).*)",
+      "source": "/((?!api/|uploads/|assets/|icons/|manifest\\.webmanifest|sw\\.js).*)",
       "destination": "/index.html"
     }
   ]

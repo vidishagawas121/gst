@@ -217,7 +217,20 @@ const salesInvoiceZod = z.object({
   showGstInPrint: z.boolean().nullish().transform((v) => v ?? undefined),
   printConfig: printConfigZod.partial().nullish().transform((v) => v ?? undefined),
   rememberNonGstHeader: z.boolean().optional().default(true),
-  paymentMode: z.enum(['CASH', 'CREDIT']).default('CREDIT'),
+  paymentMode: z.enum(['CASH', 'CREDIT', 'UPI', 'CARD', 'BANK', 'CHEQUE', 'SPLIT']).default('CREDIT'),
+  paymentReference: defStr(''),
+  paymentSplits: z
+    .array(
+      z.object({
+        mode: z.enum(['CASH', 'UPI', 'CARD', 'BANK', 'CHEQUE']),
+        amount: z.coerce.number().min(0),
+        referenceNo: defStr(''),
+        bankName: defStr(''),
+        chequeNo: defStr(''),
+      }),
+    )
+    .nullish()
+    .transform((v) => v ?? []),
   salesman: defStr(''),
   site: defStr(''),
   deliveryAddress: defStr(''),
@@ -257,6 +270,135 @@ async function enrichLineItemsWithProductCost(companyId: Types.ObjectId, items: 
     result.push({ ...item, purchaseRate });
   }
   return result;
+}
+
+function getAssetAccountForMode(mode: string): string {
+  if (mode === 'CASH') return 'Cash-in-Hand';
+  if (mode === 'UPI') return 'Bank / UPI';
+  return 'Bank Account';
+}
+
+function getImmediatePaymentsForInvoice(invoice: any): Array<{
+  mode: 'CASH' | 'UPI' | 'CARD' | 'BANK' | 'CHEQUE';
+  amount: number;
+  referenceNo: string;
+  bankName: string;
+  chequeNo: string;
+}> {
+  const mode = invoice.paymentMode || 'CREDIT';
+  if (mode === 'SPLIT') {
+    return (invoice.paymentSplits || [])
+      .filter((s: any) => Number(s.amount) > 0)
+      .map((s: any) => ({
+        mode: s.mode,
+        amount: round2(Number(s.amount)),
+        referenceNo: s.referenceNo || '',
+        bankName: s.bankName || '',
+        chequeNo: s.chequeNo || '',
+      }));
+  }
+  if (mode === 'CASH' || mode === 'UPI' || mode === 'CARD' || mode === 'BANK' || mode === 'CHEQUE') {
+    return [
+      {
+        mode,
+        amount: round2(invoice.grandTotal || 0),
+        referenceNo: invoice.paymentReference || '',
+        bankName: '',
+        chequeNo: mode === 'CHEQUE' ? invoice.paymentReference || '' : '',
+      },
+    ];
+  }
+  const adv = round2(Math.min(invoice.grandTotal || 0, invoice.advance || 0));
+  if (adv > 0) {
+    return [{ mode: 'CASH', amount: adv, referenceNo: invoice.paymentReference || '', bankName: '', chequeNo: '' }];
+  }
+  return [];
+}
+
+function buildSalesAssetLines(invoice: any, isReversal = false) {
+  const mode = invoice.paymentMode || 'CREDIT';
+  const accountAmounts = new Map<string, number>();
+  const addAcc = (acc: string, amt: number) => {
+    if (amt <= 0) return;
+    accountAmounts.set(acc, round2((accountAmounts.get(acc) || 0) + amt));
+  };
+
+  if (mode === 'SPLIT') {
+    const splits = getImmediatePaymentsForInvoice(invoice);
+    let splitsSum = 0;
+    for (const s of splits) {
+      splitsSum = round2(splitsSum + s.amount);
+      addAcc(getAssetAccountForMode(s.mode), s.amount);
+    }
+    const rem = round2(Math.max(0, (invoice.grandTotal || 0) - splitsSum));
+    if (rem > 0) addAcc(`Customer: ${invoice.customerName}`, rem);
+  } else if (mode === 'CASH' || mode === 'UPI' || mode === 'CARD' || mode === 'BANK' || mode === 'CHEQUE') {
+    addAcc(getAssetAccountForMode(mode), round2(invoice.grandTotal || 0));
+  } else {
+    addAcc(`Customer: ${invoice.customerName}`, round2(invoice.grandTotal || 0));
+  }
+
+  return Array.from(accountAmounts.entries()).map(([accountName, amt]) => ({
+    accountName,
+    accountType: 'ASSET' as const,
+    debit: isReversal ? 0 : amt,
+    credit: isReversal ? amt : 0,
+  }));
+}
+
+function resolvePaidAndSplitsForSave(params: {
+  status: string;
+  paymentMode: string;
+  grandTotal: number;
+  advance: number;
+  paymentSplits?: Array<{
+    mode: 'CASH' | 'UPI' | 'CARD' | 'BANK' | 'CHEQUE';
+    amount: number;
+    referenceNo?: string;
+    bankName?: string;
+    chequeNo?: string;
+  }>;
+}) {
+  const normalizedSplits = (params.paymentSplits || [])
+    .filter((s) => Number(s.amount) > 0)
+    .map((s) => ({
+      mode: s.mode,
+      amount: round2(Number(s.amount)),
+      referenceNo: s.referenceNo || '',
+      bankName: s.bankName || '',
+      chequeNo: s.chequeNo || '',
+    }));
+
+  if (params.paymentMode === 'SPLIT') {
+    const splitsTotal = round2(normalizedSplits.reduce((s, r) => s + r.amount, 0));
+    if (splitsTotal > params.grandTotal + 0.01) {
+      throw new AppError('Split payment total cannot exceed the invoice Grand Total', 400);
+    }
+    const paidAmount = params.status === 'FINALIZED' ? Math.min(params.grandTotal, splitsTotal) : 0;
+    return {
+      normalizedSplits,
+      paidAmount,
+      balanceAmount: round2(Math.max(0, params.grandTotal - paidAmount)),
+    };
+  }
+
+  const isImmediateFull =
+    params.paymentMode === 'CASH' ||
+    params.paymentMode === 'UPI' ||
+    params.paymentMode === 'CARD' ||
+    params.paymentMode === 'BANK' ||
+    params.paymentMode === 'CHEQUE';
+  const paidAmount =
+    params.status === 'FINALIZED'
+      ? isImmediateFull
+        ? params.grandTotal
+        : Math.min(params.grandTotal, params.advance || 0)
+      : 0;
+  return {
+    normalizedSplits: [],
+    paidAmount,
+    balanceAmount: round2(Math.max(0, params.grandTotal - paidAmount)),
+  };
 }
 
 async function finalizeSalesEffects(params: {
@@ -331,10 +473,9 @@ async function finalizeSalesEffects(params: {
     session: params.session,
   });
 
-  // If CASH or advance paid immediately, also record Cr receipt
-  const immediatePaid =
-    invoice.paymentMode === 'CASH' ? invoice.grandTotal : Math.min(invoice.grandTotal, invoice.advance || 0);
-  if (immediatePaid > 0) {
+  // Record immediate receipts (for Cash/UPI/Card/Bank/Cheque, Split modes, or Credit advance)
+  const immediatePayments = getImmediatePaymentsForInvoice(invoice);
+  for (const pm of immediatePayments) {
     const { formattedNumber: recNo } = await getNextSequence(
       params.companyId,
       params.financialYearId,
@@ -351,11 +492,14 @@ async function finalizeSalesEffects(params: {
           receiptDate: invoice.invoiceDate,
           customerId: invoice.customerId,
           partyName: invoice.customerName,
-          amount: immediatePaid,
-          paymentMode: 'CASH',
+          amount: pm.amount,
+          paymentMode: pm.mode,
+          bankName: pm.bankName,
+          chequeNo: pm.chequeNo,
+          referenceNo: pm.referenceNo,
           salesInvoiceId: invoice._id,
           site: invoice.site,
-          narration: `Receipt against ${invoice.invoiceNumber}`,
+          narration: `Receipt (${pm.mode}) against ${invoice.invoiceNumber}`,
           createdBy: params.userId,
         },
       ],
@@ -369,20 +513,22 @@ async function finalizeSalesEffects(params: {
       customerName: invoice.customerName,
       date: invoice.invoiceDate,
       entryType: 'Cr',
-      amount: immediatePaid,
+      amount: pm.amount,
       referenceType: 'RECEIPT',
       referenceId: invoice._id,
       referenceNo: recNo,
-      paymentMode: 'CASH',
+      paymentMode: pm.mode,
       site: invoice.site,
-      narration: `Payment received against ${invoice.invoiceNumber}`,
+      bankName: pm.bankName,
+      chequeNo: pm.chequeNo,
+      narration: `Payment (${pm.mode}) received against ${invoice.invoiceNumber}`,
       userId: params.userId,
       session: params.session,
     });
   }
 
   // 3. Balanced accounting journal entry
-  const receivableAcc = invoice.paymentMode === 'CASH' ? 'Cash-in-Hand' : `Customer: ${invoice.customerName}`;
+  const assetDebitLines = buildSalesAssetLines(invoice, false);
   await recordBalancedJournal({
     companyId: params.companyId,
     financialYearId: params.financialYearId,
@@ -391,7 +537,7 @@ async function finalizeSalesEffects(params: {
     sourceId: invoice._id,
     narration: `Sales Invoice ${invoice.invoiceNumber} - ${invoice.customerName}`,
     lines: [
-      { accountName: receivableAcc, accountType: 'ASSET', debit: invoice.grandTotal, credit: 0 },
+      ...assetDebitLines,
       {
         accountName: 'Sales Revenue',
         accountType: 'INCOME',
@@ -645,12 +791,13 @@ router.post(
         session,
       );
 
-      const paidAmount =
-        body.status === 'FINALIZED'
-          ? body.paymentMode === 'CASH'
-            ? calc.grandTotal
-            : Math.min(calc.grandTotal, body.advance || 0)
-          : 0;
+      const { normalizedSplits, paidAmount, balanceAmount } = resolvePaidAndSplitsForSave({
+        status: body.status,
+        paymentMode: body.paymentMode,
+        grandTotal: calc.grandTotal,
+        advance: body.advance || 0,
+        paymentSplits: body.paymentSplits,
+      });
 
       const [inv] = await SalesInvoice.create(
         [
@@ -672,6 +819,8 @@ router.post(
             showGstInPrint: body.showGstInPrint ?? !isNonGst,
             ...(resolvedPrintConfig ? { printConfig: resolvedPrintConfig } : {}),
             paymentMode: body.paymentMode,
+            paymentReference: body.paymentReference,
+            paymentSplits: normalizedSplits,
             salesman: body.salesman,
             site: body.site,
             deliveryAddress: body.deliveryAddress,
@@ -822,15 +971,17 @@ router.put(
     });
 
     const updateResult = await runWithTransaction(async (session) => {
-      const paidAmount =
-        body.status === 'FINALIZED'
-          ? body.paymentMode === 'CASH'
-            ? calc.grandTotal
-            : Math.min(calc.grandTotal, body.advance || 0)
-          : 0;
+      const { normalizedSplits, paidAmount, balanceAmount } = resolvePaidAndSplitsForSave({
+        status: body.status,
+        paymentMode: body.paymentMode,
+        grandTotal: calc.grandTotal,
+        advance: body.advance || 0,
+        paymentSplits: body.paymentSplits,
+      });
 
       Object.assign(existing, {
         ...body,
+        paymentSplits: normalizedSplits,
         ...(resolvedPrintConfig ? { printConfig: resolvedPrintConfig } : {}),
         showGstInPrint: body.showGstInPrint ?? !isNonGst,
         invoiceDate: body.invoiceDate ? new Date(body.invoiceDate) : existing.invoiceDate,
@@ -850,7 +1001,7 @@ router.put(
         grandTotal: calc.grandTotal,
         advance: calc.advance,
         paidAmount,
-        balanceAmount: round2(calc.grandTotal - paidAmount),
+        balanceAmount,
         estimatedProfit: calc.estimatedProfit,
         amountInWords: numberToWordsINR(calc.grandTotal),
       });
@@ -943,8 +1094,7 @@ router.post(
           session,
         });
 
-        const receivableAcc =
-          invoice.paymentMode === 'CASH' ? 'Cash-in-Hand' : `Customer: ${invoice.customerName}`;
+        const assetCreditLines = buildSalesAssetLines(invoice, true);
         await recordBalancedJournal({
           companyId: req.companyId!,
           financialYearId: req.financialYearId!,
@@ -962,7 +1112,7 @@ router.post(
             { accountName: 'Output CGST', accountType: 'TAX', debit: invoice.cgstTotal, credit: 0 },
             { accountName: 'Output SGST', accountType: 'TAX', debit: invoice.sgstTotal, credit: 0 },
             { accountName: 'Output IGST', accountType: 'TAX', debit: invoice.igstTotal, credit: 0 },
-            { accountName: receivableAcc, accountType: 'ASSET', debit: 0, credit: invoice.grandTotal },
+            ...assetCreditLines,
           ],
           userId: new Types.ObjectId(req.user!.userId),
           session,
@@ -1055,6 +1205,8 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
       partyState: inv.state,
       partyStateCode: inv.stateCode,
       paymentMode: inv.paymentMode,
+      paymentReference: inv.paymentReference,
+      paymentSplits: inv.paymentSplits,
       vehicleNo: inv.vehicleNo,
       transport: inv.transport,
       site: inv.site,
@@ -1070,6 +1222,7 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
       cartage: inv.cartage,
       roundOff: inv.roundOff,
       grandTotal: inv.grandTotal,
+      paidAmount: inv.paidAmount,
       balanceAmount: inv.balanceAmount,
       amountInWords: inv.amountInWords || numberToWordsINR(inv.grandTotal),
       note: inv.note,

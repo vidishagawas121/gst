@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronUp, Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
-import { formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
+import { buildUpiPaymentUri, formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField } from '../components/UI';
 
@@ -2693,24 +2693,32 @@ export const InvoiceDetailPage: React.FC = () => {
     },
   });
 
-  const effectiveUpiId = (company?.upiId || '').trim();
+  const effectiveUpiId = (company?.upiId || '').replace(/\s+/g, '').trim();
   const qrPayableAmount =
     inv && typeof inv.balanceAmount === 'number' && inv.balanceAmount > 0
       ? inv.balanceAmount
       : inv?.grandTotal || 0;
   const effectiveUpiName =
     (company?.upiName || '').trim() || displayCompanyName.trim() || company?.name || 'Merchant';
+  const upiUri = useMemo(() => {
+    if (!inv || !effectiveUpiId || !(qrPayableAmount > 0)) return '';
+    return buildUpiPaymentUri({
+      upiId: effectiveUpiId,
+      payeeName: effectiveUpiName,
+      amount: qrPayableAmount,
+      note: `Bill ${inv.invoiceNumber}`,
+    });
+  }, [inv, effectiveUpiId, effectiveUpiName, qrPayableAmount]);
 
   useEffect(() => {
     let active = true;
-    if (!inv || !printCfg.showQr || !effectiveUpiId || !(qrPayableAmount > 0)) {
+    if (!printCfg.showQr || !upiUri) {
       setQrDataUrl('');
       return () => {
         active = false;
       };
     }
-    const upiUri = `upi://pay?pa=${encodeURIComponent(effectiveUpiId)}&pn=${encodeURIComponent(effectiveUpiName)}&am=${qrPayableAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill ${inv.invoiceNumber}`)}`;
-    QRCode.toDataURL(upiUri, { width: 180, margin: 1 })
+    QRCode.toDataURL(upiUri, { width: 240, margin: 2, errorCorrectionLevel: 'M' })
       .then((url) => {
         if (active) setQrDataUrl(url);
       })
@@ -2720,12 +2728,16 @@ export const InvoiceDetailPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [inv, printCfg.showQr, effectiveUpiId, effectiveUpiName, qrPayableAmount]);
+  }, [printCfg.showQr, upiUri]);
 
   const saveUpiMut = useMutation({
     mutationFn: async () => {
       setUpiErr('');
-      return api.put('/companies/active/upi', upiDraft);
+      const cleanedId = upiDraft.upiId.replace(/\s+/g, '').trim();
+      if (cleanedId && !/^[\w.\-_]{2,}@[a-zA-Z0-9.\-]{2,}$/.test(cleanedId)) {
+        throw new Error('Please enter a valid UPI ID (e.g. yourname@okaxis or 9876543210@ybl).');
+      }
+      return api.put('/companies/active/upi', { upiId: cleanedId, upiName: upiDraft.upiName.trim() });
     },
     onSuccess: (res) => {
       if (company?._id) {
@@ -2736,7 +2748,7 @@ export const InvoiceDetailPage: React.FC = () => {
       setUpiModal(false);
     },
     onError: (err: any) => {
-      setUpiErr(err?.response?.data?.message || 'Failed to save UPI details');
+      setUpiErr(err?.response?.data?.message || err?.message || 'Failed to save UPI details');
     },
   });
 
@@ -3341,7 +3353,7 @@ export const InvoiceDetailPage: React.FC = () => {
               <img
                 src={qrDataUrl}
                 alt="UPI Payment QR"
-                className="w-20 h-20 object-contain rounded bg-white p-1 border border-slate-200 shrink-0"
+                className="w-24 h-24 object-contain rounded bg-white p-1 border border-slate-200 shrink-0"
               />
               <div className="space-y-0.5">
                 <div className="font-bold text-[#0f2942] flex items-center gap-1">
@@ -3353,6 +3365,14 @@ export const InvoiceDetailPage: React.FC = () => {
                   {formatINR(qrPayableAmount)}
                 </div>
                 <div className="text-[10px] text-slate-500">GPay · PhonePe · Paytm · Any UPI</div>
+                {upiUri && (
+                  <a
+                    href={upiUri}
+                    className="no-print inline-block mt-1 text-[11px] font-semibold text-[#0284c7] hover:underline"
+                  >
+                    Tap to Pay via UPI App →
+                  </a>
+                )}
               </div>
             </div>
           ) : (

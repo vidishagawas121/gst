@@ -127,22 +127,36 @@ export async function generateDocumentPdfBuffer(
     }
   }
 
-  const upiId = (company && 'upiId' in company ? company.upiId : '')?.trim() || '';
+  const upiId = (company && 'upiId' in company ? company.upiId : '')?.replace(/\s+/g, '').trim() || '';
   const showQr = printOptions?.showQr ?? Boolean(upiId);
   const qrAmount =
     typeof docData.balanceAmount === 'number' && docData.balanceAmount > 0
       ? docData.balanceAmount
       : docData.grandTotal;
-  const upiPayeeName =
+  const rawPayee =
     (company && 'upiName' in company ? company.upiName : '')?.trim() ||
     effectiveCompanyName ||
     company?.name ||
     'Merchant';
+  const cleanPayee =
+    rawPayee
+      .replace(/&/g, ' and ')
+      .replace(/[^a-zA-Z0-9 ._-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 50) || 'Merchant';
+  const cleanNote = `Bill ${docData.docNumber}`
+    .replace(/[^a-zA-Z0-9 ._-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
   let qrBuf: Buffer | null = null;
   if (showQr && upiId && qrAmount > 0) {
-    const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiPayeeName)}&am=${qrAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill ${docData.docNumber}`)}`;
+    // Keep '@' literal in pa= because Indian UPI scanners reject '%40'
+    let upiUri = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(cleanPayee)}&cu=INR&am=${qrAmount.toFixed(2)}`;
+    if (cleanNote) upiUri += `&tn=${encodeURIComponent(cleanNote)}`;
     try {
-      qrBuf = await QRCode.toBuffer(upiUri, { type: 'png', width: 160, margin: 1 });
+      qrBuf = await QRCode.toBuffer(upiUri, { type: 'png', width: 240, margin: 2, errorCorrectionLevel: 'M' });
     } catch {
       qrBuf = null;
     }

@@ -21,6 +21,33 @@ export function toInputDate(dateStr?: string | Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function buildUpiPaymentUri(params: {
+  upiId: string;
+  payeeName?: string;
+  amount?: number;
+  note?: string;
+}): string {
+  // Keep '@' literal in pa= because Indian UPI apps (GPay/PhonePe/Paytm) reject '%40'
+  const pa = params.upiId.replace(/\s+/g, '').trim();
+  const pn =
+    (params.payeeName || 'Merchant')
+      .replace(/&/g, ' and ')
+      .replace(/[^a-zA-Z0-9 ._-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 50) || 'Merchant';
+  const tn = (params.note || '')
+    .replace(/[^a-zA-Z0-9 ._-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  const amt = Number(params.amount) || 0;
+  let uri = `upi://pay?pa=${pa}&pn=${encodeURIComponent(pn)}&cu=INR`;
+  if (amt > 0) uri += `&am=${amt.toFixed(2)}`;
+  if (tn) uri += `&tn=${encodeURIComponent(tn)}`;
+  return uri;
+}
+
 export function resizeImageFileToDataUrl(file: File, maxSide = 240): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

@@ -243,9 +243,13 @@ router.put(
         upiName: z.string().trim().max(120).optional().default(''),
       })
       .parse(req.body);
+    const cleanedUpiId = body.upiId.replace(/\s+/g, '').trim();
+    if (cleanedUpiId && !/^[\w.\-_]{2,}@[a-zA-Z0-9.\-]{2,}$/.test(cleanedUpiId)) {
+      throw new AppError('Invalid UPI ID format. Example: yourname@okaxis or 9876543210@ybl', 400);
+    }
     const updated = await Company.findByIdAndUpdate(
       companyId,
-      { $set: { upiId: body.upiId, upiName: body.upiName } },
+      { $set: { upiId: cleanedUpiId, upiName: body.upiName } },
       { new: true },
     ).lean();
     if (!updated) throw new AppError('Company not found', 404);

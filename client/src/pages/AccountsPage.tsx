@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { MessageCircle, Plus } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
 import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } from '../components/UI';
+import { PaymentReminderModal, PaymentReminderTarget } from '../components/PaymentReminderModal';
 
 // ================= PARTY LEDGER (CUSTOMER & SUPPLIER) =================
 export const PartyLedgerPage: React.FC<{ kind: 'customer' | 'supplier' }> = ({ kind }) => {
   const [params] = useSearchParams();
   const [partyId, setPartyId] = useState(params.get('id') || '');
   const [allYears, setAllYears] = useState(true);
+  const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
 
   const { data: parties = [] } = useQuery({
     queryKey: [kind === 'customer' ? 'customers-dropdown' : 'suppliers-dropdown'],
@@ -62,9 +64,27 @@ export const PartyLedgerPage: React.FC<{ kind: 'customer' | 'supplier' }> = ({ k
                 <div className="text-slate-500">Total Credit</div>
                 <div className="font-bold text-sm">{formatINR(ledger.totalCredit)}</div>
               </div>
-              <div className="p-3 bg-sky-50 rounded-lg border border-sky-200">
-                <div className="text-sky-700">Closing Balance</div>
-                <div className="font-bold text-sm text-sky-900">{formatINR(ledger.closingBalance)}</div>
+              <div className="p-3 bg-sky-50 rounded-lg border border-sky-200 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-sky-700">Closing Balance</div>
+                  <div className="font-bold text-sm text-sky-900">{formatINR(ledger.closingBalance)}</div>
+                </div>
+                {kind === 'customer' && ledger.closingBalance > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReminderTarget({
+                        customerId: ledger.customer?._id,
+                        customerName: ledger.customer?.name || 'Customer',
+                        phone: ledger.customer?.whatsappNo || ledger.customer?.phone || '',
+                        amount: ledger.closingBalance,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" /> Remind
+                  </button>
+                )}
               </div>
             </div>
 
@@ -99,6 +119,7 @@ export const PartyLedgerPage: React.FC<{ kind: 'customer' | 'supplier' }> = ({ k
           </>
         )}
       </Card>
+      <PaymentReminderModal target={reminderTarget} onClose={() => setReminderTarget(null)} />
     </div>
   );
 };
@@ -267,25 +288,108 @@ export const PaymentReceiptRegisterPage: React.FC<{ mode: 'payments' | 'receipts
   );
 };
 
-// ================= OUTSTANDING BILLS =================
+// ================= OUTSTANDING BILLS & KHATA REMINDERS =================
 export const OutstandingBillsPage: React.FC = () => {
+  const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
   const { data } = useQuery({
     queryKey: ['outstanding-bills'],
     queryFn: async () => (await api.get('/accounts/outstanding')).data,
   });
+
+  const customerSummary = data?.customerSummary || [];
+  const totalReceivable = (data?.receivables || []).reduce((s: number, b: any) => s + (Number(b.balanceAmount) || 0), 0);
+
   return (
     <div className="space-y-4">
-      <PageHeader title="Outstanding Bills" subtitle="Unpaid receivables and payables for the current Financial Year" />
+      <PageHeader
+        title="Outstanding Bills & Khata Collect"
+        subtitle="Track pending dues and send one-tap WhatsApp payment reminders with your UPI ID"
+      />
+
+      {customerSummary.length > 0 && (
+        <Card className="p-4 space-y-3 border-t-2 border-t-emerald-600">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Party-wise Udhaar Collect</h3>
+              <p className="text-xs text-slate-500">Tap Remind to send a WhatsApp balance reminder to any customer</p>
+            </div>
+            <Badge tone="red">Total Receivable: {formatINR(totalReceivable)}</Badge>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {customerSummary.map((p: any) => (
+              <div
+                key={`${p.customerId || p.customerName}`}
+                className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 truncate">{p.customerName}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {p.billCount} {p.billCount === 1 ? 'bill' : 'bills'} · Oldest {formatDateIN(p.oldestInvoiceDate)}
+                  </div>
+                  <div className="font-bold text-sm text-rose-700 mt-0.5">{formatINR(p.totalDue)}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReminderTarget({
+                      customerId: p.customerId || undefined,
+                      customerName: p.customerName,
+                      phone: p.customerPhone || '',
+                      amount: p.totalDue,
+                      invoiceNumber: p.billCount === 1 ? p.invoiceNumbers?.[0] || '' : '',
+                      billCount: p.billCount,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer shrink-0 shadow-2xs"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> Remind
+                </button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card className="p-4 overflow-x-auto">
           <h3 className="text-sm font-semibold mb-3">Receivable Bills (Customers)</h3>
-          <table className="w-full text-xs text-left">
+          <div className="sm:hidden space-y-2">
+            {(data?.receivables || []).map((b: any) => (
+              <div key={b._id} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/50 text-xs flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono font-semibold text-[#0f2942]">{b.invoiceNumber}</div>
+                  <div className="text-slate-700 truncate">{b.customerName}</div>
+                  <div className="text-[11px] text-slate-500">
+                    Due: <strong className="text-rose-700">{formatINR(b.balanceAmount)}</strong> of {formatINR(b.grandTotal)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReminderTarget({
+                      customerId: b.customerId || undefined,
+                      customerName: b.customerName,
+                      phone: b.customerPhone || '',
+                      amount: b.balanceAmount,
+                      invoiceNumber: b.invoiceNumber,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> Remind
+                </button>
+              </div>
+            ))}
+          </div>
+          <table className="hidden sm:table w-full text-xs text-left">
             <thead className="bg-slate-50 border-y">
               <tr>
                 <th className="py-2 px-2">Invoice</th>
                 <th className="py-2 px-2">Customer</th>
                 <th className="py-2 px-2 text-right">Total</th>
                 <th className="py-2 px-2 text-right">Balance Due</th>
+                <th className="py-2 px-2 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -295,6 +399,23 @@ export const OutstandingBillsPage: React.FC = () => {
                   <td className="py-2 px-2">{b.customerName}</td>
                   <td className="py-2 px-2 text-right">{formatINR(b.grandTotal)}</td>
                   <td className="py-2 px-2 text-right font-bold text-rose-700">{formatINR(b.balanceAmount)}</td>
+                  <td className="py-2 px-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReminderTarget({
+                          customerId: b.customerId || undefined,
+                          customerName: b.customerName,
+                          phone: b.customerPhone || '',
+                          amount: b.balanceAmount,
+                          invoiceNumber: b.invoiceNumber,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 font-semibold cursor-pointer"
+                    >
+                      <MessageCircle className="w-3 h-3" /> Remind
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -325,6 +446,7 @@ export const OutstandingBillsPage: React.FC = () => {
           </table>
         </Card>
       </div>
+      <PaymentReminderModal target={reminderTarget} onClose={() => setReminderTarget(null)} />
     </div>
   );
 };

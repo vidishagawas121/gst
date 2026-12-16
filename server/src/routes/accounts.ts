@@ -11,6 +11,8 @@ import {
 } from '../models/AccountingModels.js';
 import { Customer } from '../models/Customer.js';
 import { Supplier } from '../models/Supplier.js';
+import { Company } from '../models/Company.js';
+import { NotificationLog } from '../models/SystemModels.js';
 import { SalesInvoice } from '../models/SalesInvoice.js';
 import { PurchaseInvoice } from '../models/PurchaseInvoice.js';
 import { Product } from '../models/Product.js';
@@ -131,7 +133,69 @@ router.get(
         .sort({ purchaseDate: 1 })
         .lean(),
     ]);
-    res.json({ success: true, receivables: receivableBills, payables: payableBills });
+    const custIds = Array.from(
+      new Set(receivableBills.map((b) => (b.customerId ? String(b.customerId) : '')).filter(Boolean)),
+    );
+    const customers =
+      custIds.length > 0
+        ? await Customer.find({ _id: { $in: custIds }, companyId: req.companyId })
+            .select('phone whatsappNo')
+            .lean()
+        : [];
+    const custPhoneMap = new Map(
+      customers.map((c) => [String(c._id), (c.whatsappNo || c.phone || '').trim()]),
+    );
+
+    const enrichedReceivables = receivableBills.map((b) => ({
+      ...b,
+      customerPhone: b.customerId ? custPhoneMap.get(String(b.customerId)) || '' : '',
+    }));
+
+    const partyMap = new Map<
+      string,
+      {
+        customerId: string;
+        customerName: string;
+        customerPhone: string;
+        billCount: number;
+        totalDue: number;
+        oldestInvoiceDate: Date;
+        invoiceNumbers: string[];
+      }
+    >();
+
+    for (const b of enrichedReceivables) {
+      const key = b.customerId ? String(b.customerId) : `name:${(b.customerName || '').trim().toLowerCase()}`;
+      const existing = partyMap.get(key);
+      if (existing) {
+        existing.billCount += 1;
+        existing.totalDue = round2(existing.totalDue + (Number(b.balanceAmount) || 0));
+        if (new Date(b.invoiceDate) < new Date(existing.oldestInvoiceDate)) {
+          existing.oldestInvoiceDate = b.invoiceDate;
+        }
+        if (b.invoiceNumber) existing.invoiceNumbers.push(b.invoiceNumber);
+        if (!existing.customerPhone && b.customerPhone) existing.customerPhone = b.customerPhone;
+      } else {
+        partyMap.set(key, {
+          customerId: b.customerId ? String(b.customerId) : '',
+          customerName: b.customerName,
+          customerPhone: b.customerPhone || '',
+          billCount: 1,
+          totalDue: round2(Number(b.balanceAmount) || 0),
+          oldestInvoiceDate: b.invoiceDate,
+          invoiceNumbers: b.invoiceNumber ? [b.invoiceNumber] : [],
+        });
+      }
+    }
+
+    const customerSummary = Array.from(partyMap.values()).sort((a, b) => b.totalDue - a.totalDue);
+
+    res.json({
+      success: true,
+      receivables: enrichedReceivables,
+      payables: payableBills,
+      customerSummary,
+    });
   }),
 );
 
@@ -560,6 +624,70 @@ router.get(
         },
       },
     });
+  }),
+);
+
+// One-Tap WhatsApp Payment Reminder (Khata / Udhaar Collect)
+router.post(
+  '/whatsapp-reminder',
+  requirePermission('accounts', 'view'),
+  asyncHandler(async (req, res) => {
+    const body = z
+      .object({
+        customerId: z.string().optional(),
+        customerName: z.string().trim().min(1, 'Customer name is required'),
+        phone: z.string().optional().default(''),
+        amount: z.coerce.number().positive('Due amount must be greater than 0'),
+        invoiceNumber: z.string().optional().default(''),
+        billCount: z.coerce.number().optional(),
+        customMessage: z.string().optional(),
+      })
+      .parse(req.body);
+
+    const [company, customer] = await Promise.all([
+      Company.findById(req.companyId).select('name upiId upiName').lean(),
+      body.customerId && Types.ObjectId.isValid(body.customerId)
+        ? Customer.findOne({ _id: body.customerId, companyId: req.companyId })
+            .select('phone whatsappNo')
+            .lean()
+        : null,
+    ]);
+
+    let phone = String(body.phone || customer?.whatsappNo || customer?.phone || '').replace(/\D/g, '');
+    if (!phone) {
+      throw new AppError('Customer WhatsApp or mobile number is required to send reminder', 400);
+    }
+    if (phone.length === 10) phone = `91${phone}`;
+
+    const sellerName = company?.name || 'our business';
+    const upiLine = company?.upiId
+      ? `\n\nPay easily via UPI ID: ${company.upiId}${company.upiName ? ` (${company.upiName})` : ''}`
+      : '';
+    const refText = body.invoiceNumber
+      ? ` against Invoice ${body.invoiceNumber}`
+      : body.billCount && body.billCount > 1
+        ? ` across ${body.billCount} pending bills`
+        : '';
+
+    const message =
+      (body.customMessage || '').trim() ||
+      `Hello ${body.customerName},\n\nThis is a friendly payment reminder from ${sellerName}. An amount of INR ${round2(body.amount).toFixed(2)} is pending${refText}.\n\nKindly arrange payment at your earliest convenience.${upiLine}\n\nThank you!`;
+
+    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+
+    await NotificationLog.create({
+      companyId: req.companyId,
+      channel: 'WHATSAPP_LINK',
+      recipientName: body.customerName,
+      recipientPhone: phone,
+      documentType: 'PAYMENT_REMINDER',
+      documentNo: body.invoiceNumber || 'KHATA_DUE',
+      messagePreview: message.slice(0, 240),
+      status: 'LINK_GENERATED',
+      createdBy: req.user?.userId ? new Types.ObjectId(req.user.userId) : undefined,
+    });
+
+    res.json({ success: true, whatsappUrl, message, phone });
   }),
 );
 

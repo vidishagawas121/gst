@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Download, Edit, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { Download, Edit, MessageCircle, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatINR } from '../lib/format';
 import { Badge, Button, Card, InputField, Modal, PageHeader, PageTabs, SelectField } from '../components/UI';
+import { PaymentReminderModal, PaymentReminderTarget } from '../components/PaymentReminderModal';
 import { useAuth } from '../context/AuthContext';
 import { INDUSTRY_PROFILES } from '../lib/industryProfiles';
 
@@ -14,6 +15,7 @@ export const CompanyMasterPage: React.FC = () => {
   const { refreshSession } = useAuth();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
   const [form, setForm] = useState<any>({
     name: '',
     businessType: 'PLYWOOD_TIMBER',
@@ -212,6 +214,7 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
   const [form, setForm] = useState<any>({
     code: '',
     name: '',
@@ -346,6 +349,22 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
                     <Badge tone={row.isActive ? 'green' : 'slate'}>{row.isActive ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+                    {isCust && (Number(row.outstandingBalance) || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReminderTarget({
+                            customerId: row._id,
+                            customerName: row.name,
+                            phone: row.whatsappNo || row.phone || '',
+                            amount: row.outstandingBalance,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-[11px] font-semibold cursor-pointer mr-1"
+                      >
+                        <MessageCircle className="w-3 h-3" /> Remind
+                      </button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -409,6 +428,7 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
           </div>
         </form>
       </Modal>
+      <PaymentReminderModal target={reminderTarget} onClose={() => setReminderTarget(null)} />
     </div>
   );
 };
@@ -421,6 +441,7 @@ export const ProductMasterPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
   const [serialText, setSerialText] = useState('');
   const [form, setForm] = useState<any>({
     productCode: '',

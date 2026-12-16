@@ -109,7 +109,7 @@ export const DashboardPage: React.FC = () => {
     { label: 'Total Purchases', value: formatINR(s.totalPurchases), sub: `${s.purchaseCount} bills`, icon: ShoppingBag, color: 'text-indigo-700 bg-indigo-100', cardTone: 'border-t-2 border-t-indigo-500 bg-gradient-to-br from-indigo-50/70 to-white' },
     { label: "Today's Sales", value: formatINR(s.todaySales), sub: 'Current day', icon: ArrowUpRight, color: 'text-emerald-700 bg-emerald-100', cardTone: 'border-t-2 border-t-emerald-500 bg-gradient-to-br from-emerald-50/70 to-white' },
     { label: "Today's Purchases", value: formatINR(s.todayPurchases), sub: 'Current day', icon: ArrowDownRight, color: 'text-amber-700 bg-amber-100', cardTone: 'border-t-2 border-t-amber-500 bg-gradient-to-br from-amber-50/70 to-white' },
-    { label: 'Total Receivables', value: formatINR(s.totalReceivables), sub: 'Customer dues', icon: IndianRupee, color: 'text-rose-700 bg-rose-100', cardTone: 'border-t-2 border-t-rose-500 bg-gradient-to-br from-rose-50/70 to-white' },
+    { label: 'Total Receivables', value: formatINR(s.totalReceivables), sub: 'Customer dues · Remind →', to: '/accounts/outstanding', icon: IndianRupee, color: 'text-rose-700 bg-rose-100', cardTone: 'border-t-2 border-t-rose-500 bg-gradient-to-br from-rose-50/70 to-white hover:border-rose-300' },
     { label: 'Total Payables', value: formatINR(s.totalPayables), sub: 'Supplier dues', icon: IndianRupee, color: 'text-orange-700 bg-orange-100', cardTone: 'border-t-2 border-t-orange-500 bg-gradient-to-br from-orange-50/70 to-white' },
     { label: 'Current Stock Value', value: formatINR(s.currentStockValue), sub: 'Active inventory', icon: Package, color: 'text-cyan-700 bg-cyan-100', cardTone: 'border-t-2 border-t-cyan-500 bg-gradient-to-br from-cyan-50/70 to-white' },
     { label: 'Estimated Profit', value: formatINR(s.estimatedProfit), sub: 'Based on purchase cost', icon: TrendingUp, color: 'text-violet-700 bg-violet-100', cardTone: 'border-t-2 border-t-violet-500 bg-gradient-to-br from-violet-50/70 to-white' },
@@ -141,8 +141,8 @@ export const DashboardPage: React.FC = () => {
         <div className="order-2 xl:order-1 xl:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
           {kpis.map((k) => {
             const Icon = k.icon;
-            return (
-              <Card key={k.label} className={`p-2.5 sm:p-3.5 flex flex-col justify-between ${k.cardTone}`}>
+            const inner = (
+              <Card key={k.label} className={`p-2.5 sm:p-3.5 flex flex-col justify-between h-full ${k.cardTone}`}>
                 <div className="flex items-start justify-between gap-1.5 sm:gap-2">
                   <div className="min-w-0">
                     <p className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">{k.label}</p>
@@ -156,6 +156,13 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 </div>
               </Card>
+            );
+            return 'to' in k && k.to ? (
+              <Link key={k.label} to={k.to} className="block">
+                {inner}
+              </Link>
+            ) : (
+              inner
             );
           })}
         </div>

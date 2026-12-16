@@ -539,6 +539,200 @@ router.post(
   }),
 );
 
+// Simple Daily Expense Tracker (posts EXPENSE Voucher + balanced JournalEntry -> updates Cash-in-Hand & P&L)
+router.get(
+  '/expenses',
+  requirePermission('accounts', 'view'),
+  asyncHandler(async (req, res) => {
+    const search = String(req.query.search || '').trim();
+    const category = String(req.query.category || '').trim();
+    const from = String(req.query.from || '').trim();
+    const to = String(req.query.to || '').trim();
+
+    const baseMatch: Record<string, unknown> = {
+      companyId: req.companyId,
+      financialYearId: req.financialYearId,
+      voucherType: 'EXPENSE',
+    };
+
+    const listFilter: Record<string, unknown> = { ...baseMatch };
+    if (category) listFilter.debitAccount = category;
+    if (search) {
+      listFilter.$or = [
+        { debitAccount: { $regex: search, $options: 'i' } },
+        { narration: { $regex: search, $options: 'i' } },
+        { voucherNumber: { $regex: search, $options: 'i' } },
+      ];
+    }
+    if (from || to) {
+      listFilter.voucherDate = {
+        ...(from ? { $gte: new Date(from) } : {}),
+        ...(to ? { $lte: new Date(`${to}T23:59:59.999Z`) } : {}),
+      };
+    }
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const [items, allExpenses, cashAgg] = await Promise.all([
+      Voucher.find(listFilter).sort({ voucherDate: -1, createdAt: -1 }).limit(300).lean(),
+      Voucher.find(baseMatch).select('debitAccount amount voucherDate').lean(),
+      JournalEntry.aggregate([
+        { $match: { companyId: req.companyId, financialYearId: req.financialYearId } },
+        { $unwind: '$lines' },
+        { $match: { 'lines.accountName': { $in: ['Cash-in-Hand', 'Bank Account', 'Bank / UPI'] } } },
+        {
+          $group: {
+            _id: '$lines.accountName',
+            debit: { $sum: '$lines.debit' },
+            credit: { $sum: '$lines.credit' },
+          },
+        },
+      ]),
+    ]);
+
+    let todayExpenses = 0;
+    let monthExpenses = 0;
+    let totalExpenses = 0;
+    const catMap = new Map<string, { category: string; amount: number; count: number }>();
+
+    for (const e of allExpenses) {
+      const amt = Number(e.amount) || 0;
+      totalExpenses += amt;
+      const d = new Date(e.voucherDate);
+      if (d >= startOfToday) todayExpenses += amt;
+      if (d >= startOfMonth) monthExpenses += amt;
+      const cat = (e.debitAccount || 'Other').trim();
+      const prev = catMap.get(cat);
+      if (prev) {
+        prev.amount = round2(prev.amount + amt);
+        prev.count += 1;
+      } else {
+        catMap.set(cat, { category: cat, amount: round2(amt), count: 1 });
+      }
+    }
+
+    let cashInHand = 0;
+    let bankBalance = 0;
+    for (const row of cashAgg) {
+      const net = round2((row.debit || 0) - (row.credit || 0));
+      if (row._id === 'Cash-in-Hand') cashInHand = round2(cashInHand + net);
+      else bankBalance = round2(bankBalance + net);
+    }
+
+    const categoryBreakdown = Array.from(catMap.values()).sort((a, b) => b.amount - a.amount);
+
+    res.json({
+      success: true,
+      data: items,
+      summary: {
+        todayExpenses: round2(todayExpenses),
+        monthExpenses: round2(monthExpenses),
+        totalExpenses: round2(totalExpenses),
+        cashInHand,
+        bankBalance,
+      },
+      categoryBreakdown,
+    });
+  }),
+);
+
+router.post(
+  '/expenses',
+  requirePermission('accounts', 'create'),
+  asyncHandler(async (req, res) => {
+    const body = z
+      .object({
+        expenseDate: z.string().optional(),
+        category: z.string().trim().min(1, 'Expense category is required'),
+        amount: z.coerce.number().positive('Amount must be greater than 0'),
+        paymentMode: z.enum(['CASH', 'UPI', 'BANK']).default('CASH'),
+        notes: z.string().trim().optional().default(''),
+      })
+      .parse(req.body);
+
+    const creditAccount =
+      body.paymentMode === 'CASH'
+        ? 'Cash-in-Hand'
+        : body.paymentMode === 'UPI'
+          ? 'Bank / UPI'
+          : 'Bank Account';
+
+    const created = await runWithTransaction(async (session) => {
+      const { formattedNumber } = await getNextSequence(
+        req.companyId!,
+        req.financialYearId!,
+        'VOUCHER',
+        'VCH',
+        session,
+      );
+      const expenseDate = body.expenseDate ? new Date(body.expenseDate) : new Date();
+      const [v] = await Voucher.create(
+        [
+          {
+            companyId: req.companyId,
+            financialYearId: req.financialYearId,
+            voucherNumber: formattedNumber,
+            voucherDate: expenseDate,
+            voucherType: 'EXPENSE',
+            debitAccount: body.category,
+            creditAccount,
+            amount: round2(body.amount),
+            narration: body.notes,
+            createdBy: new Types.ObjectId(req.user!.userId),
+          },
+        ],
+        session ? { session } : undefined,
+      );
+
+      await recordBalancedJournal({
+        companyId: req.companyId!,
+        financialYearId: req.financialYearId!,
+        date: expenseDate,
+        sourceModule: 'VOUCHER',
+        sourceId: v._id as Types.ObjectId,
+        narration: body.notes ? `${body.category}: ${body.notes}` : `Expense ${v.voucherNumber} (${body.category})`,
+        lines: [
+          { accountName: body.category, accountType: 'EXPENSE', debit: v.amount, credit: 0 },
+          { accountName: creditAccount, accountType: 'ASSET', debit: 0, credit: v.amount },
+        ],
+        userId: new Types.ObjectId(req.user!.userId),
+        session,
+      });
+
+      await logAudit({ req, action: 'CREATE', module: 'expenses', recordId: String(v._id), session });
+      return v;
+    });
+
+    res.status(201).json({ success: true, data: created });
+  }),
+);
+
+router.delete(
+  '/expenses/:id',
+  requirePermission('accounts', 'delete'),
+  asyncHandler(async (req, res) => {
+    const existing = await Voucher.findOne({
+      _id: req.params.id,
+      companyId: req.companyId,
+      voucherType: 'EXPENSE',
+    });
+    if (!existing) throw new AppError('Expense entry not found', 404);
+
+    await runWithTransaction(async (session) => {
+      await JournalEntry.deleteMany(
+        { companyId: req.companyId, sourceModule: 'VOUCHER', sourceId: existing._id },
+        session ? { session } : undefined,
+      );
+      await Voucher.deleteOne({ _id: existing._id }, session ? { session } : undefined);
+      await logAudit({ req, action: 'DELETE', module: 'expenses', recordId: String(existing._id), session });
+    });
+
+    res.json({ success: true, message: 'Expense deleted and Cash-in-Hand / P&L updated' });
+  }),
+);
+
 // Trial Balance, Profit & Loss, Balance Sheet
 router.get(
   '/trial-balance',

@@ -11,6 +11,7 @@ import { SalesDocsPage, SalesReturnsPage } from './pages/SalesDocsPage';
 import { PurchaseFormPage, PurchaseRegisterPage, PurchaseReturnsPage } from './pages/PurchasesPage';
 import { InventoryOverviewPage, StockAdjustmentPage, StockLedgerPage, WarehousesPage } from './pages/InventoryPage';
 import {
+  ExpensesPage,
   FinancialStatementsPage,
   OutstandingBillsPage,
   PartyLedgerPage,
@@ -103,6 +104,7 @@ export function App() {
               <Route path="accounts/outstanding" element={<OutstandingBillsPage />} />
               <Route path="accounts/payments" element={<PaymentReceiptRegisterPage mode="payments" />} />
               <Route path="accounts/receipts" element={<PaymentReceiptRegisterPage mode="receipts" />} />
+              <Route path="accounts/expenses" element={<ExpensesPage />} />
               <Route path="accounts/vouchers" element={<VouchersPage />} />
               <Route path="accounts/trial-balance" element={<TrialBalancePage />} />
               <Route path="accounts/profit-loss" element={<FinancialStatementsPage mode="pl" />} />

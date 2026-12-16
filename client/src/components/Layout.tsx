@@ -94,6 +94,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Supplier Ledger', to: '/accounts/supplier-ledger' },
       { label: 'Receipts', to: '/accounts/receipts', matchPaths: ['/accounts/receipts', '/accounts/receipts/new'] },
       { label: 'Payments', to: '/accounts/payments', matchPaths: ['/accounts/payments', '/accounts/payments/new'] },
+      { label: 'Daily Expenses', to: '/accounts/expenses' },
       { label: 'Outstanding Bills', to: '/accounts/outstanding' },
       { label: 'Vouchers', to: '/accounts/vouchers' },
       {

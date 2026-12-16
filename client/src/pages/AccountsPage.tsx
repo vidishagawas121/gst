@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { MessageCircle, Plus } from 'lucide-react';
+import { MessageCircle, Plus, Search, Trash2, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
 import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } from '../components/UI';
@@ -613,9 +613,14 @@ export const FinancialStatementsPage: React.FC<{ mode: 'pl' | 'bs' }> = ({ mode 
             <span>Gross Profit</span>
             <span>{formatINR(pl.grossProfit)}</span>
           </div>
-          <div className="flex justify-between py-2 border-b">
-            <span>Less: Operating Expenses (Vouchers)</span>
-            <span>({formatINR(pl.totalExpenses)})</span>
+          <div className="flex justify-between py-2 border-b items-center">
+            <span>
+              Less: Operating Expenses{' '}
+              <Link to="/accounts/expenses" className="text-xs font-semibold text-[#0284c7] hover:underline ml-1">
+                (Manage Expenses →)
+              </Link>
+            </span>
+            <span className="text-rose-700 font-medium">({formatINR(pl.totalExpenses)})</span>
           </div>
           <div className="flex justify-between py-3 bg-[#0f2942] text-white px-3 rounded-lg font-bold text-base">
             <span>Net Profit</span>
@@ -676,6 +681,365 @@ export const FinancialStatementsPage: React.FC<{ mode: 'pl' | 'bs' }> = ({ mode 
           </div>
         </Card>
       </div>
+    </div>
+  );
+};
+
+// ================= SIMPLE DAILY EXPENSE TRACKER (VYAPAR STYLE) =================
+const EXPENSE_CATEGORIES = [
+  'Rent',
+  'Electricity',
+  'Tea / Staff',
+  'Transport / Hamali',
+  'Petrol / Fuel',
+  'Maintenance',
+  'Stationery / Office',
+  'Phone / Internet',
+  'Packaging',
+  'Other',
+];
+
+export const ExpensesPage: React.FC = () => {
+  const qc = useQueryClient();
+  const [form, setForm] = useState<{
+    expenseDate: string;
+    category: string;
+    amount: string;
+    paymentMode: 'CASH' | 'UPI' | 'BANK';
+    notes: string;
+  }>({
+    expenseDate: toInputDate(),
+    category: 'Tea / Staff',
+    amount: '',
+    paymentMode: 'CASH',
+    notes: '',
+  });
+  const [filterCat, setFilterCat] = useState('');
+  const [search, setSearch] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['expenses', filterCat, search],
+    queryFn: async () =>
+      (
+        await api.get(
+          `/accounts/expenses?category=${encodeURIComponent(filterCat)}&search=${encodeURIComponent(search)}`,
+        )
+      ).data,
+  });
+
+  const invalidateExpenseQueries = () => {
+    qc.invalidateQueries({ queryKey: ['expenses'] });
+    qc.invalidateQueries({ queryKey: ['financial-statements'] });
+    qc.invalidateQueries({ queryKey: ['trial-balance'] });
+    qc.invalidateQueries({ queryKey: ['vouchers'] });
+    qc.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
+  const saveMut = useMutation({
+    onMutate: () => setErrMsg(''),
+    mutationFn: async () => {
+      if (!form.category.trim()) throw new Error('Please choose or enter an expense category.');
+      if (!(Number(form.amount) > 0)) throw new Error('Please enter an amount greater than 0.');
+      return api.post('/accounts/expenses', {
+        expenseDate: form.expenseDate,
+        category: form.category.trim(),
+        amount: Number(form.amount),
+        paymentMode: form.paymentMode,
+        notes: form.notes.trim(),
+      });
+    },
+    onSuccess: () => {
+      setForm((prev) => ({ ...prev, amount: '', notes: '' }));
+      invalidateExpenseQueries();
+    },
+    onError: (err: any) => {
+      setErrMsg(err?.response?.data?.message || err?.message || 'Failed to record expense');
+    },
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: async (id: string) => api.delete(`/accounts/expenses/${id}`),
+    onSuccess: invalidateExpenseQueries,
+  });
+
+  const summary = data?.summary || {
+    todayExpenses: 0,
+    monthExpenses: 0,
+    totalExpenses: 0,
+    cashInHand: 0,
+    bankBalance: 0,
+  };
+  const breakdown: Array<{ category: string; amount: number; count: number }> = data?.categoryBreakdown || [];
+  const rows: any[] = data?.data || [];
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Daily Expenses"
+        subtitle="Record shop & operating expenses (Rent, Electricity, Tea/Staff, Hamali, Fuel) — auto-updates Cash-in-Hand & Net Profit"
+        actions={
+          <Link to="/accounts/profit-loss">
+            <Button variant="outline" size="sm">
+              View Net Profit in P&amp;L →
+            </Button>
+          </Link>
+        }
+      />
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <Card className="p-3 border-t-2 border-t-rose-500 bg-gradient-to-br from-rose-50/70 to-white">
+          <div className="text-[11px] font-medium text-slate-500">Today&apos;s Expenses</div>
+          <div className="text-base sm:text-lg font-bold text-rose-700 mt-0.5">{formatINR(summary.todayExpenses)}</div>
+          <div className="text-[10px] text-slate-400">Current day</div>
+        </Card>
+        <Card className="p-3 border-t-2 border-t-amber-500 bg-gradient-to-br from-amber-50/70 to-white">
+          <div className="text-[11px] font-medium text-slate-500">This Month</div>
+          <div className="text-base sm:text-lg font-bold text-amber-800 mt-0.5">{formatINR(summary.monthExpenses)}</div>
+          <div className="text-[10px] text-slate-400">Monthly spend</div>
+        </Card>
+        <Card className="p-3 border-t-2 border-t-indigo-500 bg-gradient-to-br from-indigo-50/70 to-white">
+          <div className="text-[11px] font-medium text-slate-500">Total FY Expenses</div>
+          <div className="text-base sm:text-lg font-bold text-[#0f2942] mt-0.5">{formatINR(summary.totalExpenses)}</div>
+          <div className="text-[10px] text-slate-400">Deducted in P&amp;L</div>
+        </Card>
+        <Card className="p-3 border-t-2 border-t-emerald-500 bg-gradient-to-br from-emerald-50/70 to-white">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-medium text-slate-500">Cash-in-Hand</span>
+            <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+          </div>
+          <div className="text-base sm:text-lg font-bold text-emerald-700 mt-0.5">{formatINR(summary.cashInHand)}</div>
+          <div className="text-[10px] text-slate-400">Bank/UPI: {formatINR(summary.bankBalance)}</div>
+        </Card>
+      </div>
+
+      {/* Vyapar-style Simple Expense Entry */}
+      <Card className="p-4 space-y-3 border-t-2 border-t-[#0284c7]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">Record New Expense</h3>
+          <span className="text-[11px] text-slate-500">No journal codes needed — updates Cash &amp; P&amp;L automatically</span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {EXPENSE_CATEGORIES.map((cat) => {
+            const active = form.category.trim().toLowerCase() === cat.toLowerCase();
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, category: cat === 'Other' ? '' : cat }))}
+                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
+                  active
+                    ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-300'
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+
+        {errMsg && <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{errMsg}</div>}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveMut.mutate();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+        >
+          <InputField
+            label="Category *"
+            required
+            placeholder="e.g. Tea / Staff, Rent..."
+            value={form.category}
+            onChange={(e) => setForm({ ...form, category: e.target.value })}
+          />
+          <InputField
+            label="Amount (₹) *"
+            type="number"
+            step="0.01"
+            required
+            placeholder="0.00"
+            value={form.amount}
+            onChange={(e) => setForm({ ...form, amount: e.target.value })}
+          />
+          <InputField
+            label="Expense Date"
+            type="date"
+            value={form.expenseDate}
+            onChange={(e) => setForm({ ...form, expenseDate: e.target.value })}
+          />
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Paid From</label>
+            <div className="grid grid-cols-3 rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs">
+              {(['CASH', 'UPI', 'BANK'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setForm({ ...form, paymentMode: m })}
+                  className={`py-1.5 font-semibold rounded-md cursor-pointer transition ${
+                    form.paymentMode === m ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+          <InputField
+            label="Notes / Paid To"
+            placeholder="e.g. Auto hamali, tea bill..."
+            value={form.notes}
+            onChange={(e) => setForm({ ...form, notes: e.target.value })}
+          />
+          <Button type="submit" disabled={saveMut.isPending} className="w-full justify-center">
+            <Plus className="w-4 h-4" />
+            {saveMut.isPending ? 'Saving...' : 'Add Expense'}
+          </Button>
+        </form>
+      </Card>
+
+      {/* Category Breakdown */}
+      {breakdown.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-slate-600">By Category:</span>
+          <button
+            type="button"
+            onClick={() => setFilterCat('')}
+            className={`px-2.5 py-1 rounded-full border cursor-pointer ${
+              filterCat === '' ? 'bg-[#0f2942] text-white border-[#0f2942]' : 'bg-white text-slate-700 border-slate-200'
+            }`}
+          >
+            All ({formatINR(summary.totalExpenses)})
+          </button>
+          {breakdown.map((b) => (
+            <button
+              key={b.category}
+              type="button"
+              onClick={() => setFilterCat(filterCat === b.category ? '' : b.category)}
+              className={`px-2.5 py-1 rounded-full border cursor-pointer transition ${
+                filterCat === b.category
+                  ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {b.category}: <strong>{formatINR(b.amount)}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Expense Register (Mobile Cards + Desktop Table) */}
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-0 w-full sm:max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search category or notes..."
+              className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+            />
+          </div>
+          <span className="text-xs text-slate-500">{rows.length} entries</span>
+        </div>
+
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-2">
+          {isLoading ? (
+            <div className="py-6 text-center text-xs text-slate-400">Loading expenses...</div>
+          ) : rows.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">No expenses recorded yet.</div>
+          ) : (
+            rows.map((r) => (
+              <div
+                key={r._id}
+                className="p-3 rounded-xl border border-slate-200 border-l-4 border-l-rose-500 bg-slate-50/60 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-slate-900">{r.debitAccount}</span>
+                    <Badge tone="slate">{r.creditAccount}</Badge>
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {formatDateIN(r.voucherDate)}
+                    {r.narration ? ` · ${r.narration}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-bold text-sm text-rose-700">{formatINR(r.amount)}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Delete expense "${r.debitAccount}" (${formatINR(r.amount)})?`)) {
+                        deleteMut.mutate(r._id);
+                      }
+                    }}
+                    className="p-1 text-red-500 hover:bg-red-50 rounded cursor-pointer"
+                    aria-label="Delete expense"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 border-y border-slate-200 uppercase text-slate-600">
+              <tr>
+                <th className="py-2.5 px-3">Date</th>
+                <th className="py-2.5 px-3">Category</th>
+                <th className="py-2.5 px-3">Notes</th>
+                <th className="py-2.5 px-3">Paid From</th>
+                <th className="py-2.5 px-3 text-right">Amount</th>
+                <th className="py-2.5 px-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-400">
+                    No expenses recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r) => (
+                  <tr key={r._id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3">{formatDateIN(r.voucherDate)}</td>
+                    <td className="py-2.5 px-3 font-semibold text-slate-900">{r.debitAccount}</td>
+                    <td className="py-2.5 px-3 text-slate-600">{r.narration || '-'}</td>
+                    <td className="py-2.5 px-3">
+                      <Badge tone="slate">{r.creditAccount}</Badge>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-bold text-rose-700">{formatINR(r.amount)}</td>
+                    <td className="py-2.5 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Delete expense "${r.debitAccount}" (${formatINR(r.amount)})?`)) {
+                            deleteMut.mutate(r._id);
+                          }
+                        }}
+                        className="p-1 text-red-500 hover:bg-red-50 rounded cursor-pointer"
+                        aria-label="Delete expense"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   );
 };

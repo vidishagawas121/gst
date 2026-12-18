@@ -56,6 +56,14 @@ export function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route
+              path="/superadmin"
+              element={
+                <ProtectedRoute>
+                  <SuperAdminPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/"
               element={
                 <ProtectedRoute>
@@ -148,9 +156,6 @@ export function App() {
               <Route path="settings/print" element={<SettingsPage section="print" />} />
               <Route path="settings/notifications" element={<SettingsPage section="notifications" />} />
               <Route path="settings/activities" element={<AuditLogsPage />} />
-
-              {/* Fourise SaaS Super Admin */}
-              <Route path="superadmin" element={<SuperAdminPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

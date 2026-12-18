@@ -142,6 +142,8 @@ router.get(
     const productMap = new Map(productStats.map((p: any) => [String(p._id), p.count]));
 
     const now = new Date();
+    const sevenDaysAgo = new Date(now);
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
     const soonThreshold = new Date(now);
     soonThreshold.setDate(soonThreshold.getDate() + 7);
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -153,6 +155,7 @@ router.get(
     let monthlySubscribers = 0;
     let yearlySubscribers = 0;
     let expiringSoonCount = 0;
+    let newTenants7d = 0;
     let mrrInr = 0;
     let collectedRevenueTotal = 0;
     let collectedThisMonth = 0;
@@ -285,6 +288,7 @@ router.get(
 
       if (comp.createdAt) {
         const cDate = new Date(comp.createdAt);
+        if (cDate >= sevenDaysAgo) newTenants7d += 1;
         const cKey = `${cDate.getFullYear()}-${String(cDate.getMonth() + 1).padStart(2, '0')}`;
         const cBucket = trendMap.get(cKey);
         if (cBucket) cBucket.signups += 1;
@@ -374,6 +378,7 @@ router.get(
           monthlySubscribers,
           yearlySubscribers,
           expiringSoonCount,
+          newTenants7d,
           mrrInr: round2(mrrInr),
           arrInr: round2(mrrInr * 12),
           collectedRevenueTotal: round2(collectedRevenueTotal),

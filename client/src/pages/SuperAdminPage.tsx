@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -11,32 +11,32 @@ import {
   YAxis,
 } from 'recharts';
 import {
-  Activity,
-  AlertTriangle,
-  Building2,
-  Calendar,
+  Award,
+  Briefcase,
   CheckCircle2,
   CreditCard,
   Crown,
-  Edit3,
   ExternalLink,
-  IndianRupee,
-  Layers,
-  Package,
+  FileText,
+  Gauge,
+  LogOut,
   Plus,
+  ReceiptIndianRupee,
   RefreshCw,
   Search,
   ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
+  Star,
+  Tag,
+  User as UserIcon,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { BusinessType, INDUSTRY_PROFILES } from '../lib/industryProfiles';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
-import { Badge, Button, Card, InputField, Modal, PageHeader, SelectField } from '../components/UI';
+import { Button, InputField, Modal, SelectField } from '../components/UI';
 
 interface SubscriptionPayment {
   paidAt: string;
@@ -123,6 +123,7 @@ interface SuperAdminOverview {
     monthlySubscribers: number;
     yearlySubscribers: number;
     expiringSoonCount: number;
+    newTenants7d: number;
     mrrInr: number;
     arrInr: number;
     collectedRevenueTotal: number;
@@ -155,52 +156,261 @@ interface SuperAdminOverview {
   tenants: TenantRecord[];
 }
 
-const STATUS_BADGE: Record<string, 'green' | 'blue' | 'amber' | 'red' | 'slate'> = {
-  ACTIVE: 'green',
-  TRIAL: 'blue',
-  PAST_DUE: 'amber',
-  SUSPENDED: 'red',
-  CANCELLED: 'slate',
+function getInitials(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'S';
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function getDaysDeltaText(expiresAt?: string | null): string {
+  if (!expiresAt) return '';
+  const diffMs = new Date(expiresAt).getTime() - Date.now();
+  const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  if (days < 0) return `${Math.abs(days)}d ago`;
+  if (days === 0) return 'today';
+  return `in ${days} days`;
+}
+
+const InlinePlanCard: React.FC<{
+  plan: PlanRecord;
+  enrolledCount: number;
+  onSave: (code: string, body: any) => Promise<void>;
+}> = ({ plan, enrolledCount, onSave }) => {
+  const isFreeTier = plan.code === 'TRIAL';
+  const [name, setName] = useState(plan.name);
+  const [monthlyPriceInr, setMonthlyPriceInr] = useState(plan.monthlyPriceInr);
+  const [yearlyPriceInr, setYearlyPriceInr] = useState(plan.yearlyPriceInr);
+  const [unlimitedUsers, setUnlimitedUsers] = useState(plan.maxUsers >= 50);
+  const [maxUsers, setMaxUsers] = useState(plan.maxUsers);
+  const [unlimitedBills, setUnlimitedBills] = useState(plan.maxInvoicesPerMonth === 0);
+  const [maxInvoicesPerMonth, setMaxInvoicesPerMonth] = useState(
+    plan.maxInvoicesPerMonth === 0 ? 1000 : plan.maxInvoicesPerMonth,
+  );
+  const [isActive, setIsActive] = useState(plan.isActive);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setName(plan.name);
+    setMonthlyPriceInr(plan.monthlyPriceInr);
+    setYearlyPriceInr(plan.yearlyPriceInr);
+    setUnlimitedUsers(plan.maxUsers >= 50);
+    setMaxUsers(plan.maxUsers);
+    setUnlimitedBills(plan.maxInvoicesPerMonth === 0);
+    setMaxInvoicesPerMonth(plan.maxInvoicesPerMonth === 0 ? 1000 : plan.maxInvoicesPerMonth);
+    setIsActive(plan.isActive);
+  }, [plan]);
+
+  const isDirty =
+    name !== plan.name ||
+    Number(monthlyPriceInr) !== plan.monthlyPriceInr ||
+    Number(yearlyPriceInr) !== plan.yearlyPriceInr ||
+    (unlimitedUsers ? 50 : Number(maxUsers)) !== plan.maxUsers ||
+    (unlimitedBills ? 0 : Number(maxInvoicesPerMonth)) !== plan.maxInvoicesPerMonth ||
+    isActive !== plan.isActive;
+
+  const annualizedMonthly = Number(monthlyPriceInr || 0) * 12;
+  const savePct =
+    !isFreeTier && annualizedMonthly > 0 && Number(yearlyPriceInr) < annualizedMonthly
+      ? Math.round(((annualizedMonthly - Number(yearlyPriceInr)) / annualizedMonthly) * 100)
+      : 0;
+
+  const tagTone =
+    plan.code === 'ENTERPRISE'
+      ? 'bg-purple-50 text-purple-700'
+      : plan.code === 'GROWTH'
+        ? 'bg-teal-50 text-teal-700'
+        : plan.code === 'STARTER'
+          ? 'bg-sky-50 text-sky-700'
+          : 'bg-slate-100 text-slate-600';
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onSave(plan.code, {
+        name: name.trim() || plan.name,
+        monthlyPriceInr: isFreeTier ? 0 : Math.max(0, Number(monthlyPriceInr) || 0),
+        yearlyPriceInr: isFreeTier ? 0 : Math.max(0, Number(yearlyPriceInr) || 0),
+        maxUsers: unlimitedUsers ? 50 : Math.max(1, Number(maxUsers) || 1),
+        maxInvoicesPerMonth: unlimitedBills ? 0 : Math.max(1, Number(maxInvoicesPerMonth) || 100),
+        isActive,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between gap-4">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">{plan.name}</h3>
+            <p className="text-[11px] text-slate-400">{enrolledCount} enrolled shopkeepers</p>
+          </div>
+          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold lowercase ${tagTone}`}>
+            {plan.code}
+          </span>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Plan Name</label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-[#0d6e66]"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Monthly Price (₹)</label>
+            <input
+              type="number"
+              min={0}
+              disabled={isFreeTier}
+              value={isFreeTier ? 0 : monthlyPriceInr}
+              onChange={(e) => setMonthlyPriceInr(Number(e.target.value))}
+              className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 ${
+                isFreeTier ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white text-slate-900'
+              }`}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Yearly Price (₹)</label>
+            <input
+              type="number"
+              min={0}
+              disabled={isFreeTier}
+              value={isFreeTier ? 0 : yearlyPriceInr}
+              onChange={(e) => setYearlyPriceInr(Number(e.target.value))}
+              className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 ${
+                isFreeTier ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white text-slate-900'
+              }`}
+            />
+          </div>
+        </div>
+
+        <div className="text-xs min-h-[1rem]">
+          {isFreeTier ? (
+            <span className="text-slate-500">Free trial prices stay ₹0 ({plan.trialDays} days)</span>
+          ) : savePct > 0 ? (
+            <span className="inline-flex items-center gap-1 text-[#0d6e66] font-medium">
+              <Tag className="w-3 h-3" /> Saves {savePct}% vs monthly (₹{annualizedMonthly.toLocaleString('en-IN')}/yr)
+            </span>
+          ) : (
+            <span className="text-slate-400">Set yearly lower than 12× monthly to offer discount</span>
+          )}
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-xs font-medium text-slate-700">Max Users</label>
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={unlimitedUsers}
+                onChange={(e) => setUnlimitedUsers(e.target.checked)}
+                className="accent-[#0d6e66] rounded"
+              />
+              Unlimited (50)
+            </label>
+          </div>
+          <input
+            type="text"
+            disabled={unlimitedUsers}
+            value={unlimitedUsers ? 'Unlimited' : maxUsers}
+            onChange={(e) => setMaxUsers(Number(e.target.value.replace(/\D/g, '')) || 1)}
+            className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 ${
+              unlimitedUsers ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white text-slate-900'
+            }`}
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-xs font-medium text-slate-700">Max Invoices / Month</label>
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={unlimitedBills}
+                onChange={(e) => setUnlimitedBills(e.target.checked)}
+                className="accent-[#0d6e66] rounded"
+              />
+              Unlimited
+            </label>
+          </div>
+          <input
+            type="text"
+            disabled={unlimitedBills}
+            value={unlimitedBills ? 'Unlimited' : maxInvoicesPerMonth}
+            onChange={(e) => setMaxInvoicesPerMonth(Number(e.target.value.replace(/\D/g, '')) || 100)}
+            className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 ${
+              unlimitedBills ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white text-slate-900'
+            }`}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-3 pt-1">
+        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isActive}
+            onClick={() => setIsActive((v) => !v)}
+            className={`relative inline-flex h-5 w-9 items-center rounded-full transition cursor-pointer ${
+              isActive ? 'bg-[#0d6e66]' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                isActive ? 'translate-x-4.5' : 'translate-x-1'
+              }`}
+            />
+          </button>
+          <span className="text-xs font-medium text-slate-700">Active</span>
+        </label>
+
+        <button
+          type="button"
+          disabled={saving || !isDirty}
+          onClick={handleSave}
+          className={`w-full py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
+            isDirty
+              ? 'bg-[#0d6e66] hover:bg-[#09544e] text-white shadow-xs'
+              : 'bg-[#a4cbc6] text-white cursor-default'
+          }`}
+        >
+          {saving ? 'Saving...' : 'Save'}
+        </button>
+      </div>
+    </div>
+  );
 };
 
 export const SuperAdminPage: React.FC = () => {
-  const { isSuperAdmin, setActiveCompany, refreshSession } = useAuth();
+  const { user, isSuperAdmin, setActiveCompany, refreshSession, logout } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<'tenants' | 'plans' | 'payments'>('tenants');
+  const [tab, setTab] = useState<'dashboard' | 'shopkeepers' | 'plans' | 'payments'>('dashboard');
   const [search, setSearch] = useState('');
-  const [industryFilter, setIndustryFilter] = useState('ALL');
-  const [planFilter, setPlanFilter] = useState('ALL');
-  const [cycleFilter, setCycleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [actionMsg, setActionMsg] = useState('');
+  const [lastUpdated, setLastUpdated] = useState<Date>(() => new Date());
 
-  // Manage Tenant Subscription Modal
-  const [editingTenant, setEditingTenant] = useState<TenantRecord | null>(null);
-  const [subPlanCode, setSubPlanCode] = useState('GROWTH');
-  const [subCycle, setSubCycle] = useState<'TRIAL' | 'MONTHLY' | 'YEARLY'>('MONTHLY');
-  const [subStatus, setSubStatus] = useState<'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED'>('ACTIVE');
-  const [subPrice, setSubPrice] = useState(999);
-  const [subExpiresAt, setSubExpiresAt] = useState('');
-  const [subNotes, setSubNotes] = useState('');
+  // Manage Membership Modal (Screenshot 4 pattern)
+  const [managingTenant, setManagingTenant] = useState<TenantRecord | null>(null);
+  const [grantPlanCode, setGrantPlanCode] = useState('GROWTH');
+  const [grantPeriod, setGrantPeriod] = useState<'MONTHLY' | 'YEARLY' | 'TRIAL' | 'CUSTOM'>('MONTHLY');
+  const [customExpiry, setCustomExpiry] = useState('');
+  const [grantPrice, setGrantPrice] = useState(999);
   const [recordPayment, setRecordPayment] = useState(true);
   const [paymentMode, setPaymentMode] = useState<'UPI' | 'BANK' | 'CASH' | 'CARD' | 'CHEQUE'>('UPI');
   const [paymentRef, setPaymentRef] = useState('');
 
-  // Edit Plan Pricing Modal
-  const [editingPlan, setEditingPlan] = useState<PlanRecord | null>(null);
-  const [planName, setPlanName] = useState('');
-  const [planTagline, setPlanTagline] = useState('');
-  const [planMonthly, setPlanMonthly] = useState(0);
-  const [planYearly, setPlanYearly] = useState(0);
-  const [planTrialDays, setPlanTrialDays] = useState(14);
-  const [planMaxUsers, setPlanMaxUsers] = useState(5);
-  const [planMaxInvoices, setPlanMaxInvoices] = useState(0);
-  const [planBadge, setPlanBadge] = useState('');
-  const [planPopular, setPlanPopular] = useState(false);
-
-  // Enroll New Shopkeeper Modal
+  // Onboard New Shopkeeper Modal
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [enrollForm, setEnrollForm] = useState({
     businessName: '',
@@ -221,7 +431,11 @@ export const SuperAdminPage: React.FC = () => {
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['superadmin-overview'],
-    queryFn: async () => (await api.get('/superadmin/overview')).data.data as SuperAdminOverview,
+    queryFn: async () => {
+      const res = await api.get('/superadmin/overview');
+      setLastUpdated(new Date());
+      return res.data.data as SuperAdminOverview;
+    },
     enabled: isSuperAdmin,
   });
 
@@ -229,8 +443,8 @@ export const SuperAdminPage: React.FC = () => {
     mutationFn: async (payload: { companyId: string; body: any }) =>
       (await api.patch(`/superadmin/tenants/${payload.companyId}/subscription`, payload.body)).data,
     onSuccess: async () => {
-      setEditingTenant(null);
-      setActionMsg('Tenant subscription updated successfully.');
+      setManagingTenant(null);
+      setActionMsg('Membership updated successfully.');
       await qc.invalidateQueries({ queryKey: ['superadmin-overview'] });
       await refreshSession();
     },
@@ -240,7 +454,8 @@ export const SuperAdminPage: React.FC = () => {
     mutationFn: async (payload: { companyId: string; isActive: boolean }) =>
       (await api.patch(`/superadmin/tenants/${payload.companyId}/status`, { isActive: payload.isActive })).data,
     onSuccess: async () => {
-      setActionMsg('Tenant account status updated.');
+      setManagingTenant(null);
+      setActionMsg('Shopkeeper account status updated.');
       await qc.invalidateQueries({ queryKey: ['superadmin-overview'] });
       await refreshSession();
     },
@@ -250,8 +465,7 @@ export const SuperAdminPage: React.FC = () => {
     mutationFn: async (payload: { code: string; body: any }) =>
       (await api.put(`/superadmin/plans/${payload.code}`, payload.body)).data,
     onSuccess: async () => {
-      setEditingPlan(null);
-      setActionMsg('Subscription plan pricing updated.');
+      setActionMsg('Plan settings saved and applied immediately.');
       await qc.invalidateQueries({ queryKey: ['superadmin-overview'] });
       await qc.invalidateQueries({ queryKey: ['public-plans'] });
     },
@@ -277,792 +491,767 @@ export const SuperAdminPage: React.FC = () => {
         paymentMode: 'UPI',
         referenceNo: '',
       });
-      setActionMsg('New shopkeeper enrolled & workspace provisioned!');
+      setActionMsg('New shopkeeper onboarded successfully.');
       await qc.invalidateQueries({ queryKey: ['superadmin-overview'] });
       await refreshSession();
     },
     onError: (err: any) => {
-      setEnrollError(err?.response?.data?.message || 'Failed to enroll tenant');
+      setEnrollError(err?.response?.data?.message || 'Failed to enroll shopkeeper');
     },
   });
 
-  const openManageSubscription = (tenant: TenantRecord) => {
+  const openManageModal = (tenant: TenantRecord) => {
     const sub = tenant.subscription;
-    setEditingTenant(tenant);
-    setSubPlanCode(sub.planCode || 'GROWTH');
-    setSubCycle(sub.billingCycle || 'MONTHLY');
-    setSubStatus(sub.status || 'ACTIVE');
-    setSubPrice(Number(sub.priceInr || 0));
-    const defaultExp = new Date();
-    if (sub.billingCycle === 'YEARLY') defaultExp.setFullYear(defaultExp.getFullYear() + 1);
-    else if (sub.billingCycle === 'MONTHLY') defaultExp.setMonth(defaultExp.getMonth() + 1);
-    else defaultExp.setDate(defaultExp.getDate() + 14);
-    setSubExpiresAt(toInputDate(sub.expiresAt || defaultExp));
-    setSubNotes(sub.notes || '');
-    setRecordPayment(sub.status !== 'SUSPENDED' && sub.status !== 'CANCELLED');
+    const defaultPlan = sub.planCode === 'TRIAL' ? 'STARTER' : sub.planCode || 'GROWTH';
+    const planObj = data?.plans.find((p) => p.code === defaultPlan);
+    const nextPeriod: 'MONTHLY' | 'YEARLY' | 'TRIAL' =
+      sub.billingCycle === 'YEARLY' ? 'YEARLY' : sub.billingCycle === 'TRIAL' ? 'MONTHLY' : 'MONTHLY';
+    const resolvedFee =
+      nextPeriod === 'YEARLY' ? planObj?.yearlyPriceInr || sub.priceInr : planObj?.monthlyPriceInr || sub.priceInr;
+
+    setManagingTenant(tenant);
+    setGrantPlanCode(defaultPlan);
+    setGrantPeriod(nextPeriod);
+    setGrantPrice(Number(resolvedFee || 0));
+    const exp = new Date();
+    if (nextPeriod === 'YEARLY') exp.setFullYear(exp.getFullYear() + 1);
+    else exp.setMonth(exp.getMonth() + 1);
+    setCustomExpiry(toInputDate(sub.expiresAt || exp));
+    setRecordPayment(defaultPlan !== 'TRIAL');
     setPaymentMode('UPI');
     setPaymentRef('');
   };
 
-  const handlePlanOrCycleChange = (nextPlanCode: string, nextCycle: 'TRIAL' | 'MONTHLY' | 'YEARLY') => {
-    setSubPlanCode(nextPlanCode);
-    setSubCycle(nextCycle);
-    const plan = data?.plans.find((p) => p.code === nextPlanCode);
-    if (plan) {
-      const nextPrice =
-        nextCycle === 'YEARLY' ? plan.yearlyPriceInr : nextCycle === 'MONTHLY' ? plan.monthlyPriceInr : 0;
-      setSubPrice(nextPrice);
-    }
-    const exp = new Date();
-    if (nextCycle === 'YEARLY') exp.setFullYear(exp.getFullYear() + 1);
-    else if (nextCycle === 'MONTHLY') exp.setMonth(exp.getMonth() + 1);
-    else exp.setDate(exp.getDate() + (plan?.trialDays || 14));
-    setSubExpiresAt(toInputDate(exp));
-    if (nextCycle === 'TRIAL') {
-      setSubStatus('TRIAL');
+  const syncGrantPlanPeriod = (nextCode: string, nextPeriod: 'MONTHLY' | 'YEARLY' | 'TRIAL' | 'CUSTOM') => {
+    setGrantPlanCode(nextCode);
+    setGrantPeriod(nextPeriod);
+    const planObj = data?.plans.find((p) => p.code === nextCode);
+    if (nextCode === 'TRIAL' || nextPeriod === 'TRIAL') {
+      setGrantPrice(0);
       setRecordPayment(false);
-    } else if (subStatus === 'TRIAL') {
-      setSubStatus('ACTIVE');
+    } else if (planObj) {
+      setGrantPrice(nextPeriod === 'YEARLY' ? planObj.yearlyPriceInr : planObj.monthlyPriceInr);
       setRecordPayment(true);
     }
-  };
-
-  const openEditPlan = (plan: PlanRecord) => {
-    setEditingPlan(plan);
-    setPlanName(plan.name);
-    setPlanTagline(plan.tagline || '');
-    setPlanMonthly(plan.monthlyPriceInr);
-    setPlanYearly(plan.yearlyPriceInr);
-    setPlanTrialDays(plan.trialDays);
-    setPlanMaxUsers(plan.maxUsers);
-    setPlanMaxInvoices(plan.maxInvoicesPerMonth);
-    setPlanBadge(plan.badge || '');
-    setPlanPopular(Boolean(plan.isPopular));
+    if (nextPeriod !== 'CUSTOM') {
+      const exp = new Date();
+      if (nextPeriod === 'YEARLY') exp.setFullYear(exp.getFullYear() + 1);
+      else if (nextPeriod === 'MONTHLY') exp.setMonth(exp.getMonth() + 1);
+      else exp.setDate(exp.getDate() + (planObj?.trialDays || 14));
+      setCustomExpiry(toInputDate(exp));
+    }
   };
 
   const filteredTenants = useMemo(() => {
     const tenants = data?.tenants || [];
     const q = search.trim().toLowerCase();
     return tenants.filter((t) => {
-      if (industryFilter !== 'ALL' && t.businessType !== industryFilter) return false;
-      if (planFilter !== 'ALL' && t.subscription.planCode !== planFilter) return false;
-      if (cycleFilter !== 'ALL' && t.subscription.billingCycle !== cycleFilter) return false;
+      if (statusFilter === 'PAID' && (t.subscription.status !== 'ACTIVE' || !t.isActive)) return false;
+      if (statusFilter === 'TRIAL' && t.subscription.status !== 'TRIAL') return false;
       if (statusFilter === 'EXPIRING' && !t.subscription.isExpiringSoon) return false;
-      else if (statusFilter === 'EXPIRED' && !t.subscription.isExpired) return false;
-      else if (statusFilter === 'SUSPENDED' && t.isActive && t.subscription.status !== 'SUSPENDED') return false;
-      else if (
-        statusFilter !== 'ALL' &&
-        statusFilter !== 'EXPIRING' &&
-        statusFilter !== 'EXPIRED' &&
-        statusFilter !== 'SUSPENDED' &&
-        t.subscription.status !== statusFilter
-      ) {
-        return false;
-      }
+      if (statusFilter === 'SUSPENDED' && t.isActive && t.subscription.status !== 'SUSPENDED') return false;
       if (!q) return true;
       return (
         t.name.toLowerCase().includes(q) ||
-        (t.gstin || '').toLowerCase().includes(q) ||
         (t.phone || '').toLowerCase().includes(q) ||
+        (t.gstin || '').toLowerCase().includes(q) ||
         (t.metrics.primaryAdmin?.fullName || '').toLowerCase().includes(q) ||
         (t.metrics.primaryAdmin?.username || '').toLowerCase().includes(q)
       );
     });
-  }, [data?.tenants, search, industryFilter, planFilter, cycleFilter, statusFilter]);
+  }, [data?.tenants, search, statusFilter]);
 
   if (!isSuperAdmin) {
     return (
-      <Card className="p-8 text-center max-w-lg mx-auto mt-10 border-red-200 bg-red-50/40">
-        <ShieldAlert className="w-10 h-10 text-red-500 mx-auto mb-3" />
-        <h2 className="text-lg font-bold text-slate-900">Restricted Access</h2>
-        <p className="text-sm text-slate-600 mt-1">
-          This portal is reserved exclusively for Fourise Platform Super Administrators.
-        </p>
-      </Card>
+      <div className="min-h-screen bg-[#f6f8f7] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-red-200 p-8 text-center max-w-md shadow-xs">
+          <ShieldAlert className="w-10 h-10 text-red-500 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-slate-900">Restricted Access</h2>
+          <p className="text-sm text-slate-600 mt-1">
+            This portal is reserved exclusively for Fourise Platform Super Administrators.
+          </p>
+          <Button className="mt-4" onClick={() => navigate('/')}>
+            Back to App
+          </Button>
+        </div>
+      </div>
     );
   }
 
   const summary = data?.summary;
+  const totalCount = summary?.totalTenants || 0;
+  const activePaidPct = totalCount > 0 ? Math.round(((summary?.activeTenants || 0) / totalCount) * 100) : 0;
+  const trialPct = totalCount > 0 ? Math.round(((summary?.trialTenants || 0) / totalCount) * 100) : 0;
+  const suspendedPct = Math.max(0, 100 - activePaidPct - trialPct);
 
   return (
-    <div className="space-y-5">
-      {/* Fourise Hero Header */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#091c2f] via-[#0f2942] to-[#0369a1] text-white p-5 sm:p-6 shadow-md border border-sky-900/40">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md">
-              <Crown className="w-6 h-6" />
+    <div className="min-h-screen bg-[#f7f9f8] text-slate-900">
+      {/* Top Teal Admin Bar (matching reference header) */}
+      <header className="bg-[#0d6e66] text-white sticky top-0 z-30 shadow-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <Crown className="w-5 h-5 text-amber-300" />
             </div>
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-sky-200 text-[11px] font-semibold uppercase tracking-wider mb-1">
-                <Sparkles className="w-3 h-3 text-amber-300" /> Fourise SaaS Control Plane
+            <div className="min-w-0">
+              <div className="font-bold text-base sm:text-lg leading-tight truncate">Fourise Admin</div>
+              <div className="text-xs text-teal-100/90 truncate">
+                Signed in as {user?.fullName || 'Fourise Platform Admin'}
               </div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-                Fourise Super Admin &amp; Subscriptions
-              </h1>
-              <p className="text-xs sm:text-sm text-sky-100/80 mt-0.5">
-                Live overview of all enrolled shopkeepers, monthly &amp; yearly subscription revenue, and platform usage
-              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="!bg-white/10 !text-white !border-white/20 hover:!bg-white/20"
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-medium text-white transition cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-              Refresh Live Data
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => setEnrollOpen(true)}
-              className="!bg-gradient-to-r !from-amber-400 !to-orange-500 !text-slate-950 !font-bold hover:!from-amber-300 hover:!to-orange-400"
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Back to app</span>
+              <span className="sm:hidden">ERP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                navigate('/login');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-teal-50 text-[#0d6e66] text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs"
             >
-              <Plus className="w-4 h-4" /> Onboard Shopkeeper
-            </Button>
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Logout</span>
+            </button>
           </div>
+        </div>
+      </header>
+
+      {/* Sub-navigation bar */}
+      <div className="bg-white border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <nav className="flex items-center gap-1 sm:gap-2 overflow-x-auto">
+            {[
+              { id: 'dashboard' as const, label: 'Dashboard', icon: Gauge },
+              { id: 'shopkeepers' as const, label: 'Shopkeepers', icon: Users },
+              { id: 'plans' as const, label: 'Plans', icon: CreditCard },
+              { id: 'payments' as const, label: 'Payments', icon: ReceiptIndianRupee },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition cursor-pointer ${
+                    active
+                      ? 'bg-[#e7f3f1] text-[#0d6e66] font-semibold'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => setEnrollOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0d6e66] hover:bg-[#09544e] text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Enroll Shopkeeper
+          </button>
         </div>
       </div>
 
-      {actionMsg && (
-        <div className="flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-800">
-          <span className="flex items-center gap-2 font-medium">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> {actionMsg}
-          </span>
-          <button onClick={() => setActionMsg('')} className="text-emerald-700 font-bold cursor-pointer">
-            ✕
-          </button>
-        </div>
-      )}
-
-      {isLoading || !summary ? (
-        <Card className="p-8 text-center text-sm text-slate-500">Loading Fourise platform telemetry...</Card>
-      ) : (
-        <>
-          {/* Top KPI Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <Card className="p-4 border-l-4 border-l-sky-500 bg-gradient-to-br from-white to-sky-50/40">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                <span>ENROLLED SHOPKEEPERS</span>
-                <Building2 className="w-4 h-4 text-sky-600" />
-              </div>
-              <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">{summary.totalTenants}</div>
-              <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-medium">
-                  {summary.activeTenants} Active
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-medium">
-                  {summary.trialTenants} Trial
-                </span>
-                {summary.suspendedTenants > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-medium">
-                    {summary.suspendedTenants} Suspended
-                  </span>
-                )}
-              </div>
-            </Card>
-
-            <Card className="p-4 border-l-4 border-l-emerald-500 bg-gradient-to-br from-white to-emerald-50/40">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                <span>MONTHLY &amp; ANNUAL RUN RATE</span>
-                <IndianRupee className="w-4 h-4 text-emerald-600" />
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">
-                {formatINR(summary.mrrInr)}
-                <span className="text-xs font-medium text-slate-500"> /mo</span>
-              </div>
-              <div className="text-xs text-slate-600 mt-1.5 font-medium">
-                Projected ARR: <strong className="text-slate-900">{formatINR(summary.arrInr)}</strong>
-              </div>
-            </Card>
-
-            <Card className="p-4 border-l-4 border-l-amber-500 bg-gradient-to-br from-white to-amber-50/40">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                <span>SUBSCRIPTION BILLING SPLIT</span>
-                <Calendar className="w-4 h-4 text-amber-600" />
-              </div>
-              <div className="flex items-baseline gap-3 mt-1">
-                <div>
-                  <span className="text-2xl font-extrabold text-slate-900">{summary.monthlySubscribers}</span>
-                  <span className="text-xs text-slate-500 ml-1">Monthly</span>
-                </div>
-                <span className="text-slate-300">/</span>
-                <div>
-                  <span className="text-2xl font-extrabold text-indigo-700">{summary.yearlySubscribers}</span>
-                  <span className="text-xs text-slate-500 ml-1">Yearly</span>
-                </div>
-              </div>
-              <div className="text-xs text-slate-600 mt-1.5">
-                Collected: <strong className="text-emerald-700">{formatINR(summary.collectedRevenueTotal)}</strong>
-              </div>
-            </Card>
-
-            <Card className="p-4 border-l-4 border-l-indigo-500 bg-gradient-to-br from-white to-indigo-50/40">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                <span>PLATFORM BILLING VOLUME</span>
-                <TrendingUp className="w-4 h-4 text-indigo-600" />
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
-                {formatINR(summary.totalSalesGmv)}
-              </div>
-              <div className="text-xs text-slate-600 mt-1.5 flex flex-wrap gap-x-3">
-                <span>{summary.totalSalesInvoices} Bills</span>
-                <span>{summary.totalPlatformUsers} Users</span>
-                <span>{summary.totalProducts} SKUs</span>
-              </div>
-            </Card>
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {actionMsg && (
+          <div className="flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-teal-50 border border-teal-200 text-xs sm:text-sm text-teal-900">
+            <span className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-[#0d6e66] shrink-0" /> {actionMsg}
+            </span>
+            <button onClick={() => setActionMsg('')} className="text-[#0d6e66] font-bold cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
           </div>
+        )}
 
-          {/* Alerts Row if Expiring / Expired */}
-          {(summary.expiringSoonCount > 0 || summary.expiredTenants > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              <div className="flex items-center gap-2 font-medium">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>
-                  {summary.expiredTenants > 0 && `${summary.expiredTenants} tenant(s) expired. `}
-                  {summary.expiringSoonCount > 0 && `${summary.expiringSoonCount} subscription(s) expiring within 7 days.`}
-                </span>
-              </div>
-              <div className="flex gap-2">
-                {summary.expiringSoonCount > 0 && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setTab('tenants');
-                      setStatusFilter('EXPIRING');
-                    }}
+        {isLoading || !summary ? (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-sm text-slate-500">
+            Loading Fourise platform analytics...
+          </div>
+        ) : (
+          <>
+            {/* TAB 1: DASHBOARD */}
+            {tab === 'dashboard' && (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Overview</h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Last updated {lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => refetch()}
+                    disabled={isFetching}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs sm:text-sm font-medium text-slate-700 transition cursor-pointer shadow-2xs"
                   >
-                    View Expiring Soon
-                  </Button>
-                )}
-                {summary.expiredTenants > 0 && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setTab('tenants');
-                      setStatusFilter('EXPIRED');
-                    }}
-                  >
-                    View Expired
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Charts & Plan / Industry Breakdown */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <Card className="p-4 lg:col-span-2">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">6-Month Enrollment &amp; Subscription Revenue</h2>
-                  <p className="text-xs text-slate-500">New businesses onboarded vs collected subscription fees (INR)</p>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
                 </div>
-                <Activity className="w-4 h-4 text-sky-600" />
-              </div>
-              <div className="h-56">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.enrollmentTrend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis yAxisId="left" tick={{ fontSize: 11 }} />
-                    <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} allowDecimals={false} />
-                    <Tooltip
-                      formatter={(value: any, name: any) =>
-                        name === 'Revenue (₹)' ? formatINR(Number(value)) : `${value} shops`
-                      }
-                    />
-                    <Bar yAxisId="left" dataKey="revenue" name="Revenue (₹)" fill="#0284c7" radius={[4, 4, 0, 0]} />
-                    <Bar yAxisId="right" dataKey="signups" name="New Shops" fill="#10b981" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </Card>
 
-            <Card className="p-4 flex flex-col justify-between gap-4">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 mb-2">Shopkeepers by Industry</h2>
-                <div className="space-y-2">
-                  {data.industryBreakdown.map((item) => {
-                    const prof = INDUSTRY_PROFILES[item.businessType as BusinessType];
+                {/* 4x2 Clean Metric Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">Total Shopkeepers</span>
+                      <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#0d6e66] flex items-center justify-center">
+                        <Users className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-900 mt-3">{summary.totalTenants}</div>
+                    <div className="text-xs text-slate-500 mt-1">
+                      Registered business accounts ({summary.totalPlatformUsers} users)
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">Paid Active Plans</span>
+                      <div className="w-9 h-9 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center">
+                        <Briefcase className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-900 mt-3">{summary.activeTenants}</div>
+                    <div className="text-xs text-slate-500 mt-1">{activePaidPct}% of all shopkeepers</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">Monthly / Yearly Split</span>
+                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                        <Award className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-900 mt-3">
+                      {summary.monthlySubscribers}M / {summary.yearlySubscribers}Y
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">
+                      {summary.expiringSoonCount > 0
+                        ? `${summary.expiringSoonCount} expiring within 7 days`
+                        : 'Monthly vs Yearly plans'}
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">Free Trial Accounts</span>
+                      <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
+                        <UserIcon className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-900 mt-3">{summary.trialTenants}</div>
+                    <div className="text-xs text-slate-500 mt-1">{trialPct}% of all shopkeepers</div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">Total Invoices</span>
+                      <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#0d6e66] flex items-center justify-center">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-900 mt-3">{summary.totalSalesInvoices}</div>
+                    <div className="text-xs text-slate-500 mt-1">
+                      GST &amp; Non-GST bills created
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">Platform Sales GMV</span>
+                      <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#0d6e66] flex items-center justify-center">
+                        <ReceiptIndianRupee className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-3">
+                      {formatINR(summary.totalSalesGmv)}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">
+                      {summary.totalCustomers} parties • {summary.totalProducts} products
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">Recurring Revenue (MRR)</span>
+                      <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center">
+                        <Star className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-3">
+                      {formatINR(summary.mrrInr)}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">
+                      ARR {formatINR(summary.arrInr)} • Collected {formatINR(summary.collectedRevenueTotal)}
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-start justify-between">
+                      <span className="text-xs font-medium text-slate-600">New Shopkeepers (7 days)</span>
+                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                        <UserPlus className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-900 mt-3">{summary.newTenants7d}</div>
+                    <div className="text-xs text-slate-500 mt-1">Joined in the last 7 days</div>
+                  </div>
+                </div>
+
+                {/* Membership split card (exact clean style from screenshot) */}
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">Membership split</h2>
+                      <p className="text-xs text-slate-500">
+                        Active paid monthly &amp; yearly subscribers vs free trial accounts
+                      </p>
+                    </div>
+                    <span className="text-xs font-medium text-slate-500">
+                      {summary.totalTenants} total shopkeepers
+                    </span>
+                  </div>
+
+                  <div className="h-3 w-full rounded-full bg-slate-200 overflow-hidden flex">
+                    {activePaidPct > 0 && (
+                      <div style={{ width: `${activePaidPct}%` }} className="bg-[#0d6e66] h-full transition-all" />
+                    )}
+                    {summary.suspendedTenants > 0 && suspendedPct > 0 && (
+                      <div style={{ width: `${suspendedPct}%` }} className="bg-amber-400 h-full transition-all" />
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-5 text-xs text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#0d6e66]" />
+                      Paid Active: <strong className="text-slate-900">{summary.activeTenants}</strong> ({activePaidPct}%)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
+                      Free Trial: <strong className="text-slate-900">{summary.trialTenants}</strong> ({trialPct}%)
+                    </span>
+                    {summary.suspendedTenants > 0 && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+                        Suspended: <strong className="text-slate-900">{summary.suspendedTenants}</strong> ({suspendedPct}%)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Enrollment Trend & Industry Split */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] lg:col-span-2">
+                    <div className="mb-3">
+                      <h2 className="text-sm font-bold text-slate-900">6-Month Growth &amp; Subscription Revenue</h2>
+                      <p className="text-xs text-slate-500">Monthly shopkeeper enrollments and collected fees</p>
+                    </div>
+                    <div className="h-56">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={data.enrollmentTrend}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                          <YAxis yAxisId="left" tick={{ fontSize: 11 }} />
+                          <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} allowDecimals={false} />
+                          <Tooltip
+                            formatter={(value: any, name: any) =>
+                              name === 'Revenue (₹)' ? formatINR(Number(value)) : `${value} shops`
+                            }
+                          />
+                          <Bar yAxisId="left" dataKey="revenue" name="Revenue (₹)" fill="#0d6e66" radius={[4, 4, 0, 0]} />
+                          <Bar yAxisId="right" dataKey="signups" name="New Shops" fill="#6ee7b7" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                    <h2 className="text-sm font-bold text-slate-900 mb-3">Shopkeepers by Industry</h2>
+                    <div className="space-y-2.5">
+                      {data.industryBreakdown.map((item) => {
+                        const prof = INDUSTRY_PROFILES[item.businessType as BusinessType];
+                        return (
+                          <div
+                            key={item.businessType}
+                            className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-0"
+                          >
+                            <div>
+                              <div className="font-semibold text-slate-800">{prof?.label || item.businessType}</div>
+                              <div className="text-[11px] text-slate-400">GMV: {formatINR(item.gmv)}</div>
+                            </div>
+                            <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-[#0d6e66] font-semibold">
+                              {item.count}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: SHOPKEEPERS (matching Screenshot 2) */}
+            {tab === 'shopkeepers' && (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Shopkeepers</h1>
+                    <p className="text-xs text-slate-500 mt-0.5">{data.tenants.length} total accounts</p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative w-full sm:w-72">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search by name, mobile or GSTIN..."
+                        className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-[#0d6e66]"
+                      />
+                    </div>
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:border-[#0d6e66]"
+                    >
+                      <option value="ALL">All Status</option>
+                      <option value="PAID">Paid Active</option>
+                      <option value="TRIAL">Free Trial</option>
+                      <option value="EXPIRING">Expiring Soon</option>
+                      <option value="SUSPENDED">Suspended</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Desktop Table matching Screenshot 2 */}
+                <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)] overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="text-left px-5 py-3.5 font-semibold">Shopkeeper</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Mobile</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Industry</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Plan</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Expiry</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Joined</th>
+                          <th className="text-right px-5 py-3.5 font-semibold">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredTenants.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
+                              No shopkeeper accounts match your search.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredTenants.map((t) => {
+                            const sub = t.subscription;
+                            const indLabel = INDUSTRY_PROFILES[t.businessType]?.label || t.businessType;
+                            const delta = getDaysDeltaText(sub.expiresAt);
+                            const isPaid = sub.status === 'ACTIVE' && t.isActive;
+                            const isSuspended = !t.isActive || sub.status === 'SUSPENDED';
+
+                            return (
+                              <tr key={t._id} className="hover:bg-slate-50/70 transition">
+                                <td className="px-5 py-3.5">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-9 h-9 rounded-full bg-teal-50 text-[#0d6e66] font-bold text-xs flex items-center justify-center shrink-0">
+                                      {getInitials(t.name)}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-slate-900 truncate max-w-[230px]">
+                                        {t.name}
+                                      </div>
+                                      <div className="text-xs text-slate-400">
+                                        @{t.metrics.primaryAdmin?.username || 'owner'} • {t.metrics.salesCount} bills (
+                                        {formatINR(t.metrics.salesVolume)})
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3.5 text-slate-600 text-xs sm:text-sm">
+                                  <div>{t.phone || t.metrics.primaryAdmin?.phone || '-'}</div>
+                                  {t.gstin && <div className="text-[11px] font-mono text-slate-400">{t.gstin}</div>}
+                                </td>
+                                <td className="px-4 py-3.5">
+                                  <span
+                                    className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                                      t.businessType === 'PLYWOOD_TIMBER'
+                                        ? 'bg-violet-50 text-violet-700'
+                                        : t.businessType === 'STATIONERY'
+                                          ? 'bg-sky-50 text-sky-700'
+                                          : 'bg-slate-100 text-slate-700'
+                                    }`}
+                                  >
+                                    {indLabel}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3.5">
+                                  <span
+                                    className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                                      isSuspended
+                                        ? 'bg-red-50 text-red-700'
+                                        : isPaid
+                                          ? 'bg-teal-50 text-[#0d6e66]'
+                                          : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    {isSuspended
+                                      ? 'Suspended'
+                                      : sub.planCode === 'TRIAL'
+                                        ? 'Trial'
+                                        : `${sub.planName} • ${sub.billingCycle === 'YEARLY' ? 'Yearly' : 'Monthly'}`}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3.5 text-xs">
+                                  {sub.expiresAt ? (
+                                    <div>
+                                      <div className="font-medium text-slate-800">{formatDateIN(sub.expiresAt)}</div>
+                                      <div className={sub.isExpired ? 'text-red-500' : 'text-slate-400'}>{delta}</div>
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-400">-</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 text-xs sm:text-sm text-slate-600">
+                                  {formatDateIN(t.createdAt)}
+                                </td>
+                                <td className="px-5 py-3.5 text-right">
+                                  <div className="inline-flex items-center gap-2">
+                                    {t.isActive && (
+                                      <button
+                                        type="button"
+                                        title="Inspect shopkeeper ERP"
+                                        onClick={async () => {
+                                          await setActiveCompany(t._id);
+                                          navigate('/');
+                                        }}
+                                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-500 hover:text-slate-800 cursor-pointer"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => openManageModal(t)}
+                                      className="px-3.5 py-1.5 rounded-lg border border-[#0d6e66]/50 hover:bg-teal-50 text-[#0d6e66] text-xs font-semibold transition cursor-pointer"
+                                    >
+                                      Manage
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Mobile Cards */}
+                <div className="grid grid-cols-1 gap-3 md:hidden">
+                  {filteredTenants.map((t) => {
+                    const sub = t.subscription;
+                    const indLabel = INDUSTRY_PROFILES[t.businessType]?.label || t.businessType;
                     return (
-                      <div key={item.businessType} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
-                        <div>
-                          <div className="font-semibold text-slate-800">{prof?.label || item.businessType}</div>
-                          <div className="text-[11px] text-slate-500">GMV: {formatINR(item.gmv)}</div>
+                      <div key={t._id} className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-full bg-teal-50 text-[#0d6e66] font-bold text-xs flex items-center justify-center shrink-0">
+                              {getInitials(t.name)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 truncate">{t.name}</div>
+                              <div className="text-xs text-slate-400">{indLabel}</div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openManageModal(t)}
+                            className="px-3 py-1.5 rounded-lg border border-[#0d6e66]/50 text-[#0d6e66] text-xs font-semibold cursor-pointer"
+                          >
+                            Manage
+                          </button>
                         </div>
-                        <Badge tone="blue">{item.count} shops</Badge>
+                        <div className="flex items-center justify-between text-xs text-slate-600 pt-1 border-t border-slate-100">
+                          <span>
+                            {sub.planName} ({sub.billingCycle})
+                          </span>
+                          <span>Exp: {formatDateIN(sub.expiresAt)}</span>
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
+            )}
 
-              <div className="pt-2 border-t border-slate-100">
-                <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Plan Distribution</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {data.planBreakdown.map((p) => (
-                    <div key={p.planCode} className="p-2 rounded-lg bg-slate-50 border border-slate-200/70 text-xs">
-                      <div className="font-bold text-slate-900 truncate">{p.planName}</div>
-                      <div className="text-[11px] text-slate-600 mt-0.5">
-                        {p.count} total ({p.monthlyCount}M / {p.yearlyCount}Y)
-                      </div>
-                    </div>
-                  ))}
+            {/* TAB 3: PLANS (matching Screenshot 3) */}
+            {tab === 'plans' && (
+              <div className="space-y-4">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Plans</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">Changes apply to the app immediately.</p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+                  {data.plans.map((plan) => {
+                    const b = data.planBreakdown.find((x) => x.planCode === plan.code);
+                    return (
+                      <InlinePlanCard
+                        key={plan.code}
+                        plan={plan}
+                        enrolledCount={b?.count || 0}
+                        onSave={async (code, body) => {
+                          await planMutation.mutateAsync({ code, body });
+                        }}
+                      />
+                    );
+                  })}
                 </div>
               </div>
-            </Card>
-          </div>
+            )}
 
-          {/* Section Switcher Tabs */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2.5">
-            <button
-              type="button"
-              onClick={() => setTab('tenants')}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                tab === 'tenants'
-                  ? 'bg-gradient-to-r from-[#0f2942] to-[#0284c7] text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-sky-50'
-              }`}
-            >
-              <Building2 className="w-4 h-4" /> Enrolled Tenants ({data.tenants.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('plans')}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                tab === 'plans'
-                  ? 'bg-gradient-to-r from-[#0f2942] to-[#0284c7] text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-sky-50'
-              }`}
-            >
-              <Layers className="w-4 h-4" /> Monthly &amp; Yearly Plans ({data.plans.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('payments')}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                tab === 'payments'
-                  ? 'bg-gradient-to-r from-[#0f2942] to-[#0284c7] text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-sky-50'
-              }`}
-            >
-              <CreditCard className="w-4 h-4" /> Subscription Payments ({data.recentPayments.length})
-            </button>
-          </div>
-
-          {/* TAB 1: TENANTS */}
-          {tab === 'tenants' && (
-            <div className="space-y-4">
-              <Card className="p-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                  <div className="relative lg:col-span-2">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                    <input
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Search shopkeeper, owner, username, GSTIN, mobile..."
-                      className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-                    />
-                  </div>
-                  <SelectField value={industryFilter} onChange={(e) => setIndustryFilter(e.target.value)}>
-                    <option value="ALL">All Industries</option>
-                    {Object.values(INDUSTRY_PROFILES).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <SelectField value={planFilter} onChange={(e) => setPlanFilter(e.target.value)}>
-                    <option value="ALL">All Plans</option>
-                    {data.plans.map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <div className="grid grid-cols-2 gap-2">
-                    <SelectField value={cycleFilter} onChange={(e) => setCycleFilter(e.target.value)}>
-                      <option value="ALL">All Cycles</option>
-                      <option value="MONTHLY">Monthly</option>
-                      <option value="YEARLY">Yearly</option>
-                      <option value="TRIAL">Trial</option>
-                    </SelectField>
-                    <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                      <option value="ALL">All Status</option>
-                      <option value="ACTIVE">Active</option>
-                      <option value="TRIAL">Trial</option>
-                      <option value="EXPIRING">Expiring</option>
-                      <option value="EXPIRED">Expired</option>
-                      <option value="SUSPENDED">Suspended</option>
-                    </SelectField>
+            {/* TAB 4: PAYMENTS LEDGER */}
+            {tab === 'payments' && (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Subscription Payments</h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Total collected: {formatINR(summary.collectedRevenueTotal)} • This month:{' '}
+                      {formatINR(summary.collectedThisMonth)}
+                    </p>
                   </div>
                 </div>
-              </Card>
-
-              {/* Desktop Table */}
-              <Card className="hidden lg:block overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
-                      <tr>
-                        <th className="text-left px-4 py-3">Business / Tenant</th>
-                        <th className="text-left px-4 py-3">Owner / Activity</th>
-                        <th className="text-left px-4 py-3">Plan &amp; Cycle</th>
-                        <th className="text-left px-4 py-3">Status &amp; Expiry</th>
-                        <th className="text-right px-4 py-3">Invoices &amp; GMV</th>
-                        <th className="text-right px-4 py-3">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredTenants.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)] overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-500">
                         <tr>
-                          <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                            No shopkeepers match the selected filters.
-                          </td>
+                          <th className="text-left px-5 py-3.5 font-semibold">Date</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Shopkeeper</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Plan</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Cycle</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Mode / Ref</th>
+                          <th className="text-right px-5 py-3.5 font-semibold">Amount</th>
                         </tr>
-                      ) : (
-                        filteredTenants.map((tenant) => {
-                          const indLabel = INDUSTRY_PROFILES[tenant.businessType]?.label || tenant.businessType;
-                          const sub = tenant.subscription;
-                          return (
-                            <tr key={tenant._id} className="hover:bg-sky-50/40 transition">
-                              <td className="px-4 py-3">
-                                <div className="font-bold text-slate-900">{tenant.name}</div>
-                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500">
-                                  <Badge tone="blue">{indLabel}</Badge>
-                                  {tenant.gstin && <span className="font-mono">{tenant.gstin}</span>}
-                                </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
-                                  Enrolled {formatDateIN(tenant.createdAt)}
-                                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {data.recentPayments.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-5 py-10 text-center text-slate-500">
+                              No subscription payments recorded yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          data.recentPayments.map((p, idx) => (
+                            <tr key={`${p.companyId}-${idx}`} className="hover:bg-slate-50/70">
+                              <td className="px-5 py-3.5 text-xs text-slate-600">{formatDateIN(p.paidAt)}</td>
+                              <td className="px-4 py-3.5 font-semibold text-slate-900">{p.companyName}</td>
+                              <td className="px-4 py-3.5 text-xs text-slate-700">{p.planName || p.planCode}</td>
+                              <td className="px-4 py-3.5">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                                    p.billingCycle === 'YEARLY'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-teal-50 text-[#0d6e66]'
+                                  }`}
+                                >
+                                  {p.billingCycle}
+                                </span>
                               </td>
-                              <td className="px-4 py-3 text-xs">
-                                <div className="font-semibold text-slate-800">
-                                  {tenant.metrics.primaryAdmin?.fullName || 'No owner user'}
-                                </div>
-                                <div className="text-slate-500">
-                                  @{tenant.metrics.primaryAdmin?.username || '-'} • {tenant.metrics.usersCount} user(s)
-                                </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
-                                  Last login: {formatDateIN(tenant.metrics.lastLoginAt)}
-                                </div>
+                              <td className="px-4 py-3.5 text-xs text-slate-600">
+                                {p.paymentMode || 'UPI'} {p.referenceNo ? `• ${p.referenceNo}` : ''}
                               </td>
-                              <td className="px-4 py-3 text-xs">
-                                <div className="font-bold text-slate-900">{sub.planName}</div>
-                                <div className="text-slate-600 mt-0.5">
-                                  <span className="font-semibold">{sub.billingCycle}</span> •{' '}
-                                  {sub.priceInr > 0 ? formatINR(sub.priceInr) : 'Free'}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-xs">
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <Badge tone={STATUS_BADGE[sub.status] || 'slate'}>{sub.status}</Badge>
-                                  {sub.isExpired && <Badge tone="red">EXPIRED</Badge>}
-                                  {sub.isExpiringSoon && <Badge tone="amber">EXPIRING SOON</Badge>}
-                                </div>
-                                <div className="text-[11px] text-slate-500 mt-1">
-                                  Valid till: {formatDateIN(sub.expiresAt)}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-right text-xs">
-                                <div className="font-bold text-slate-900">{formatINR(tenant.metrics.salesVolume)}</div>
-                                <div className="text-slate-600">
-                                  {tenant.metrics.salesCount} bills ({tenant.metrics.gstSalesCount} GST /{' '}
-                                  {tenant.metrics.nonGstSalesCount} Non-GST)
-                                </div>
-                                <div className="text-[11px] text-slate-400">
-                                  {tenant.metrics.customersCount} parties • {tenant.metrics.productsCount} products
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <Button size="sm" variant="secondary" onClick={() => openManageSubscription(tenant)}>
-                                    <CreditCard className="w-3.5 h-3.5" /> Plan / Renew
-                                  </Button>
-                                  {tenant.isActive && (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      title="Open this shopkeeper's ERP dashboard"
-                                      onClick={async () => {
-                                        await setActiveCompany(tenant._id);
-                                        navigate('/');
-                                      }}
-                                    >
-                                      <ExternalLink className="w-3.5 h-3.5" /> Inspect
-                                    </Button>
-                                  )}
-                                  <Button
-                                    size="sm"
-                                    variant={tenant.isActive ? 'ghost' : 'outline'}
-                                    onClick={() =>
-                                      toggleStatusMutation.mutate({
-                                        companyId: tenant._id,
-                                        isActive: !tenant.isActive,
-                                      })
-                                    }
-                                    title={tenant.isActive ? 'Suspend tenant' : 'Reactivate tenant'}
-                                  >
-                                    {tenant.isActive ? (
-                                      <ShieldAlert className="w-3.5 h-3.5 text-red-500" />
-                                    ) : (
-                                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                                    )}
-                                  </Button>
-                                </div>
+                              <td className="px-5 py-3.5 text-right font-bold text-[#0d6e66]">
+                                {formatINR(p.amountInr)}
                               </td>
                             </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-
-              {/* Mobile Card View */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
-                {filteredTenants.map((tenant) => {
-                  const indLabel = INDUSTRY_PROFILES[tenant.businessType]?.label || tenant.businessType;
-                  const sub = tenant.subscription;
-                  return (
-                    <Card key={tenant._id} className="p-4 space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 truncate">{tenant.name}</div>
-                          <div className="text-xs text-slate-500 mt-0.5">{indLabel}</div>
-                        </div>
-                        <Badge tone={STATUS_BADGE[sub.status] || 'slate'}>{sub.status}</Badge>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 text-xs">
-                        <div>
-                          <div className="text-[11px] text-slate-500">Plan / Billing</div>
-                          <div className="font-bold text-slate-900">{sub.planName}</div>
-                          <div className="text-slate-600">
-                            {sub.billingCycle} • {sub.priceInr > 0 ? formatINR(sub.priceInr) : 'Free'}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-slate-500">Valid Till</div>
-                          <div className="font-semibold text-slate-900">{formatDateIN(sub.expiresAt)}</div>
-                          <div className="text-[11px] text-slate-500">
-                            @{tenant.metrics.primaryAdmin?.username || '-'}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between text-xs text-slate-600">
-                        <span>
-                          <strong>{tenant.metrics.salesCount}</strong> bills • <strong>{tenant.metrics.usersCount}</strong> users
-                        </span>
-                        <span className="font-bold text-slate-900">{formatINR(tenant.metrics.salesVolume)}</span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <Button size="sm" variant="secondary" className="flex-1" onClick={() => openManageSubscription(tenant)}>
-                          Plan / Renew
-                        </Button>
-                        {tenant.isActive && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={async () => {
-                              await setActiveCompany(tenant._id);
-                              navigate('/');
-                            }}
-                          >
-                            Inspect
-                          </Button>
+                          ))
                         )}
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            toggleStatusMutation.mutate({ companyId: tenant._id, isActive: !tenant.isActive })
-                          }
-                        >
-                          {tenant.isActive ? 'Suspend' : 'Activate'}
-                        </Button>
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: MONTHLY & YEARLY PLANS */}
-          {tab === 'plans' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-              {data.plans.map((plan) => {
-                const yearlySavings = Math.max(0, plan.monthlyPriceInr * 12 - plan.yearlyPriceInr);
-                const stats = data.planBreakdown.find((b) => b.planCode === plan.code);
-                return (
-                  <Card
-                    key={plan.code}
-                    className={`p-5 flex flex-col justify-between border-t-4 ${
-                      plan.isPopular ? 'border-t-amber-500 ring-1 ring-amber-200' : 'border-t-sky-600'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-sky-700">{plan.code}</span>
-                        {plan.badge && <Badge tone={plan.isPopular ? 'amber' : 'blue'}>{plan.badge}</Badge>}
-                      </div>
-                      <h3 className="text-lg font-extrabold text-slate-900 mt-1">{plan.name}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5 min-h-[2rem]">{plan.tagline}</p>
-
-                      <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-xs text-slate-600 font-medium">Monthly</span>
-                          <span className="text-base font-extrabold text-slate-900">
-                            {plan.monthlyPriceInr === 0 ? 'Free' : `${formatINR(plan.monthlyPriceInr)}/mo`}
-                          </span>
-                        </div>
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-xs text-slate-600 font-medium">Yearly</span>
-                          <span className="text-base font-extrabold text-emerald-700">
-                            {plan.yearlyPriceInr === 0 ? `${plan.trialDays} Days` : `${formatINR(plan.yearlyPriceInr)}/yr`}
-                          </span>
-                        </div>
-                        {yearlySavings > 0 && (
-                          <div className="text-[11px] font-semibold text-emerald-700 text-right">
-                            Saves {formatINR(yearlySavings)}/year vs monthly
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="mt-3 text-xs text-slate-600 flex items-center justify-between">
-                        <span>Max Users: <strong>{plan.maxUsers}</strong></span>
-                        <span>
-                          Bills/mo: <strong>{plan.maxInvoicesPerMonth === 0 ? 'Unlimited' : plan.maxInvoicesPerMonth}</strong>
-                        </span>
-                      </div>
-
-                      <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
-                        {plan.features.map((f, idx) => (
-                          <li key={idx} className="flex items-start gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                            <span>{f}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
-                      <div className="text-xs text-slate-600">
-                        <strong>{stats?.count || 0}</strong> enrolled ({stats?.monthlyCount || 0}M /{' '}
-                        {stats?.yearlyCount || 0}Y)
-                      </div>
-                      <Button size="sm" variant="outline" onClick={() => openEditPlan(plan)}>
-                        <Edit3 className="w-3.5 h-3.5" /> Edit
-                      </Button>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-
-          {/* TAB 3: SUBSCRIPTION PAYMENTS */}
-          {tab === 'payments' && (
-            <Card className="overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">Collected Subscription Payments</h2>
-                  <p className="text-xs text-slate-500">
-                    Total collected: {formatINR(summary.collectedRevenueTotal)} • This month:{' '}
-                    {formatINR(summary.collectedThisMonth)}
-                  </p>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
-                    <tr>
-                      <th className="text-left px-4 py-2.5">Date</th>
-                      <th className="text-left px-4 py-2.5">Shopkeeper / Tenant</th>
-                      <th className="text-left px-4 py-2.5">Plan &amp; Cycle</th>
-                      <th className="text-left px-4 py-2.5">Mode / Reference</th>
-                      <th className="text-right px-4 py-2.5">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data.recentPayments.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                          No subscription payments recorded yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      data.recentPayments.map((p, idx) => (
-                        <tr key={`${p.companyId}-${idx}`} className="hover:bg-slate-50">
-                          <td className="px-4 py-2.5 text-xs text-slate-600">{formatDateIN(p.paidAt)}</td>
-                          <td className="px-4 py-2.5 font-semibold text-slate-900">{p.companyName}</td>
-                          <td className="px-4 py-2.5 text-xs">
-                            <span className="font-semibold text-slate-800">{p.planName || p.planCode}</span> •{' '}
-                            <Badge tone={p.billingCycle === 'YEARLY' ? 'green' : 'blue'}>{p.billingCycle}</Badge>
-                          </td>
-                          <td className="px-4 py-2.5 text-xs text-slate-600">
-                            {p.paymentMode || 'UPI'} {p.referenceNo ? `(${p.referenceNo})` : ''}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-bold text-emerald-700">
-                            {formatINR(p.amountInr)}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          )}
-        </>
-      )}
+            )}
+          </>
+        )}
+      </main>
 
-      {/* Manage / Renew Tenant Subscription Modal */}
+      {/* Manage Membership Modal (matching Screenshot 4) */}
       <Modal
-        open={Boolean(editingTenant)}
-        onClose={() => setEditingTenant(null)}
-        title={`Manage Subscription — ${editingTenant?.name || ''}`}
+        open={Boolean(managingTenant)}
+        onClose={() => setManagingTenant(null)}
+        title={`Manage Membership • ${managingTenant?.name || ''}`}
+        maxWidth="max-w-md"
       >
-        {editingTenant && (
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              subscriptionMutation.mutate({
-                companyId: editingTenant._id,
-                body: {
-                  planCode: subPlanCode,
-                  billingCycle: subCycle,
-                  status: subStatus,
-                  priceInr: Number(subPrice) || 0,
-                  expiresAt: subExpiresAt || undefined,
-                  notes: subNotes,
-                  recordPayment,
-                  paymentAmount: Number(subPrice) || 0,
-                  paymentMode,
-                  referenceNo: paymentRef,
-                },
-              });
-            }}
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {managingTenant && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div className="w-10 h-10 rounded-full bg-teal-50 text-[#0d6e66] font-bold text-sm flex items-center justify-center shrink-0">
+                {getInitials(managingTenant.name)}
+              </div>
+              <div className="min-w-0 text-xs">
+                <div className="font-bold text-slate-900 text-sm truncate">{managingTenant.name}</div>
+                <div className="text-slate-500 mt-0.5">
+                  {managingTenant.phone || `@${managingTenant.metrics.primaryAdmin?.username || 'owner'}`} •{' '}
+                  {INDUSTRY_PROFILES[managingTenant.businessType]?.label || managingTenant.businessType} • Current:{' '}
+                  {managingTenant.subscription.planName}
+                </div>
+              </div>
+            </div>
+
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cycle = grantPeriod === 'CUSTOM' ? 'MONTHLY' : grantPeriod;
+                subscriptionMutation.mutate({
+                  companyId: managingTenant._id,
+                  body: {
+                    planCode: grantPlanCode,
+                    billingCycle: cycle,
+                    status: grantPlanCode === 'TRIAL' || cycle === 'TRIAL' ? 'TRIAL' : 'ACTIVE',
+                    priceInr: Number(grantPrice) || 0,
+                    expiresAt: customExpiry || undefined,
+                    recordPayment: recordPayment && grantPlanCode !== 'TRIAL',
+                    paymentAmount: Number(grantPrice) || 0,
+                    paymentMode,
+                    referenceNo: paymentRef,
+                  },
+                });
+              }}
+            >
+              <div className="text-sm font-bold text-slate-900">Grant membership</div>
+
               <SelectField
-                label="Subscription Plan"
-                value={subPlanCode}
-                onChange={(e) => handlePlanOrCycleChange(e.target.value, subCycle)}
+                label="Plan"
+                value={grantPlanCode}
+                onChange={(e) => syncGrantPlanPeriod(e.target.value, grantPeriod)}
               >
-                {data?.plans.map((p) => (
+                {(data?.plans || []).map((p) => (
                   <option key={p.code} value={p.code}>
                     {p.name}
                   </option>
@@ -1070,195 +1259,108 @@ export const SuperAdminPage: React.FC = () => {
               </SelectField>
 
               <SelectField
-                label="Billing Cycle"
-                value={subCycle}
-                onChange={(e) => handlePlanOrCycleChange(subPlanCode, e.target.value as 'TRIAL' | 'MONTHLY' | 'YEARLY')}
+                label="Period"
+                value={grantPeriod}
+                onChange={(e) => syncGrantPlanPeriod(grantPlanCode, e.target.value as any)}
               >
-                <option value="MONTHLY">Monthly Plan</option>
-                <option value="YEARLY">Yearly Plan</option>
-                <option value="TRIAL">Free Trial</option>
+                <option value="MONTHLY">Monthly (30 days)</option>
+                <option value="YEARLY">Yearly (365 days)</option>
+                <option value="TRIAL">14-Day Trial</option>
+                <option value="CUSTOM">Custom Expiry Date</option>
               </SelectField>
 
-              <SelectField
-                label="Subscription Status"
-                value={subStatus}
-                onChange={(e) => setSubStatus(e.target.value as any)}
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="TRIAL">TRIAL</option>
-                <option value="PAST_DUE">PAST_DUE</option>
-                <option value="SUSPENDED">SUSPENDED</option>
-                <option value="CANCELLED">CANCELLED</option>
-              </SelectField>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <InputField
-                label="Plan Fee (₹)"
-                type="number"
-                min={0}
-                value={subPrice}
-                onChange={(e) => setSubPrice(Number(e.target.value))}
-              />
-              <InputField
-                label="Valid Till / Expiry Date"
-                type="date"
-                value={subExpiresAt}
-                onChange={(e) => setSubExpiresAt(e.target.value)}
-              />
-            </div>
-
-            <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
-              <label className="flex items-center gap-2 text-xs font-semibold text-emerald-900 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={recordPayment}
-                  onChange={(e) => setRecordPayment(e.target.checked)}
+              {grantPeriod === 'CUSTOM' && (
+                <InputField
+                  label="Custom Expiry Date"
+                  type="date"
+                  value={customExpiry}
+                  onChange={(e) => setCustomExpiry(e.target.value)}
                 />
-                Record subscription payment ({formatINR(subPrice)}) in Fourise ledger
-              </label>
-              {recordPayment && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <SelectField
-                    label="Payment Mode"
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value as any)}
-                  >
-                    <option value="UPI">UPI</option>
-                    <option value="BANK">Bank Transfer / NEFT</option>
-                    <option value="CARD">Card</option>
-                    <option value="CASH">Cash</option>
-                    <option value="CHEQUE">Cheque</option>
-                  </SelectField>
-                  <InputField
-                    label="UTR / Transaction Ref"
-                    placeholder="Optional ref #"
-                    value={paymentRef}
-                    onChange={(e) => setPaymentRef(e.target.value)}
-                  />
+              )}
+
+              {grantPlanCode !== 'TRIAL' && grantPeriod !== 'TRIAL' && (
+                <div className="p-3 rounded-xl bg-teal-50/50 border border-teal-100 space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={recordPayment}
+                      onChange={(e) => setRecordPayment(e.target.checked)}
+                      className="accent-[#0d6e66]"
+                    />
+                    Record ₹{Number(grantPrice || 0).toLocaleString('en-IN')} payment
+                  </label>
+                  {recordPayment && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={paymentMode}
+                        onChange={(e) => setPaymentMode(e.target.value as any)}
+                        className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                      >
+                        <option value="UPI">UPI</option>
+                        <option value="BANK">Bank Transfer</option>
+                        <option value="CASH">Cash</option>
+                        <option value="CARD">Card</option>
+                      </select>
+                      <input
+                        placeholder="Ref / UTR #"
+                        value={paymentRef}
+                        onChange={(e) => setPaymentRef(e.target.value)}
+                        className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
 
-            <InputField
-              label="Internal Notes"
-              placeholder="Discount, renewal follow-up, or onboarding note"
-              value={subNotes}
-              onChange={(e) => setSubNotes(e.target.value)}
-            />
+              <button
+                type="submit"
+                disabled={subscriptionMutation.isPending}
+                className="w-full py-2.5 rounded-xl bg-[#0d6e66] hover:bg-[#09544e] text-white text-sm font-semibold transition cursor-pointer"
+              >
+                {subscriptionMutation.isPending ? 'Saving...' : 'Grant membership'}
+              </button>
+            </form>
 
-            {editingTenant.subscription?.paymentHistory && editingTenant.subscription.paymentHistory.length > 0 && (
-              <div className="border-t border-slate-100 pt-3">
-                <div className="text-xs font-bold text-slate-700 mb-1.5">Recent Subscription Payments</div>
-                <div className="max-h-28 overflow-y-auto space-y-1 text-xs">
-                  {editingTenant.subscription.paymentHistory.map((h, i) => (
-                    <div key={i} className="flex items-center justify-between py-1 px-2 rounded bg-slate-50">
-                      <span>
-                        {formatDateIN(h.paidAt)} • {h.planCode} ({h.billingCycle})
-                      </span>
-                      <span className="font-bold text-emerald-700">{formatINR(h.amountInr)}</span>
-                    </div>
-                  ))}
-                </div>
+            {/* Revoke / Suspend Footer */}
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-red-600">Revoke membership</div>
+                <div className="text-xs text-slate-500">Reset shopkeeper back to Trial or suspend access.</div>
               </div>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setEditingTenant(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={subscriptionMutation.isPending}>
-                {subscriptionMutation.isPending ? 'Saving...' : 'Save Subscription'}
-              </Button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    subscriptionMutation.mutate({
+                      companyId: managingTenant._id,
+                      body: {
+                        planCode: 'TRIAL',
+                        billingCycle: 'TRIAL',
+                        status: 'TRIAL',
+                        priceInr: 0,
+                        recordPayment: false,
+                      },
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg border border-red-200 hover:bg-red-50 text-red-600 text-xs font-semibold cursor-pointer"
+                >
+                  Revoke
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    toggleStatusMutation.mutate({
+                      companyId: managingTenant._id,
+                      isActive: !managingTenant.isActive,
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  {managingTenant.isActive ? 'Suspend' : 'Activate'}
+                </button>
+              </div>
             </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Edit Monthly/Yearly Plan Modal */}
-      <Modal
-        open={Boolean(editingPlan)}
-        onClose={() => setEditingPlan(null)}
-        title={`Edit Plan — ${editingPlan?.code || ''}`}
-      >
-        {editingPlan && (
-          <form
-            className="space-y-3.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              planMutation.mutate({
-                code: editingPlan.code,
-                body: {
-                  name: planName,
-                  tagline: planTagline,
-                  monthlyPriceInr: Number(planMonthly) || 0,
-                  yearlyPriceInr: Number(planYearly) || 0,
-                  trialDays: Number(planTrialDays) || 0,
-                  maxUsers: Number(planMaxUsers) || 1,
-                  maxInvoicesPerMonth: Number(planMaxInvoices) || 0,
-                  badge: planBadge,
-                  isPopular: planPopular,
-                },
-              });
-            }}
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <InputField label="Plan Display Name" value={planName} onChange={(e) => setPlanName(e.target.value)} required />
-              <InputField label="Badge Text" value={planBadge} onChange={(e) => setPlanBadge(e.target.value)} />
-            </div>
-            <InputField label="Tagline" value={planTagline} onChange={(e) => setPlanTagline(e.target.value)} />
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <InputField
-                label="Monthly Price (₹)"
-                type="number"
-                min={0}
-                value={planMonthly}
-                onChange={(e) => setPlanMonthly(Number(e.target.value))}
-              />
-              <InputField
-                label="Yearly Price (₹)"
-                type="number"
-                min={0}
-                value={planYearly}
-                onChange={(e) => setPlanYearly(Number(e.target.value))}
-              />
-              <InputField
-                label="Trial Days"
-                type="number"
-                min={0}
-                value={planTrialDays}
-                onChange={(e) => setPlanTrialDays(Number(e.target.value))}
-              />
-              <InputField
-                label="Max Users"
-                type="number"
-                min={1}
-                value={planMaxUsers}
-                onChange={(e) => setPlanMaxUsers(Number(e.target.value))}
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-              <InputField
-                label="Max Bills / Month (0 = Unlimited)"
-                type="number"
-                min={0}
-                value={planMaxInvoices}
-                onChange={(e) => setPlanMaxInvoices(Number(e.target.value))}
-              />
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 pt-4 cursor-pointer">
-                <input type="checkbox" checked={planPopular} onChange={(e) => setPlanPopular(e.target.checked)} />
-                Highlight as Most Popular plan
-              </label>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setEditingPlan(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={planMutation.isPending}>
-                {planMutation.isPending ? 'Updating...' : 'Save Plan Pricing'}
-              </Button>
-            </div>
-          </form>
+          </div>
         )}
       </Modal>
 
@@ -1266,7 +1368,7 @@ export const SuperAdminPage: React.FC = () => {
       <Modal
         open={enrollOpen}
         onClose={() => setEnrollOpen(false)}
-        title="Onboard New Shopkeeper (Fourise)"
+        title="Enroll New Shopkeeper"
       >
         <form
           className="space-y-3.5"
@@ -1341,7 +1443,7 @@ export const SuperAdminPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-sky-50/70 border border-sky-200">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-teal-50/50 border border-teal-100">
             <SelectField
               label="Subscription Plan"
               value={enrollForm.planCode}
@@ -1372,40 +1474,21 @@ export const SuperAdminPage: React.FC = () => {
             </SelectField>
           </div>
 
-          {enrollForm.status === 'ACTIVE' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <SelectField
-                label="Payment Mode"
-                value={enrollForm.paymentMode}
-                onChange={(e) => setEnrollForm((f) => ({ ...f, paymentMode: e.target.value as any }))}
-              >
-                <option value="UPI">UPI</option>
-                <option value="BANK">Bank Transfer</option>
-                <option value="CASH">Cash</option>
-                <option value="CARD">Card</option>
-              </SelectField>
-              <InputField
-                label="Payment Reference"
-                placeholder="Optional UTR / receipt #"
-                value={enrollForm.referenceNo}
-                onChange={(e) => setEnrollForm((f) => ({ ...f, referenceNo: e.target.value }))}
-              />
-            </div>
-          )}
-
           {enrollError && (
-            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-              {enrollError}
-            </div>
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{enrollError}</div>
           )}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setEnrollOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={enrollMutation.isPending}>
+            <button
+              type="submit"
+              disabled={enrollMutation.isPending}
+              className="px-4 py-2 rounded-xl bg-[#0d6e66] hover:bg-[#09544e] text-white text-sm font-semibold transition cursor-pointer"
+            >
               {enrollMutation.isPending ? 'Provisioning...' : 'Enroll Shopkeeper'}
-            </Button>
+            </button>
           </div>
         </form>
       </Modal>

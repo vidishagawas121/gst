@@ -14,6 +14,7 @@ import inventoryRoutes from './routes/inventory.js';
 import accountsRoutes from './routes/accounts.js';
 import reportRoutes from './routes/reports.js';
 import utilityRoutes from './routes/utilities.js';
+import superAdminRoutes from './routes/superadmin.js';
 
 export function createApp() {
   const app = express();
@@ -59,6 +60,7 @@ export function createApp() {
   app.use('/api/accounts', accountsRoutes);
   app.use('/api/reports', reportRoutes);
   app.use('/api/utilities', utilityRoutes);
+  app.use('/api/superadmin', superAdminRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({ success: false, message: 'API route not found' });

@@ -21,6 +21,7 @@ import {
   VouchersPage,
 } from './pages/AccountsPage';
 import { GstModulePage, ReportsModulePage } from './pages/GstReportsPage';
+import { SuperAdminPage } from './pages/SuperAdminPage';
 import {
   AuditLogsPage,
   BackupsPage,
@@ -147,6 +148,9 @@ export function App() {
               <Route path="settings/print" element={<SettingsPage section="print" />} />
               <Route path="settings/notifications" element={<SettingsPage section="notifications" />} />
               <Route path="settings/activities" element={<AuditLogsPage />} />
+
+              {/* Fourise SaaS Super Admin */}
+              <Route path="superadmin" element={<SuperAdminPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

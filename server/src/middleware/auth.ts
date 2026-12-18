@@ -99,10 +99,34 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       if (currentFy) req.financialYearId = currentFy._id as Types.ObjectId;
     }
 
+    if (!isSuperAdmin && req.companyId) {
+      const comp = await Company.findById(req.companyId).select('isActive subscription.status').lean();
+      if (
+        !comp ||
+        !comp.isActive ||
+        comp.subscription?.status === 'SUSPENDED' ||
+        comp.subscription?.status === 'CANCELLED'
+      ) {
+        return next(
+          new AppError('Your business subscription is suspended or inactive. Contact Fourise Support.', 403),
+        );
+      }
+    }
+
     next();
   } catch {
     next(new AppError('Invalid or expired token', 401));
   }
+}
+
+export function requireSuperAdmin(req: Request, _res: Response, next: NextFunction): void {
+  if (!req.user) {
+    return next(new AppError('Authentication required', 401));
+  }
+  if (req.user.roleName !== 'Super Admin') {
+    return next(new AppError('Restricted to Fourise Super Admin only', 403));
+  }
+  next();
 }
 
 export function requirePermission(moduleName: string, action: PermissionAction) {

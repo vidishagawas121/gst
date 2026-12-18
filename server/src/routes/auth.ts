@@ -9,7 +9,9 @@ import { Company } from '../models/Company.js';
 import { FinancialYear } from '../models/FinancialYear.js';
 import { Warehouse } from '../models/CatalogMasters.js';
 import { Setting } from '../models/SystemModels.js';
+import { SubscriptionPlan } from '../models/SubscriptionPlan.js';
 import { seedStarterCatalogForCompany } from '../services/starterCatalogService.js';
+import { ensurePlatformDefaults } from '../services/platformService.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
@@ -37,6 +39,8 @@ const registerSchema = z.object({
   email: z.string().trim().email('Please enter a valid email').optional().or(z.literal('')),
   phone: z.string().trim().optional().default(''),
   password: z.string().min(6, 'Password must be at least 6 characters'),
+  planCode: z.string().trim().toUpperCase().optional().default('TRIAL'),
+  billingCycle: z.enum(['TRIAL', 'MONTHLY', 'YEARLY']).optional().default('TRIAL'),
 });
 
 async function buildAuthSessionResponse(user: any, role: any) {
@@ -74,9 +78,19 @@ async function buildAuthSessionResponse(user: any, role: any) {
   };
 }
 
+router.get(
+  '/plans',
+  asyncHandler(async (_req, res) => {
+    await ensurePlatformDefaults();
+    const plans = await SubscriptionPlan.find({ isActive: true }).sort({ sortOrder: 1 }).lean();
+    res.json({ success: true, data: plans });
+  }),
+);
+
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
+    await ensurePlatformDefaults();
     const { username, password } = loginSchema.parse(req.body);
     const user = await User.findOne({ username: username.toLowerCase().trim() });
     if (!user || !user.isActive) {
@@ -89,6 +103,22 @@ router.post(
     }
 
     const role = await Role.findById(user.roleId).lean();
+    if (role?.name !== 'Super Admin' && user.companyIds?.length) {
+      const activeTenant = await Company.findOne({
+        _id: { $in: user.companyIds },
+        isActive: true,
+        'subscription.status': { $nin: ['SUSPENDED', 'CANCELLED'] },
+      })
+        .select('_id')
+        .lean();
+      if (!activeTenant) {
+        throw new AppError(
+          'Your business subscription is suspended or inactive. Contact Fourise Support to reactivate.',
+          403,
+        );
+      }
+    }
+
     user.lastLoginAt = new Date();
     await user.save();
 
@@ -109,6 +139,7 @@ router.post(
 router.post(
   '/register',
   asyncHandler(async (req, res) => {
+    await ensurePlatformDefaults();
     const body = registerSchema.parse(req.body);
     const normalizedUsername = body.username.toLowerCase().trim();
 
@@ -142,6 +173,26 @@ router.post(
     const cleanGstin = (body.gstin || '').toUpperCase().trim();
     const stateCode = /^\d{2}/.test(cleanGstin) ? cleanGstin.slice(0, 2) : '27';
 
+    const chosenPlan =
+      (await SubscriptionPlan.findOne({ code: body.planCode, isActive: true }).lean()) ||
+      (await SubscriptionPlan.findOne({ code: 'TRIAL' }).lean());
+    const now = new Date();
+    const trialDays = chosenPlan?.trialDays ?? 14;
+    const trialEnds = new Date(now);
+    trialEnds.setDate(trialEnds.getDate() + trialDays);
+    const effectiveCycle =
+      !chosenPlan || chosenPlan.code === 'TRIAL'
+        ? 'TRIAL'
+        : body.billingCycle === 'TRIAL'
+          ? 'MONTHLY'
+          : body.billingCycle;
+    const plannedPrice =
+      effectiveCycle === 'YEARLY'
+        ? chosenPlan?.yearlyPriceInr || 0
+        : effectiveCycle === 'MONTHLY'
+          ? chosenPlan?.monthlyPriceInr || 0
+          : 0;
+
     // Provision an isolated Company, Warehouse, Settings & Financial Year for this account
     const company = await Company.create({
       name: body.businessName,
@@ -153,6 +204,21 @@ router.post(
       stateCode,
       invoicePrefix: 'INV',
       isActive: true,
+      subscription: {
+        planCode: chosenPlan?.code || 'TRIAL',
+        planName: chosenPlan?.name || '14-Day Free Trial',
+        billingCycle: effectiveCycle,
+        status: 'TRIAL',
+        priceInr: plannedPrice,
+        startedAt: now,
+        expiresAt: trialEnds,
+        autoRenew: true,
+        notes:
+          chosenPlan && chosenPlan.code !== 'TRIAL'
+            ? `Self-registered on ${chosenPlan.name} (${effectiveCycle}) — ${trialDays}-day free trial`
+            : `Self-registered — ${trialDays}-day free trial`,
+        paymentHistory: [],
+      },
     });
 
     const nowYear = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
@@ -222,11 +288,12 @@ router.get(
   '/me',
   authenticate,
   asyncHandler(async (req, res) => {
+    await ensurePlatformDefaults();
     const user = await User.findById(req.user!.userId).select('-passwordHash').lean();
     const isSuperAdmin = req.user!.roleName === 'Super Admin';
     const companyFilter = isSuperAdmin
       ? { isActive: true }
-      : { isActive: true, _id: { $in: req.user!.companyIds || [] } };
+      : { isActive: true, _id: { $in: req.user!.companyIds || [] }, 'subscription.status': { $nin: ['SUSPENDED', 'CANCELLED'] } };
     const companies = await Company.find(companyFilter).sort({ name: 1 }).lean();
     const activeCompanyId = req.companyId || companies[0]?._id;
     const financialYears = activeCompanyId

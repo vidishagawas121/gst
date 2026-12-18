@@ -6,6 +6,11 @@ import { Company } from '../models/Company.js';
 import { FinancialYear } from '../models/FinancialYear.js';
 import { Warehouse } from '../models/CatalogMasters.js';
 import { Setting } from '../models/SystemModels.js';
+import {
+  backfillLegacyTenantSubscriptions,
+  ensureFouriseSuperAdmin,
+  ensureSubscriptionPlans,
+} from '../services/platformService.js';
 
 const ALL_ACTIONS: PermissionAction[] = [
   'view',
@@ -187,6 +192,10 @@ export async function ensureSeedData() {
       mustChangePassword: false,
     });
   }
+
+  await ensureSubscriptionPlans();
+  await ensureFouriseSuperAdmin(roleDocs['Super Admin']._id);
+  await backfillLegacyTenantSubscriptions();
 
   return { company, roleDocs };
 }

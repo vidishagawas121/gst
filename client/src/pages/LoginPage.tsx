@@ -1,11 +1,23 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
-import { Building2, Lock, Mail, Package, Phone, User, UserPlus } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Building2, Check, Crown, Lock, Mail, Package, Phone, User, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { BusinessType, INDUSTRY_PROFILES } from '../lib/industryProfiles';
 import { Button, InputField, Modal, SelectField } from '../components/UI';
+
+interface PlanOption {
+  _id: string;
+  code: string;
+  name: string;
+  tagline?: string;
+  monthlyPriceInr: number;
+  yearlyPriceInr: number;
+  trialDays: number;
+  badge?: string;
+  isPopular?: boolean;
+}
 
 export const LoginPage: React.FC = () => {
   const { login, register } = useAuth();
@@ -21,8 +33,16 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [planCode, setPlanCode] = useState('TRIAL');
+  const [billingCycle, setBillingCycle] = useState<'TRIAL' | 'MONTHLY' | 'YEARLY'>('MONTHLY');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const { data: plansData } = useQuery({
+    queryKey: ['public-plans'],
+    queryFn: async () => (await api.get('/auth/plans')).data.data as PlanOption[],
+    enabled: mode === 'signup',
+  });
 
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotUser, setForgotUser] = useState('');
@@ -53,6 +73,8 @@ export const LoginPage: React.FC = () => {
           email: email.trim() || undefined,
           phone: phone.trim() || undefined,
           password,
+          planCode,
+          billingCycle: planCode === 'TRIAL' ? 'TRIAL' : billingCycle,
         });
         qc.clear();
         navigate('/');
@@ -66,9 +88,9 @@ export const LoginPage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await login(username, password);
+      const loggedUser = await login(username, password);
       qc.clear();
-      navigate('/');
+      navigate(loggedUser?.role?.name === 'Super Admin' ? '/superadmin' : '/');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Invalid credentials');
     } finally {
@@ -205,6 +227,69 @@ export const LoginPage: React.FC = () => {
                 value={gstin}
                 onChange={(e) => setGstin(e.target.value.toUpperCase())}
               />
+
+              {plansData && plansData.length > 0 && (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 inline-flex items-center gap-1.5">
+                      <Crown className="w-3.5 h-3.5 text-amber-500" /> Choose Plan (14-Day Free Trial)
+                    </span>
+                    <div className="inline-flex rounded-lg bg-white border border-sky-200 p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle('MONTHLY')}
+                        className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
+                          billingCycle !== 'YEARLY' ? 'bg-[#0f2942] text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Monthly
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle('YEARLY')}
+                        className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
+                          billingCycle === 'YEARLY' ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Yearly (2 Mo Free)
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {plansData.map((plan) => {
+                      const active = planCode === plan.code;
+                      const price =
+                        plan.code === 'TRIAL'
+                          ? 0
+                          : billingCycle === 'YEARLY'
+                            ? plan.yearlyPriceInr
+                            : plan.monthlyPriceInr;
+                      return (
+                        <button
+                          key={plan.code}
+                          type="button"
+                          onClick={() => setPlanCode(plan.code)}
+                          className={`text-left p-2 rounded-lg border transition cursor-pointer ${
+                            active
+                              ? 'border-[#0284c7] bg-white ring-2 ring-sky-200'
+                              : 'border-slate-200 bg-white/70 hover:border-sky-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-bold text-slate-900 truncate">{plan.name}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-[#0284c7] shrink-0" />}
+                          </div>
+                          <div className="text-xs font-extrabold text-[#0f2942] mt-0.5">
+                            {price === 0
+                              ? '₹0 (14 Days)'
+                              : `₹${price.toLocaleString('en-IN')}/${billingCycle === 'YEARLY' ? 'yr' : 'mo'}`}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </>
           )}
 

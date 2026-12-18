@@ -23,6 +23,7 @@ import {
   Plus,
   Smartphone,
   X,
+  Crown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -159,6 +160,7 @@ export const Layout: React.FC = () => {
     setActiveFy,
     updateCompanyLogo,
     hasPermission,
+    isSuperAdmin,
     logout,
   } = useAuth();
   const location = useLocation();
@@ -198,9 +200,22 @@ export const Layout: React.FC = () => {
     }
   };
 
+  const navGroups = React.useMemo<NavGroup[]>(() => {
+    if (!isSuperAdmin) return NAV_GROUPS;
+    return [
+      {
+        label: 'FOURISE PLATFORM',
+        icon: <Crown className="w-4 h-4 text-amber-300" />,
+        items: [{ label: 'SaaS Super Admin', to: '/superadmin' }],
+      },
+      ...NAV_GROUPS,
+    ];
+  }, [isSuperAdmin]);
+
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    'FOURISE PLATFORM': true,
     DASHBOARD: true,
     SALES: true,
     PURCHASES: false,
@@ -212,13 +227,13 @@ export const Layout: React.FC = () => {
   });
 
   useEffect(() => {
-    const activeGroup = NAV_GROUPS.find((g) =>
+    const activeGroup = navGroups.find((g) =>
       g.items.some((i) => i.to === location.pathname || i.matchPaths?.includes(location.pathname)),
     );
     if (activeGroup) {
       setOpenGroups((prev) => (prev[activeGroup.label] ? prev : { ...prev, [activeGroup.label]: true }));
     }
-  }, [location.pathname]);
+  }, [location.pathname, navGroups]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
@@ -431,7 +446,7 @@ export const Layout: React.FC = () => {
         )}
 
         <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-1">
-          {NAV_GROUPS.map((group) => {
+          {navGroups.map((group) => {
             const isOpen = openGroups[group.label];
             const hasActive = group.items.some(
               (i) => i.to === location.pathname || i.matchPaths?.includes(location.pathname),
@@ -500,7 +515,7 @@ export const Layout: React.FC = () => {
                 {user?.fullName === 'System Administrator' ? activeCompany?.name || 'Business Owner' : user?.fullName}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">
-                {user?.role?.name === 'Super Admin' || user?.role?.name === 'Company Admin' ? 'Admin' : user?.role?.name}
+                {isSuperAdmin ? 'Fourise SaaS' : user?.role?.name === 'Company Admin' ? 'Admin' : user?.role?.name}
               </span>
             </div>
           </div>
@@ -520,7 +535,7 @@ export const Layout: React.FC = () => {
               <Menu className="w-4 h-4" />
             </button>
             <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 truncate">
-              <Link to="/" className="hover:text-[#0f2942] font-medium">
+              <Link to={isSuperAdmin ? '/superadmin' : '/'} className="hover:text-[#0f2942] font-medium">
                 Home
               </Link>
               {breadcrumbs.map((b, i) => (
@@ -530,6 +545,14 @@ export const Layout: React.FC = () => {
                 </React.Fragment>
               ))}
             </div>
+            {isSuperAdmin && location.pathname !== '/superadmin' && (
+              <Link
+                to="/superadmin"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold border border-amber-300 shrink-0 transition"
+              >
+                <Crown className="w-3 h-3 text-amber-600" /> Fourise Console
+              </Link>
+            )}
           </div>
 
           {/* Global Search */}

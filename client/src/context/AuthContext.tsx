@@ -28,6 +28,18 @@ export interface NonGstHeaderConfig {
   savedHeaders?: NonGstHeaderPreset[];
 }
 
+export interface CompanySubscription {
+  planCode: string;
+  planName: string;
+  billingCycle: 'TRIAL' | 'MONTHLY' | 'YEARLY';
+  status: 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
+  priceInr: number;
+  startedAt?: string;
+  expiresAt?: string | null;
+  autoRenew?: boolean;
+  notes?: string;
+}
+
 export interface CompanyInfo {
   _id: string;
   name: string;
@@ -44,6 +56,7 @@ export interface CompanyInfo {
   upiId?: string;
   upiName?: string;
   nonGstHeader?: NonGstHeaderConfig;
+  subscription?: CompanySubscription;
 }
 
 export interface FinancialYearInfo {
@@ -64,7 +77,8 @@ interface AuthContextType {
   industryProfile: IndustryProfileConfig;
   activeFyId: string;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  isSuperAdmin: boolean;
+  login: (username: string, password: string) => Promise<UserInfo>;
   register: (payload: {
     businessName: string;
     businessType: BusinessType;
@@ -74,6 +88,8 @@ interface AuthContextType {
     email?: string;
     phone?: string;
     password: string;
+    planCode?: string;
+    billingCycle?: 'TRIAL' | 'MONTHLY' | 'YEARLY';
   }) => Promise<void>;
   logout: () => void;
   setActiveCompany: (companyId: string) => Promise<void>;
@@ -220,6 +236,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (username: string, password: string) => {
     const { data } = await api.post('/auth/login', { username, password });
     applyAuthSession(data);
+    return data.user as UserInfo;
   };
 
   const register = async (payload: {
@@ -231,6 +248,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email?: string;
     phone?: string;
     password: string;
+    planCode?: string;
+    billingCycle?: 'TRIAL' | 'MONTHLY' | 'YEARLY';
   }) => {
     const { data } = await api.post('/auth/register', payload);
     applyAuthSession(data);
@@ -301,6 +320,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return Boolean(mod && mod.actions.includes(action));
   };
 
+  const isSuperAdmin = user?.role?.name === 'Super Admin';
   const activeCompany = companies.find((c) => c._id === activeCompanyId) || companies[0] || null;
   const industryProfile = resolveIndustryProfile(activeCompany?.businessType, activeCompany?.featureOverrides);
 
@@ -315,6 +335,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         industryProfile,
         activeFyId,
         loading,
+        isSuperAdmin,
         login,
         register,
         logout,

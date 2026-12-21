@@ -8,6 +8,21 @@ import { IDocumentLineItem } from '../models/DocumentLineItem.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+export type BillTemplateStyle = 'CLASSIC' | 'MODERN' | 'MINIMAL' | 'BOLD' | 'COMPACT' | 'ELEGANT';
+export type BillThemeColor = 'NAVY' | 'TEAL' | 'INDIGO' | 'BURGUNDY' | 'AMBER' | 'CHARCOAL';
+
+const PDF_COLOR_THEMES: Record<
+  BillThemeColor,
+  { primary: string; dark: string; tint: string; soft: string; border: string }
+> = {
+  NAVY: { primary: '#0f2942', dark: '#091c2f', tint: '#dbeafe', soft: '#f8fafc', border: '#bfdbfe' },
+  TEAL: { primary: '#0d6e66', dark: '#09544e', tint: '#ccfbf1', soft: '#f0fdfa', border: '#99f6e4' },
+  INDIGO: { primary: '#3730a3', dark: '#312e81', tint: '#e0e7ff', soft: '#eef2ff', border: '#c7d2fe' },
+  BURGUNDY: { primary: '#9f1239', dark: '#881337', tint: '#ffe4e6', soft: '#fff1f2', border: '#fecdd3' },
+  AMBER: { primary: '#b45309', dark: '#92400e', tint: '#fef3c7', soft: '#fffbeb', border: '#fde68a' },
+  CHARCOAL: { primary: '#1e293b', dark: '#0f172a', tint: '#e2e8f0', soft: '#f8fafc', border: '#cbd5e1' },
+};
+
 export interface PdfPrintOptions {
   showGst?: boolean;
   showHsn?: boolean;
@@ -16,6 +31,8 @@ export interface PdfPrintOptions {
   showSize?: boolean;
   showCompany?: boolean;
   showQr?: boolean;
+  templateStyle?: BillTemplateStyle;
+  themeColor?: BillThemeColor;
   customCompanyName?: string;
   customCompanyAddress?: string;
   customLogo?: string;
@@ -264,6 +281,13 @@ export async function generateDocumentPdfBuffer(
     const pageW = doc.page.width - doc.page.margins.left - doc.page.margins.right;
     const left = doc.page.margins.left;
     const isSmall = paperSize === 'A5';
+    const styleKey: BillTemplateStyle = printOptions?.templateStyle || 'CLASSIC';
+    const colorKey: BillThemeColor = printOptions?.themeColor || 'NAVY';
+    const palette = PDF_COLOR_THEMES[colorKey] || PDF_COLOR_THEMES.NAVY;
+
+    if (styleKey === 'MODERN' || styleKey === 'ELEGANT') {
+      doc.rect(0, 0, doc.page.width, styleKey === 'ELEGANT' ? 6 : 8).fill(palette.primary);
+    }
 
     // Header
     if (showCompany) {
@@ -280,61 +304,90 @@ export async function generateDocumentPdfBuffer(
       const hasLogo = useCustomLogo || useDefaultLogo;
       const logoSize = isSmall ? 38 : 50;
       const headerTopY = doc.y;
+
+      if (styleKey === 'BOLD') {
+        const bannerH = isSmall ? 58 : 72;
+        doc.rect(left, headerTopY - 6, pageW, bannerH).fill(palette.primary);
+      }
+
       if (useCustomLogo && customLogoBuf) {
         try {
-          doc.image(customLogoBuf, left, headerTopY, { fit: [logoSize, logoSize] });
+          doc.image(customLogoBuf, left + (styleKey === 'BOLD' ? 8 : 0), headerTopY, { fit: [logoSize, logoSize] });
         } catch {
           // ignore invalid image
         }
       } else if (useDefaultLogo && logoPath) {
         try {
-          doc.image(logoPath, left, headerTopY, { width: isSmall ? 36 : 48 });
+          doc.image(logoPath, left + (styleKey === 'BOLD' ? 8 : 0), headerTopY, { width: isSmall ? 36 : 48 });
         } catch {
           // ignore invalid image
         }
       }
 
-      const textX = hasLogo ? left + (isSmall ? 46 : 58) : left;
-      const textW = hasLogo ? pageW - (isSmall ? 46 : 58) : pageW;
+      const textX = hasLogo ? left + (isSmall ? 52 : 66) : left + (styleKey === 'BOLD' ? 10 : 0);
+      const textW = hasLogo ? pageW - (isSmall ? 58 : 74) : pageW - (styleKey === 'BOLD' ? 20 : 0);
 
       if (effectiveCompanyName) {
         doc
           .font('Helvetica-Bold')
           .fontSize(isSmall ? 12 : 16)
-          .fillColor('#0f2942')
+          .fillColor(styleKey === 'BOLD' ? '#ffffff' : palette.primary)
           .text(effectiveCompanyName, textX, doc.y, { width: textW });
       }
       if (effectiveCompanyAddress) {
         doc
           .font('Helvetica')
           .fontSize(isSmall ? 7 : 8.5)
-          .fillColor('#334155')
+          .fillColor(styleKey === 'BOLD' ? '#e2e8f0' : '#334155')
           .text(effectiveCompanyAddress, textX, doc.y + 2, { width: textW });
       }
       if (showGst) {
         doc
           .font('Helvetica')
           .fontSize(isSmall ? 7 : 8.5)
-          .fillColor('#334155')
+          .fillColor(styleKey === 'BOLD' ? '#f1f5f9' : '#334155')
           .text(
             `GSTIN: ${company?.gstin || 'N/A'} | State: ${company?.state || 'Maharashtra'} (${company?.stateCode || '27'})`,
             textX,
             doc.y + 1,
           );
       }
-      if (hasLogo) {
-        doc.y = Math.max(doc.y, headerTopY + logoSize + 4);
+      if (hasLogo || styleKey === 'BOLD') {
+        doc.y = Math.max(doc.y, headerTopY + (styleKey === 'BOLD' ? (isSmall ? 60 : 74) : logoSize + 4));
       }
-      doc.moveDown(0.6);
+      doc.moveDown(0.5);
     }
     const effectiveTitle = showGst ? docData.title : docData.title.replace(/Tax Invoice/i, 'Bill / Cash Memo');
-    doc
-      .rect(left, doc.y, pageW, 18)
-      .fill('#0f2942')
-      .fillColor('#ffffff')
-      .font('Helvetica-Bold')
-      .fontSize(isSmall ? 9 : 10)
-      .text(effectiveTitle.toUpperCase(), left, doc.y + 4, { align: 'center', width: pageW });
+    if (styleKey === 'MINIMAL') {
+      doc
+        .fillColor(palette.primary)
+        .font('Helvetica-Bold')
+        .fontSize(isSmall ? 10 : 12)
+        .text(effectiveTitle.toUpperCase(), left, doc.y, { align: 'left', width: pageW });
+      doc.moveTo(left, doc.y + 2).lineTo(left + pageW, doc.y + 2).strokeColor(palette.primary).lineWidth(1.2).stroke();
+      doc.y += 6;
+    } else if (styleKey === 'ELEGANT') {
+      doc
+        .rect(left, doc.y, pageW, 20)
+        .fill(palette.soft)
+        .strokeColor(palette.primary)
+        .lineWidth(1)
+        .stroke();
+      doc
+        .fillColor(palette.primary)
+        .font('Helvetica-Bold')
+        .fontSize(isSmall ? 9 : 10)
+        .text(effectiveTitle.toUpperCase(), left, doc.y + 5, { align: 'center', width: pageW });
+      doc.y += 4;
+    } else {
+      doc
+        .rect(left, doc.y, pageW, 18)
+        .fill(palette.primary)
+        .fillColor('#ffffff')
+        .font('Helvetica-Bold')
+        .fontSize(isSmall ? 9 : 10)
+        .text(effectiveTitle.toUpperCase(), left, doc.y + 4, { align: 'center', width: pageW });
+    }
 
     doc.moveDown(0.8);
     doc.fillColor('#0f172a').font('Helvetica').fontSize(isSmall ? 7.5 : 8.5);
@@ -407,8 +460,10 @@ export async function generateDocumentPdfBuffer(
 
     const drawTableHeader = () => {
       const y = doc.y;
-      doc.rect(left, y, pageW, 16).fill('#e2e8f0');
-      doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isSmall ? 6.5 : 8);
+      const headerBg = styleKey === 'MODERN' || styleKey === 'BOLD' ? palette.primary : styleKey === 'MINIMAL' ? palette.soft : palette.tint;
+      const headerTxt = styleKey === 'MODERN' || styleKey === 'BOLD' ? '#ffffff' : palette.dark;
+      doc.rect(left, y, pageW, 16).fill(headerBg);
+      doc.fillColor(headerTxt).font('Helvetica-Bold').fontSize(isSmall ? 6.5 : 8);
       let x = left + 2;
       baseCols.forEach((c) => {
         doc.text(c.header, x, y + 4, {
@@ -429,6 +484,10 @@ export async function generateDocumentPdfBuffer(
         drawTableHeader();
       }
       const rowY = doc.y;
+      if (styleKey === 'COMPACT' && idx % 2 === 1) {
+        doc.rect(left, rowY - 2, pageW, isSmall ? 14 : 16).fill(palette.soft);
+      }
+      doc.fillColor('#0f172a');
       let x = left + 2;
       baseCols.forEach((c) => {
         doc.text(c.val(item, idx), x, rowY, {
@@ -438,7 +497,7 @@ export async function generateDocumentPdfBuffer(
         x += c.width;
       });
       doc.y = rowY + (isSmall ? 14 : 16);
-      doc.moveTo(left, doc.y - 2).lineTo(left + pageW, doc.y - 2).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+      doc.moveTo(left, doc.y - 2).lineTo(left + pageW, doc.y - 2).strokeColor(palette.border).lineWidth(0.5).stroke();
     });
 
     doc.moveDown(0.5);

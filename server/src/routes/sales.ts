@@ -118,6 +118,14 @@ const printConfigZod = z.object({
   showBank: z.boolean(),
   showCompany: z.boolean(),
   showQr: z.boolean().optional(),
+  templateStyle: z
+    .enum(['CLASSIC', 'MODERN', 'MINIMAL', 'BOLD', 'COMPACT', 'ELEGANT'])
+    .optional()
+    .default('CLASSIC'),
+  themeColor: z
+    .enum(['NAVY', 'TEAL', 'INDIGO', 'BURGUNDY', 'AMBER', 'CHARCOAL'])
+    .optional()
+    .default('NAVY'),
   customCompanyName: z.string().nullable().optional().default(null),
   customCompanyAddress: z.string().nullable().optional().default(null),
   customLogo: z.string().max(1_000_000).nullable().optional().default(null),
@@ -180,6 +188,9 @@ function resolveNonGstPrintConfigForSave(params: {
       showConsignee: typeof cfg.showConsignee === 'boolean' ? cfg.showConsignee : Boolean(params.consigneeName),
       showBank: typeof cfg.showBank === 'boolean' ? cfg.showBank : gstOn,
       showCompany: typeof cfg.showCompany === 'boolean' ? cfg.showCompany : hasHeaderContent,
+      showQr: typeof cfg.showQr === 'boolean' ? cfg.showQr : undefined,
+      templateStyle: cfg.templateStyle || 'CLASSIC',
+      themeColor: cfg.themeColor || 'NAVY',
       customCompanyName: customName,
       customCompanyAddress: customAddress,
       customLogo,
@@ -1187,6 +1198,14 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
       params.showQr,
       typeof savedCfg.showQr === 'boolean' ? savedCfg.showQr : Boolean(company?.upiId),
     ),
+    templateStyle:
+      typeof params.templateStyle === 'string'
+        ? (params.templateStyle.toUpperCase() as any)
+        : savedCfg.templateStyle || 'CLASSIC',
+    themeColor:
+      typeof params.themeColor === 'string'
+        ? (params.themeColor.toUpperCase() as any)
+        : savedCfg.themeColor || 'NAVY',
     customCompanyName,
     customCompanyAddress,
     customLogo,

@@ -25,6 +25,8 @@ export interface ISalesInvoice extends Document {
     showBank?: boolean;
     showCompany?: boolean;
     showQr?: boolean;
+    templateStyle?: 'CLASSIC' | 'MODERN' | 'MINIMAL' | 'BOLD' | 'COMPACT' | 'ELEGANT';
+    themeColor?: 'NAVY' | 'TEAL' | 'INDIGO' | 'BURGUNDY' | 'AMBER' | 'CHARCOAL';
     customCompanyName?: string | null;
     customCompanyAddress?: string | null;
     customLogo?: string | null;
@@ -120,6 +122,16 @@ const SalesInvoiceSchema = new Schema<ISalesInvoice>(
       showBank: { type: Boolean },
       showCompany: { type: Boolean },
       showQr: { type: Boolean },
+      templateStyle: {
+        type: String,
+        enum: ['CLASSIC', 'MODERN', 'MINIMAL', 'BOLD', 'COMPACT', 'ELEGANT'],
+        default: 'CLASSIC',
+      },
+      themeColor: {
+        type: String,
+        enum: ['NAVY', 'TEAL', 'INDIGO', 'BURGUNDY', 'AMBER', 'CHARCOAL'],
+        default: 'NAVY',
+      },
       customCompanyName: { type: String, default: null },
       customCompanyAddress: { type: String, default: null },
       customLogo: { type: String, default: null },

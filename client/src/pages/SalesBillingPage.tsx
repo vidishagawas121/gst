@@ -1,12 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ChevronUp, Copy, FileDown, ImagePlus, MessageCircle, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, MessageCircle, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { buildUpiPaymentUri, formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField } from '../components/UI';
+import {
+  BillPrintConfigState,
+  BillStyleSelector,
+  BillTemplateStyle,
+  BillThemeColor,
+  InvoicePreviewSheet,
+} from '../components/InvoicePreviewSheet';
 
 // ================= SALES INVOICE FORM (frmBill rebuild) =================
 export const SalesInvoiceFormPage: React.FC = () => {
@@ -115,6 +122,15 @@ export const SalesInvoiceFormPage: React.FC = () => {
   }, [activeCompany, editId, duplicateId]);
 
   const [calcPreview, setCalcPreview] = useState<any>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewPaper, setPreviewPaper] = useState<'A4' | 'A5'>('A4');
+  const [previewQrUrl, setPreviewQrUrl] = useState('');
+  const [templateStyle, setTemplateStyle] = useState<BillTemplateStyle>(
+    () => (localStorage.getItem('erp_bill_style') as BillTemplateStyle) || 'CLASSIC',
+  );
+  const [themeColor, setThemeColor] = useState<BillThemeColor>(
+    () => (localStorage.getItem('erp_bill_color') as BillThemeColor) || 'NAVY',
+  );
   const [errorMsg, setErrorMsg] = useState('');
   const [quickCustOpen, setQuickCustOpen] = useState(false);
   const [quickCustErr, setQuickCustErr] = useState('');
@@ -199,6 +215,8 @@ export const SalesInvoiceFormPage: React.FC = () => {
         if (d.salesman || d.dcNo || d.consigneeName || d.consigneeGstin || d.consigneeAddress) {
           setShowMoreDetails(true);
         }
+        if (d.printConfig?.templateStyle) setTemplateStyle(d.printConfig.templateStyle);
+        if (d.printConfig?.themeColor) setThemeColor(d.printConfig.themeColor);
         if (d.billType === 'NON_GST') {
           const savedName = d.printConfig?.customCompanyName;
           if ((editId && savedName !== undefined && savedName !== null) || (duplicateId && (savedName || '').trim())) {
@@ -618,22 +636,32 @@ export const SalesInvoiceFormPage: React.FC = () => {
         nextBillingDate: header.isRecurring && header.nextBillingDate ? header.nextBillingDate : undefined,
         items: normalizedItems,
         status,
-        ...(isNonGstBill
+        printConfig: isNonGstBill
           ? {
-            printConfig: {
               showGst: Boolean(header.showGstInPrint),
               showHsn: Boolean(header.showGstInPrint),
               showSize: true,
               showConsignee: Boolean(header.consigneeName),
               showBank: Boolean(header.showGstInPrint),
               showCompany: hasNonGstHeaderContent,
+              templateStyle,
+              themeColor,
               customCompanyName: nonGstHeader.companyName,
               customCompanyAddress: nonGstHeader.companyAddress,
               customLogo: nonGstHeader.logoUrl || null,
+            }
+          : {
+              showGst: Boolean(header.showGstInPrint),
+              showHsn: Boolean(header.showGstInPrint),
+              showSize: true,
+              showConsignee: Boolean(header.consigneeName),
+              showBank: Boolean(header.showGstInPrint),
+              showCompany: true,
+              showQr: Boolean(activeCompany?.upiId),
+              templateStyle,
+              themeColor,
             },
-            rememberNonGstHeader,
-          }
-          : {}),
+        ...(isNonGstBill ? { rememberNonGstHeader } : {}),
       };
       if (editId) return api.put(`/sales/${editId}`, payload);
       return api.post('/sales', payload);
@@ -670,6 +698,144 @@ export const SalesInvoiceFormPage: React.FC = () => {
     );
   const savedNonGstPresets = activeCompany?.nonGstHeader?.savedHeaders || [];
   const defaultGstAddress = [activeCompany?.addressLine1, activeCompany?.addressLine2].filter(Boolean).join(', ');
+
+  const selectBillStyle = (nextStyle: BillTemplateStyle) => {
+    setTemplateStyle(nextStyle);
+    localStorage.setItem('erp_bill_style', nextStyle);
+  };
+  const selectBillColor = (nextColor: BillThemeColor) => {
+    setThemeColor(nextColor);
+    localStorage.setItem('erp_bill_color', nextColor);
+  };
+
+  const previewUpiId = (activeCompany?.upiId || '').replace(/\s+/g, '').trim();
+  const previewPayableAmt = useMemo(() => {
+    const grand = Number(calcPreview?.grandTotal || 0);
+    const paidNow =
+      header.paymentMode === 'SPLIT'
+        ? (header.paymentSplits || []).reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0)
+        : header.paymentMode === 'CREDIT'
+          ? Number(header.advance || 0)
+          : grand;
+    const bal = Math.max(0, grand - paidNow);
+    return bal > 0 ? bal : grand;
+  }, [calcPreview?.grandTotal, header.paymentMode, header.paymentSplits, header.advance]);
+
+  const previewUpiUri = useMemo(() => {
+    if (!previewOpen || !previewUpiId || !(previewPayableAmt > 0)) return '';
+    return buildUpiPaymentUri({
+      upiId: previewUpiId,
+      payeeName:
+        (activeCompany?.upiName || '').trim() ||
+        (isGstBill ? activeCompany?.name : nonGstHeader.companyName) ||
+        'Merchant',
+      amount: previewPayableAmt,
+      note: 'Bill Preview',
+    });
+  }, [previewOpen, previewUpiId, previewPayableAmt, activeCompany, isGstBill, nonGstHeader.companyName]);
+
+  useEffect(() => {
+    let active = true;
+    if (!previewOpen || !previewUpiUri) {
+      setPreviewQrUrl('');
+      return () => {
+        active = false;
+      };
+    }
+    QRCode.toDataURL(previewUpiUri, { width: 200, margin: 2, errorCorrectionLevel: 'M' })
+      .then((u) => {
+        if (active) setPreviewQrUrl(u);
+      })
+      .catch(() => {
+        if (active) setPreviewQrUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [previewOpen, previewUpiUri]);
+
+  const previewInvData = useMemo(() => {
+    const computedItems = items.map((row: any, idx: number) => {
+      const pr = calcPreview?.byRowIdx?.[idx];
+      const qty = Number(row.quantity) || 0;
+      const sqMtr =
+        row.sizeA > 0 && row.sizeB > 0
+          ? Number((Number(row.sizeA) * Number(row.sizeB) * qty).toFixed(3))
+          : 0;
+      const baseTotal = pr?.totalAmount ?? qty * (Number(row.rate) || 0);
+      return {
+        ...row,
+        sqMtr,
+        cgstPercent: Number(row.gstPercent || 0) / 2,
+        sgstPercent: Number(row.gstPercent || 0) / 2,
+        igstPercent: Number(row.gstPercent || 0),
+        cgstAmount: pr?.cgstAmount ?? 0,
+        sgstAmount: pr?.sgstAmount ?? 0,
+        igstAmount: pr?.igstAmount ?? 0,
+        totalAmount: baseTotal,
+      };
+    });
+    const grandTotal = Number(calcPreview?.grandTotal || 0);
+    const paidAmount =
+      header.paymentMode === 'SPLIT'
+        ? (header.paymentSplits || []).reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0)
+        : header.paymentMode === 'CREDIT'
+          ? Number(header.advance || 0)
+          : grandTotal;
+    return {
+      invoiceNumber: editId ? 'DRAFT EDIT' : 'BILL PREVIEW',
+      invoiceDate: header.invoiceDate,
+      customerName: header.customerName || 'Walk-in Customer',
+      customerGstin: header.customerGstin,
+      billingAddress: header.billingAddress,
+      state: header.state,
+      stateCode: header.stateCode,
+      supplyType: isInterStateBill ? 'INTER_STATE' : 'INTRA_STATE',
+      billType: header.billType,
+      paymentMode: header.paymentMode,
+      paymentReference: header.paymentReference,
+      paymentSplits: header.paymentMode === 'SPLIT' ? header.paymentSplits : [],
+      consigneeName: header.consigneeName,
+      consigneeGstin: header.consigneeGstin,
+      site: header.site,
+      vehicleNo: header.vehicleNo,
+      transport: header.transport,
+      dcNo: header.dcNo,
+      note: header.note,
+      items: computedItems,
+      slabBreakdown: calcPreview?.slabBreakdown || [],
+      taxableTotal: Number(calcPreview?.taxableTotal || 0),
+      cgstTotal: Number(calcPreview?.cgstTotal || 0),
+      sgstTotal: Number(calcPreview?.sgstTotal || 0),
+      igstTotal: Number(calcPreview?.igstTotal || 0),
+      cartage: Number(header.cartage || 0),
+      roundOff: Number(calcPreview?.roundOff || 0),
+      grandTotal,
+      paidAmount,
+      balanceAmount: Math.max(0, grandTotal - paidAmount),
+      amountInWords: calcPreview?.amountInWords || '',
+    };
+  }, [items, calcPreview, header, editId, isInterStateBill]);
+
+  const previewPrintCfg: BillPrintConfigState = useMemo(
+    () => ({
+      showGst: Boolean(header.showGstInPrint),
+      showHsn: Boolean(header.showGstInPrint),
+      showSize: true,
+      showConsignee: Boolean(header.consigneeName),
+      showBank: Boolean(header.showGstInPrint),
+      showCompany: isGstBill
+        ? true
+        : Boolean(nonGstHeader.companyName.trim() || nonGstHeader.companyAddress.trim() || nonGstHeader.logoUrl),
+      showQr: Boolean(previewUpiId),
+      templateStyle,
+      themeColor,
+      customCompanyName: isGstBill ? null : nonGstHeader.companyName,
+      customCompanyAddress: isGstBill ? null : nonGstHeader.companyAddress,
+      customLogo: isGstBill ? null : nonGstHeader.logoUrl || null,
+    }),
+    [header, isGstBill, nonGstHeader, previewUpiId, templateStyle, themeColor],
+  );
 
   return (
     <div className="space-y-4">
@@ -1905,6 +2071,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 <Button variant="outline" className="w-full sm:w-auto justify-center" disabled={saveMut.isPending} onClick={() => saveMut.mutate('DRAFT')}>
                   Save Draft
                 </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto justify-center"
+                  onClick={() => setPreviewOpen(true)}
+                >
+                  <Eye className="w-4 h-4" /> Preview &amp; Style Bill
+                </Button>
                 <Button className="w-full sm:w-auto justify-center" disabled={saveMut.isPending} onClick={() => saveMut.mutate('FINALIZED')}>
                   {saveMut.isPending ? 'Generating...' : 'Generate & Save Bill'}
                 </Button>
@@ -2138,6 +2312,94 @@ export const SalesInvoiceFormPage: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Pre-Save Bill Preview & Theme Styler Modal */}
+      <Modal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Preview & Style Your Bill"
+        maxWidth="max-w-5xl"
+      >
+        <div className="space-y-4">
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+              <p className="text-xs text-slate-600">
+                Choose from <strong>6 bill designs</strong> &amp; <strong>6 color themes</strong> before generating your bill.
+              </p>
+              <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPreviewPaper('A4')}
+                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                    previewPaper === 'A4' ? 'bg-[#0f2942] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  A4 Size
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPaper('A5')}
+                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                    previewPaper === 'A5' ? 'bg-[#0f2942] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  A5 Compact
+                </button>
+              </div>
+            </div>
+            <BillStyleSelector
+              templateStyle={templateStyle}
+              themeColor={themeColor}
+              onChangeStyle={selectBillStyle}
+              onChangeColor={selectBillColor}
+              compact
+            />
+          </div>
+
+          <div className="bg-slate-100/80 p-2 sm:p-4 rounded-xl border border-slate-200 overflow-x-auto">
+            <InvoicePreviewSheet
+              inv={previewInvData}
+              company={activeCompany}
+              printCfg={previewPrintCfg}
+              paperSize={previewPaper}
+              displayCompanyName={isGstBill ? activeCompany?.name || '' : nonGstHeader.companyName}
+              displayCompanyAddress={isGstBill ? defaultGstAddress : nonGstHeader.companyAddress}
+              effectiveLogo={isGstBill ? activeCompany?.logoUrl || '' : nonGstHeader.logoUrl || ''}
+              qrDataUrl={previewQrUrl}
+              effectiveUpiId={previewUpiId}
+              qrPayableAmount={previewPayableAmt}
+              upiUri={previewUpiUri}
+            />
+          </div>
+
+          {errorMsg && (
+            <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>
+          )}
+
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-2 pt-2 border-t border-slate-200">
+            <Button type="button" variant="outline" onClick={() => setPreviewOpen(false)}>
+              Back to Edit
+            </Button>
+            <div className="flex flex-col-reverse sm:flex-row gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saveMut.isPending}
+                onClick={() => saveMut.mutate('DRAFT')}
+              >
+                Save as Draft
+              </Button>
+              <Button
+                type="button"
+                disabled={saveMut.isPending}
+                onClick={() => saveMut.mutate('FINALIZED')}
+              >
+                {saveMut.isPending ? 'Generating...' : 'Confirm & Generate Bill'}
+              </Button>
+            </div>
+          </div>
+        </div>
       </Modal>
     </div>
   );
@@ -2404,18 +2666,7 @@ export const InvoiceDetailPage: React.FC = () => {
   const company = companies.find((c) => c._id === activeCompanyId);
 
   const [paperSize, setPaperSize] = useState<'A4' | 'A5' | '80MM' | '58MM'>('A4');
-  const [printCfg, setPrintCfg] = useState<{
-    showGst: boolean;
-    showHsn: boolean;
-    showSize: boolean;
-    showConsignee: boolean;
-    showBank: boolean;
-    showCompany: boolean;
-    showQr: boolean;
-    customCompanyName: string | null;
-    customCompanyAddress: string | null;
-    customLogo: string | null;
-  }>({
+  const [printCfg, setPrintCfg] = useState<BillPrintConfigState>({
     showGst: true,
     showHsn: true,
     showSize: true,
@@ -2423,6 +2674,8 @@ export const InvoiceDetailPage: React.FC = () => {
     showBank: true,
     showCompany: true,
     showQr: Boolean(company?.upiId),
+    templateStyle: (localStorage.getItem('erp_bill_style') as BillTemplateStyle) || 'CLASSIC',
+    themeColor: (localStorage.getItem('erp_bill_color') as BillThemeColor) || 'NAVY',
     customCompanyName: null,
     customCompanyAddress: null,
     customLogo: null,
@@ -2471,6 +2724,8 @@ export const InvoiceDetailPage: React.FC = () => {
           ? saved.showCompany
           : gstOn || Boolean((savedCustomName || '').trim()),
       showQr: typeof saved.showQr === 'boolean' ? saved.showQr : Boolean(company?.upiId),
+      templateStyle: saved.templateStyle || (localStorage.getItem('erp_bill_style') as BillTemplateStyle) || 'CLASSIC',
+      themeColor: saved.themeColor || (localStorage.getItem('erp_bill_color') as BillThemeColor) || 'NAVY',
       customCompanyName: savedCustomName,
       customCompanyAddress:
         saved.customCompanyAddress !== undefined ? saved.customCompanyAddress : null,
@@ -2543,6 +2798,8 @@ export const InvoiceDetailPage: React.FC = () => {
       showSize: String(printCfg.showSize),
       showCompany: String(printCfg.showCompany),
       showQr: String(printCfg.showQr),
+      templateStyle: printCfg.templateStyle,
+      themeColor: printCfg.themeColor,
       ...(printCfg.customCompanyName !== null
         ? { customCompanyName: printCfg.customCompanyName.trim() }
         : {}),
@@ -2626,6 +2883,8 @@ export const InvoiceDetailPage: React.FC = () => {
         showSize: printCfg.showSize,
         showCompany: printCfg.showCompany,
         showQr: printCfg.showQr,
+        templateStyle: printCfg.templateStyle,
+        themeColor: printCfg.themeColor,
         ...(printCfg.customCompanyName !== null
           ? { customCompanyName: printCfg.customCompanyName.trim() }
           : {}),
@@ -2997,400 +3256,54 @@ export const InvoiceDetailPage: React.FC = () => {
             )}
           </div>
         </div>
+        <div className="w-full pt-3 mt-1 border-t border-slate-200">
+          <BillStyleSelector
+            templateStyle={printCfg.templateStyle}
+            themeColor={printCfg.themeColor}
+            onChangeStyle={(style) => {
+              localStorage.setItem('erp_bill_style', style);
+              updatePrintCfg((c) => ({ ...c, templateStyle: style }));
+            }}
+            onChangeColor={(color) => {
+              localStorage.setItem('erp_bill_color', color);
+              updatePrintCfg((c) => ({ ...c, themeColor: color }));
+            }}
+            compact
+          />
+        </div>
       </Card>
 
       {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
-      <Card className={`print-container p-3.5 sm:p-6 mx-auto ${paperSize === 'A5' ? 'max-w-xl text-xs' : 'max-w-4xl text-sm'}`}>
-        <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start border-b-2 border-[#0f2942] pb-4 mb-4 gap-3 sm:gap-4">
-          <div className="flex-1 min-w-0 flex items-start gap-3">
-            {printCfg.showCompany && effectiveLogo ? (
-              <div className="relative group shrink-0">
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  title="Click to change logo"
-                  className="block rounded-lg border border-slate-200 bg-white p-1 hover:border-[#0f2942] cursor-pointer print:border-none print:p-0"
-                >
-                  <img
-                    src={effectiveLogo}
-                    alt="Business logo"
-                    className="w-14 h-14 object-contain rounded"
-                  />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updatePrintCfg((c) => ({ ...c, customLogo: '' }))}
-                  title="Remove logo from this invoice"
-                  className="no-print absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow hover:bg-red-700 cursor-pointer"
-                >
-                  <X className="w-2.5 h-2.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => logoInputRef.current?.click()}
-                title="Click to upload business logo"
-                className="no-print w-16 h-14 shrink-0 border border-dashed border-slate-300 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] text-slate-400 hover:border-[#0f2942] hover:text-[#0f2942] hover:bg-slate-50 transition cursor-pointer"
-              >
-                <ImagePlus className="w-4 h-4" />
-                <span>Add Logo</span>
-              </button>
-            )}
-            <div className="flex-1 min-w-0">
-              <input
-                type="text"
-                value={printCfg.showCompany ? displayCompanyName : ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  updatePrintCfg((c) => ({
-                    ...c,
-                    customCompanyName: val,
-                    showCompany: val.trim() ? true : c.showCompany,
-                  }));
-                }}
-                placeholder="Enter your business name"
-                title="Click to edit business name"
-                className={`text-lg font-bold text-[#0f2942] placeholder:text-slate-400 placeholder:font-medium bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full ${!printCfg.showCompany || !displayCompanyName.trim() ? 'print:hidden' : ''
-                  }`}
-              />
-              <input
-                type="text"
-                value={printCfg.showCompany ? displayCompanyAddress : ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  updatePrintCfg((c) => ({
-                    ...c,
-                    customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
-                    customCompanyAddress: val,
-                    showCompany: val.trim() ? true : c.showCompany,
-                  }));
-                }}
-                placeholder="Enter your address"
-                title="Click to edit business address & phone"
-                className={`text-xs text-slate-600 placeholder:text-slate-400 bg-transparent border-b border-dashed border-slate-200 hover:border-slate-400 focus:border-[#0f2942] focus:outline-none print:border-none print:placeholder-transparent w-full mt-1 ${!printCfg.showCompany || !displayCompanyAddress.trim() ? 'print:hidden' : ''
-                  }`}
-              />
-              {printCfg.showCompany && printCfg.showGst && (
-                <p className="text-xs text-slate-700 mt-0.5">
-                  GSTIN: <strong>{company?.gstin}</strong> · State: {company?.state} ({company?.stateCode})
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="text-left sm:text-right print:text-right shrink-0">
-            <div className="inline-block px-3 py-1 bg-[#0f2942] text-white text-xs font-bold uppercase rounded">
-              {printCfg.showGst ? 'Tax Invoice' : 'Bill / Cash Memo'}
-            </div>
-            <div className="font-bold text-slate-900 mt-1.5">{inv.invoiceNumber}</div>
-            <div className="text-xs text-slate-600">Date: {formatDateIN(inv.invoiceDate)}</div>
-            <div className="text-xs text-slate-600">
-              Mode: {inv.paymentMode}
-              {inv.paymentReference ? ` (${inv.paymentReference})` : ''}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 sm:gap-4 mb-4 text-xs">
-          <div className="p-3 bg-slate-50 rounded border border-slate-200">
-            <div className="font-semibold text-slate-500 uppercase text-[10px]">Bill To</div>
-            <div className="font-bold text-slate-900 text-sm">{inv.customerName}</div>
-            {inv.billingAddress && <div className="text-slate-600">{inv.billingAddress}</div>}
-            {printCfg.showGst && inv.customerGstin && <div>GSTIN: {inv.customerGstin}</div>}
-            {printCfg.showGst && (
-              <div>
-                State: {inv.state} ({inv.stateCode})
-              </div>
-            )}
-          </div>
-          <div className="p-3 bg-slate-50 rounded border border-slate-200">
-            <div className="font-semibold text-slate-500 uppercase text-[10px]">
-              {printCfg.showConsignee ? 'Dispatch / Consignee' : 'Dispatch Details'}
-            </div>
-            {printCfg.showConsignee && inv.consigneeName && <div className="font-semibold">{inv.consigneeName}</div>}
-            {printCfg.showConsignee && printCfg.showGst && inv.consigneeGstin && <div>Consignee GSTIN: {inv.consigneeGstin}</div>}
-            {inv.site && <div>Site: {inv.site}</div>}
-            {inv.vehicleNo && <div>Vehicle: {inv.vehicleNo}</div>}
-            {inv.transport && <div>Transport: {inv.transport}</div>}
-            {inv.dcNo && <div>DC No: {inv.dcNo}</div>}
-          </div>
-        </div>
-
-        {/* Mobile Item Cards (hidden on tablet/desktop & print) */}
-        <div className="sm:hidden print:hidden space-y-2 mb-4">
-          {inv.items.map((it: any, idx: number) => (
-            <div key={idx} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs space-y-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="font-semibold text-slate-900 min-w-0">
-                  <span className="text-slate-400 font-mono mr-1">#{idx + 1}</span>
-                  {it.productName}
-                </div>
-                <div className="font-bold text-[#0f2942] shrink-0">{formatINR(it.totalAmount)}</div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
-                <span>
-                  Qty: <strong>{it.quantity}</strong> × ₹{it.rate.toFixed(2)}
-                </span>
-                {printCfg.showSize && (
-                  <span>{it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : it.unit}</span>
-                )}
-              </div>
-              {(printCfg.showHsn || printCfg.showGst) && (
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                  {printCfg.showHsn && <span>HSN: {it.hsnCode || '-'}</span>}
-                  {printCfg.showGst && (
-                    <span>
-                      {inv.supplyType === 'INTER_STATE'
-                        ? `IGST ${it.igstPercent ?? it.gstPercent}%: ${formatINR(it.igstAmount || 0)}`
-                        : `CGST ${it.cgstPercent ?? Number(it.gstPercent || 0) / 2}%: ${formatINR(it.cgstAmount || 0)} · SGST ${it.sgstPercent ?? Number(it.gstPercent || 0) / 2}%: ${formatINR(it.sgstAmount || 0)}`}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* Desktop & Print Items Table */}
-        <div className="hidden sm:block print:block overflow-x-auto mb-4">
-          <table className="w-full text-xs border-collapse border border-slate-200 min-w-[540px]">
-            <thead className="bg-slate-100 text-slate-700">
-              <tr>
-                <th className="border border-slate-200 p-2 text-left">#</th>
-                <th className="border border-slate-200 p-2 text-left">Description</th>
-                {printCfg.showHsn && <th className="border border-slate-200 p-2 text-left">HSN</th>}
-                {printCfg.showSize && <th className="border border-slate-200 p-2 text-right">Size / Sq.Mtr</th>}
-                <th className="border border-slate-200 p-2 text-right">Qty</th>
-                <th className="border border-slate-200 p-2 text-right">Rate</th>
-                {printCfg.showGst && (
-                  inv.supplyType === 'INTER_STATE' ? (
-                    <th className="border border-slate-200 p-2 text-right">IGST</th>
-                  ) : (
-                    <>
-                      <th className="border border-slate-200 p-2 text-right">CGST</th>
-                      <th className="border border-slate-200 p-2 text-right">SGST</th>
-                    </>
-                  )
-                )}
-                <th className="border border-slate-200 p-2 text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {inv.items.map((it: any, idx: number) => (
-                <tr key={idx}>
-                  <td className="border border-slate-200 p-2">{idx + 1}</td>
-                  <td className="border border-slate-200 p-2 font-medium">{it.productName}</td>
-                  {printCfg.showHsn && <td className="border border-slate-200 p-2">{it.hsnCode || '-'}</td>}
-                  {printCfg.showSize && (
-                    <td className="border border-slate-200 p-2 text-right">
-                      {it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : it.unit}
-                    </td>
-                  )}
-                  <td className="border border-slate-200 p-2 text-right">{it.quantity}</td>
-                  <td className="border border-slate-200 p-2 text-right">{it.rate.toFixed(2)}</td>
-                  {printCfg.showGst && (
-                    inv.supplyType === 'INTER_STATE' ? (
-                      <td className="border border-slate-200 p-2 text-right whitespace-nowrap">
-                        {(it.igstAmount || 0).toFixed(2)}{' '}
-                        <span className="text-[10px] text-slate-500">({it.igstPercent ?? it.gstPercent}%)</span>
-                      </td>
-                    ) : (
-                      <>
-                        <td className="border border-slate-200 p-2 text-right whitespace-nowrap">
-                          {(it.cgstAmount || 0).toFixed(2)}{' '}
-                          <span className="text-[10px] text-slate-500">({it.cgstPercent ?? Number(it.gstPercent || 0) / 2}%)</span>
-                        </td>
-                        <td className="border border-slate-200 p-2 text-right whitespace-nowrap">
-                          {(it.sgstAmount || 0).toFixed(2)}{' '}
-                          <span className="text-[10px] text-slate-500">({it.sgstPercent ?? Number(it.gstPercent || 0) / 2}%)</span>
-                        </td>
-                      </>
-                    )
-                  )}
-                  <td className="border border-slate-200 p-2 text-right font-semibold">{it.totalAmount.toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {printCfg.showGst && inv.slabBreakdown?.length > 0 && (
-          <>
-            <div className="sm:hidden print:hidden space-y-2 mb-4">
-              {inv.slabBreakdown.map((s: any, i: number) => (
-                <div key={i} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/50 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-800">{s.gstPercent}% GST Slab</span>
-                    <span className="font-bold text-slate-900">Tax: {formatINR(s.taxAmount)}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                    <span>Taxable: {formatINR(s.taxableValue)}</span>
-                    <span>
-                      {s.igstAmount > 0
-                        ? `IGST: ${formatINR(s.igstAmount)}`
-                        : `CGST: ${formatINR(s.cgstAmount)} · SGST: ${formatINR(s.sgstAmount)}`}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="hidden sm:block print:block overflow-x-auto mb-4">
-              <table className="w-full text-[11px] border-collapse border border-slate-200 min-w-[440px]">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="border border-slate-200 p-1.5 text-left">GST Slab</th>
-                    <th className="border border-slate-200 p-1.5 text-right">Taxable Value</th>
-                    <th className="border border-slate-200 p-1.5 text-right">CGST</th>
-                    <th className="border border-slate-200 p-1.5 text-right">SGST</th>
-                    <th className="border border-slate-200 p-1.5 text-right">IGST</th>
-                    <th className="border border-slate-200 p-1.5 text-right">Total Tax</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {inv.slabBreakdown.map((s: any, i: number) => (
-                    <tr key={i}>
-                      <td className="border border-slate-200 p-1.5 font-medium">{s.gstPercent}%</td>
-                      <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.taxableValue)}</td>
-                      <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.cgstAmount)}</td>
-                      <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.sgstAmount)}</td>
-                      <td className="border border-slate-200 p-1.5 text-right">{formatINR(s.igstAmount)}</td>
-                      <td className="border border-slate-200 p-1.5 text-right font-semibold">{formatINR(s.taxAmount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-xs">
-          <div className="space-y-1.5">
-            <div>
-              <strong>Amount in Words:</strong> {inv.amountInWords}
-            </div>
-            {printCfg.showBank && company?.bankDetails && (
-              <div className="text-slate-600">
-                <strong>Bank Details:</strong> {company.bankDetails}
-              </div>
-            )}
-            {inv.note && <div className="text-slate-600">Note: {inv.note}</div>}
-            {Array.isArray(inv.paymentSplits) && inv.paymentSplits.length > 0 && (
-              <div className="text-slate-700 pt-1">
-                <strong>Payment Split:</strong>{' '}
-                {inv.paymentSplits
-                  .filter((s: any) => Number(s.amount) > 0)
-                  .map((s: any) => `${s.mode}: ${formatINR(s.amount)}${s.referenceNo ? ` (${s.referenceNo})` : ''}`)
-                  .join(' · ')}
-              </div>
-            )}
-          </div>
-          <div className="space-y-1 border border-slate-200 p-3 rounded bg-slate-50">
-            {printCfg.showGst ? (
-              <>
-                <div className="flex justify-between">
-                  <span>Taxable Value:</span>
-                  <span>{formatINR(inv.taxableTotal)}</span>
-                </div>
-                {inv.cgstTotal > 0 && (
-                  <div className="flex justify-between">
-                    <span>CGST:</span>
-                    <span>{formatINR(inv.cgstTotal)}</span>
-                  </div>
-                )}
-                {inv.sgstTotal > 0 && (
-                  <div className="flex justify-between">
-                    <span>SGST:</span>
-                    <span>{formatINR(inv.sgstTotal)}</span>
-                  </div>
-                )}
-                {inv.igstTotal > 0 && (
-                  <div className="flex justify-between">
-                    <span>IGST:</span>
-                    <span>{formatINR(inv.igstTotal)}</span>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="flex justify-between">
-                <span>Sub Total:</span>
-                <span>{formatINR(inv.taxableTotal)}</span>
-              </div>
-            )}
-            {inv.cartage > 0 && (
-              <div className="flex justify-between">
-                <span>Cartage:</span>
-                <span>{formatINR(inv.cartage)}</span>
-              </div>
-            )}
-            {inv.roundOff !== 0 && (
-              <div className="flex justify-between">
-                <span>Round Off:</span>
-                <span>{formatINR(inv.roundOff)}</span>
-              </div>
-            )}
-            <div className="flex justify-between font-bold text-sm border-t border-slate-300 pt-1.5">
-              <span>Grand Total:</span>
-              <span>{formatINR(inv.grandTotal)}</span>
-            </div>
-            {inv.paidAmount > 0 && inv.paidAmount < inv.grandTotal && (
-              <>
-                <div className="flex justify-between text-emerald-700 font-medium pt-0.5">
-                  <span>Paid Amount:</span>
-                  <span>{formatINR(inv.paidAmount)}</span>
-                </div>
-                <div className="flex justify-between text-rose-700 font-bold">
-                  <span>Balance Due:</span>
-                  <span>{formatINR(inv.balanceAmount)}</span>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-6 pt-4 border-t border-slate-200 flex flex-col sm:flex-row print:flex-row items-start sm:items-end print:items-end justify-between gap-6 text-xs">
-          {printCfg.showQr && qrDataUrl ? (
-            <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
-              <img
-                src={qrDataUrl}
-                alt="UPI Payment QR"
-                className="w-24 h-24 object-contain rounded bg-white p-1 border border-slate-200 shrink-0"
-              />
-              <div className="space-y-0.5">
-                <div className="font-bold text-[#0f2942] flex items-center gap-1">
-                  <QrCode className="w-3.5 h-3.5 text-emerald-600 print:hidden" /> Scan &amp; Pay via UPI
-                </div>
-                <div className="text-[11px] font-mono text-slate-700">{effectiveUpiId}</div>
-                <div className="text-[11px] font-semibold text-slate-900">
-                  {inv.balanceAmount > 0 ? 'Balance Due: ' : 'Amount: '}
-                  {formatINR(qrPayableAmount)}
-                </div>
-                <div className="text-[10px] text-slate-500">GPay · PhonePe · Paytm · Any UPI</div>
-                {upiUri && (
-                  <a
-                    href={upiUri}
-                    className="no-print inline-block mt-1 text-[11px] font-semibold text-[#0284c7] hover:underline"
-                  >
-                    Tap to Pay via UPI App →
-                  </a>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div />
-          )}
-
-          <div className="text-right ml-auto">
-            {printCfg.showCompany && displayCompanyName.trim() && (
-              <div className="font-bold">
-                {isCustomCompany
-                  ? `For ${displayCompanyName.trim()}`
-                  : company?.signatoryLabel || `For ${company?.name}`}
-              </div>
-            )}
-            <div className="mt-8 text-slate-500">Authorised Signatory</div>
-          </div>
-        </div>
-      </Card>
+      <InvoicePreviewSheet
+        inv={inv}
+        company={company}
+        printCfg={printCfg}
+        paperSize={paperSize}
+        displayCompanyName={displayCompanyName}
+        displayCompanyAddress={displayCompanyAddress}
+        effectiveLogo={effectiveLogo}
+        qrDataUrl={qrDataUrl}
+        effectiveUpiId={effectiveUpiId}
+        qrPayableAmount={qrPayableAmount}
+        upiUri={upiUri}
+        editableHeader={{
+          onChangeName: (val) =>
+            updatePrintCfg((c) => ({
+              ...c,
+              customCompanyName: val,
+              showCompany: val.trim() ? true : c.showCompany,
+            })),
+          onChangeAddress: (val) =>
+            updatePrintCfg((c) => ({
+              ...c,
+              customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+              customCompanyAddress: val,
+              showCompany: val.trim() ? true : c.showCompany,
+            })),
+          onClickLogo: () => logoInputRef.current?.click(),
+          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+        }}
+      />
 
       <Modal open={upiModal} onClose={() => setUpiModal(false)} title="Configure UPI Payment QR Code" maxWidth="max-w-md">
         <form

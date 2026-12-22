@@ -3231,39 +3231,7 @@ export const InvoiceDetailPage: React.FC = () => {
         }
       />
 
-      {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
-      <InvoicePreviewSheet
-        inv={inv}
-        company={company}
-        printCfg={printCfg}
-        paperSize={paperSize}
-        displayCompanyName={displayCompanyName}
-        displayCompanyAddress={displayCompanyAddress}
-        effectiveLogo={effectiveLogo}
-        qrDataUrl={qrDataUrl}
-        effectiveUpiId={effectiveUpiId}
-        qrPayableAmount={qrPayableAmount}
-        upiUri={upiUri}
-        editableHeader={{
-          onChangeName: (val) =>
-            updatePrintCfg((c) => ({
-              ...c,
-              customCompanyName: val,
-              showCompany: val.trim() ? true : c.showCompany,
-            })),
-          onChangeAddress: (val) =>
-            updatePrintCfg((c) => ({
-              ...c,
-              customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
-              customCompanyAddress: val,
-              showCompany: val.trim() ? true : c.showCompany,
-            })),
-          onClickLogo: () => logoInputRef.current?.click(),
-          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
-        }}
-      />
-
-      {/* Tally-style F12 Print Configuration & Bill Styles (at the end) */}
+      {/* Tally-style F12 Print Configuration & Bill Styles (at the top) */}
       <Card className="no-print p-3 bg-slate-50 flex flex-wrap items-center gap-4 text-xs">
         <div className="flex items-center gap-2">
           <span className="font-bold text-slate-700 uppercase tracking-wider">Tally Print Configuration:</span>
@@ -3472,6 +3440,38 @@ export const InvoiceDetailPage: React.FC = () => {
           />
         </div>
       </Card>
+
+      {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
+      <InvoicePreviewSheet
+        inv={inv}
+        company={company}
+        printCfg={printCfg}
+        paperSize={paperSize}
+        displayCompanyName={displayCompanyName}
+        displayCompanyAddress={displayCompanyAddress}
+        effectiveLogo={effectiveLogo}
+        qrDataUrl={qrDataUrl}
+        effectiveUpiId={effectiveUpiId}
+        qrPayableAmount={qrPayableAmount}
+        upiUri={upiUri}
+        editableHeader={{
+          onChangeName: (val) =>
+            updatePrintCfg((c) => ({
+              ...c,
+              customCompanyName: val,
+              showCompany: val.trim() ? true : c.showCompany,
+            })),
+          onChangeAddress: (val) =>
+            updatePrintCfg((c) => ({
+              ...c,
+              customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+              customCompanyAddress: val,
+              showCompany: val.trim() ? true : c.showCompany,
+            })),
+          onClickLogo: () => logoInputRef.current?.click(),
+          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+        }}
+      />
 
       <Modal open={upiModal} onClose={() => setUpiModal(false)} title="Configure UPI Payment QR Code" maxWidth="max-w-md">
         <form

@@ -2309,28 +2309,7 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
         }
       />
 
-      {/* Document Preview Sheet FIRST */}
-      <InvoicePreviewSheet
-        inv={sheetInv}
-        company={company}
-        printCfg={printCfg}
-        docTitle={singleTitle}
-        displayCompanyName={displayCompanyName}
-        displayCompanyAddress={displayCompanyAddress}
-        effectiveLogo={effectiveLogo}
-        qrDataUrl={qrDataUrl}
-        effectiveUpiId={effectiveUpiId}
-        qrPayableAmount={qrPayableAmount}
-        upiUri={upiUri}
-        editableHeader={{
-          onChangeName: (val) => updatePrintCfg((c) => ({ ...c, customCompanyName: val, showCompany: val.trim() ? true : c.showCompany })),
-          onChangeAddress: (val) => updatePrintCfg((c) => ({ ...c, customCompanyAddress: val, showCompany: val.trim() ? true : c.showCompany })),
-          onClickLogo: () => logoInputRef.current?.click(),
-          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
-        }}
-      />
-
-      {/* Print Configuration & Bill Styles AT THE END */}
+      {/* Print Configuration & Bill Styles AT THE TOP */}
       <Card className="no-print p-3 bg-slate-50 flex flex-wrap items-center gap-4 text-xs">
         <div className="flex items-center gap-2">
           <span className="font-bold text-slate-700 uppercase tracking-wider">Print Configuration:</span>
@@ -2423,6 +2402,27 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
           />
         </div>
       </Card>
+
+      {/* Document Preview Sheet */}
+      <InvoicePreviewSheet
+        inv={sheetInv}
+        company={company}
+        printCfg={printCfg}
+        docTitle={singleTitle}
+        displayCompanyName={displayCompanyName}
+        displayCompanyAddress={displayCompanyAddress}
+        effectiveLogo={effectiveLogo}
+        qrDataUrl={qrDataUrl}
+        effectiveUpiId={effectiveUpiId}
+        qrPayableAmount={qrPayableAmount}
+        upiUri={upiUri}
+        editableHeader={{
+          onChangeName: (val) => updatePrintCfg((c) => ({ ...c, customCompanyName: val, showCompany: val.trim() ? true : c.showCompany })),
+          onChangeAddress: (val) => updatePrintCfg((c) => ({ ...c, customCompanyAddress: val, showCompany: val.trim() ? true : c.showCompany })),
+          onClickLogo: () => logoInputRef.current?.click(),
+          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+        }}
+      />
 
       <Modal open={upiModal} onClose={() => setUpiModal(false)} title="Configure UPI Payment QR" maxWidth="max-w-md">
         <form

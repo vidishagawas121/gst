@@ -7,13 +7,19 @@ import { DEFAULT_SUBSCRIPTION_PLANS, SubscriptionPlan } from '../models/Subscrip
 let platformDefaultsPromise: Promise<void> | null = null;
 
 export async function ensureSubscriptionPlans(): Promise<void> {
-  for (const plan of DEFAULT_SUBSCRIPTION_PLANS) {
-    await SubscriptionPlan.findOneAndUpdate(
-      { code: plan.code },
-      { $setOnInsert: plan },
-      { upsert: true, new: true },
-    );
-  }
+  const existingCount = await SubscriptionPlan.countDocuments({
+    code: { $in: DEFAULT_SUBSCRIPTION_PLANS.map((p) => p.code) },
+  });
+  if (existingCount >= DEFAULT_SUBSCRIPTION_PLANS.length) return;
+  await Promise.all(
+    DEFAULT_SUBSCRIPTION_PLANS.map((plan) =>
+      SubscriptionPlan.findOneAndUpdate(
+        { code: plan.code },
+        { $setOnInsert: plan },
+        { upsert: true, new: true },
+      ),
+    ),
+  );
 }
 
 export async function ensureFouriseSuperAdmin(superAdminRoleId?: any): Promise<void> {

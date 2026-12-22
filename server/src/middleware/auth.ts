@@ -28,6 +28,65 @@ declare global {
   }
 }
 
+const AUTH_CACHE_TTL_MS = 30_000;
+const roleCache = new Map<string, { value: any; expiresAt: number }>();
+const fyCache = new Map<string, { value: Types.ObjectId | null; expiresAt: number }>();
+const companyStatusCache = new Map<string, { ok: boolean; expiresAt: number }>();
+
+function getCached<T>(map: Map<string, { value: T; expiresAt: number }>, key: string): T | undefined {
+  const entry = map.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    map.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+async function resolveRoleCached(roleId: any) {
+  const key = String(roleId);
+  const cached = getCached(roleCache, key);
+  if (cached !== undefined) return cached;
+  const role = await Role.findById(roleId).select('name permissions').lean();
+  if (role) roleCache.set(key, { value: role, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+  return role;
+}
+
+async function resolveFinancialYearCached(companyId: Types.ObjectId, headerFy?: string): Promise<Types.ObjectId | null> {
+  const key = `${String(companyId)}:${headerFy || 'current'}`;
+  const cached = getCached(fyCache, key);
+  if (cached !== undefined) return cached;
+
+  let resolved: Types.ObjectId | null = null;
+  if (headerFy && Types.ObjectId.isValid(headerFy)) {
+    const validFy = await FinancialYear.findOne({ _id: headerFy, companyId }).select('_id').lean();
+    if (validFy) resolved = validFy._id as Types.ObjectId;
+  }
+  if (!resolved) {
+    const currentFy =
+      (await FinancialYear.findOne({ companyId, isCurrent: true }).select('_id').lean()) ||
+      (await FinancialYear.findOne({ companyId }).sort({ startDate: -1 }).select('_id').lean());
+    if (currentFy) resolved = currentFy._id as Types.ObjectId;
+  }
+  fyCache.set(key, { value: resolved, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+  return resolved;
+}
+
+async function isCompanyActiveCached(companyId: Types.ObjectId): Promise<boolean> {
+  const key = String(companyId);
+  const entry = companyStatusCache.get(key);
+  if (entry && Date.now() <= entry.expiresAt) return entry.ok;
+  const comp = await Company.findById(companyId).select('isActive subscription.status').lean();
+  const ok = Boolean(
+    comp &&
+      comp.isActive &&
+      comp.subscription?.status !== 'SUSPENDED' &&
+      comp.subscription?.status !== 'CANCELLED',
+  );
+  companyStatusCache.set(key, { ok, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+  return ok;
+}
+
 export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
   const queryToken = typeof req.query.token === 'string' ? req.query.token : undefined;
@@ -39,12 +98,14 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
   try {
     const payload = jwt.verify(token, env.jwtSecret) as { userId: string };
-    const user = await User.findById(payload.userId).lean();
+    const user = await User.findById(payload.userId)
+      .select('username fullName roleId companyIds defaultCompanyId isActive')
+      .lean();
     if (!user || !user.isActive) {
       return next(new AppError('Invalid or inactive user account', 401));
     }
 
-    const role = await Role.findById(user.roleId).lean();
+    const role = await resolveRoleCached(user.roleId);
     if (!role) {
       return next(new AppError('User role not found', 403));
     }
@@ -59,7 +120,6 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       defaultCompanyId: user.defaultCompanyId ? String(user.defaultCompanyId) : undefined,
     };
 
-    // Resolve company and financial year context strictly within user's authorized companies
     const headerComp = req.headers['x-company-id'] as string | undefined;
     const headerFy = req.headers['x-fy-id'] as string | undefined;
     const isSuperAdmin = role.name === 'Super Admin';
@@ -84,29 +144,13 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       if (firstComp) req.companyId = firstComp._id as Types.ObjectId;
     }
 
-    let fyResolved = false;
-    if (headerFy && Types.ObjectId.isValid(headerFy) && req.companyId) {
-      const validFy = await FinancialYear.findOne({ _id: headerFy, companyId: req.companyId }).select('_id').lean();
-      if (validFy) {
-        req.financialYearId = validFy._id as Types.ObjectId;
-        fyResolved = true;
-      }
-    }
-    if (!fyResolved && req.companyId) {
-      const currentFy =
-        (await FinancialYear.findOne({ companyId: req.companyId, isCurrent: true }).select('_id').lean()) ||
-        (await FinancialYear.findOne({ companyId: req.companyId }).sort({ startDate: -1 }).select('_id').lean());
-      if (currentFy) req.financialYearId = currentFy._id as Types.ObjectId;
-    }
-
-    if (!isSuperAdmin && req.companyId) {
-      const comp = await Company.findById(req.companyId).select('isActive subscription.status').lean();
-      if (
-        !comp ||
-        !comp.isActive ||
-        comp.subscription?.status === 'SUSPENDED' ||
-        comp.subscription?.status === 'CANCELLED'
-      ) {
+    if (req.companyId) {
+      const [fyId, companyOk] = await Promise.all([
+        resolveFinancialYearCached(req.companyId, headerFy),
+        isSuperAdmin ? Promise.resolve(true) : isCompanyActiveCached(req.companyId),
+      ]);
+      if (fyId) req.financialYearId = fyId;
+      if (!companyOk) {
         return next(
           new AppError('Your business subscription is suspended or inactive. Contact Fourise Support.', 403),
         );

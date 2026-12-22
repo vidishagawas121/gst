@@ -54,6 +54,18 @@ router.get(
       ];
     }
 
+    const slim = req.query.slim === 'true';
+    if (slim) {
+      const items = await Customer.find(filter)
+        .select('code name phone whatsappNo gstin state stateCode addressLine1 addressLine2 isActive')
+        .sort({ name: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean();
+      res.json({ success: true, data: items, total: items.length, page, limit });
+      return;
+    }
+
     const [items, total] = await Promise.all([
       Customer.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(limit).lean(),
       Customer.countDocuments(filter),
@@ -170,6 +182,16 @@ router.get(
         { code: { $regex: search, $options: 'i' } },
         { gstin: { $regex: search, $options: 'i' } },
       ];
+    }
+    if (req.query.slim === 'true') {
+      const items = await Supplier.find(filter)
+        .select('code name phone whatsappNo gstin state stateCode addressLine1 addressLine2 isActive')
+        .sort({ name: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean();
+      res.json({ success: true, data: items, total: items.length, page, limit });
+      return;
     }
     const [items, total] = await Promise.all([
       Supplier.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(limit).lean(),
@@ -306,6 +328,16 @@ router.get(
         { batchNo: { $regex: search, $options: 'i' } },
         { description: { $regex: search, $options: 'i' } },
       ];
+    }
+    if (req.query.slim === 'true') {
+      const items = await Product.find(filter)
+        .select('productCode barcode name brand productType hsnCode unit purchaseRate salesRate mrp discountPercent gstPercent sizeA sizeB sizeC dimensionsText currentStock minStockLevel isService batchNo expiryDate warrantyMonths isActive')
+        .sort({ name: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean();
+      res.json({ success: true, data: items, total: items.length, page, limit });
+      return;
     }
     const [items, total] = await Promise.all([
       Product.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(limit).lean(),

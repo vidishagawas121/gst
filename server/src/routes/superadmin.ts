@@ -20,7 +20,14 @@ import { AppError, asyncHandler } from '../utils/errors.js';
 import { round2 } from '../utils/gstCalculator.js';
 
 const router = Router();
-router.use(authenticate, requireSuperAdmin);
+router.use(
+  asyncHandler(async (_req, _res, next) => {
+    await ensurePlatformDefaults();
+    next();
+  }),
+  authenticate,
+  requireSuperAdmin,
+);
 
 const planUpdateSchema = z.object({
   name: z.string().trim().min(2).optional(),

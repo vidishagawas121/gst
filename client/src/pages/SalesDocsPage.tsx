@@ -554,11 +554,13 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
 
   const { data: customersData = [] } = useQuery({
     queryKey: ['customers-dropdown'],
-    queryFn: async () => (await api.get('/customers?limit=500&activeOnly=true')).data.data,
+    queryFn: async () => (await api.get('/customers?limit=500&activeOnly=true&slim=true')).data.data,
+    staleTime: 5 * 60_000,
   });
   const { data: productsData = [] } = useQuery({
     queryKey: ['products-dropdown'],
-    queryFn: async () => (await api.get('/products?limit=2000&activeOnly=true')).data.data,
+    queryFn: async () => (await api.get('/products?limit=2000&activeOnly=true&slim=true')).data.data,
+    staleTime: 5 * 60_000,
   });
 
   const customerOptions: SearchableOption[] = useMemo(

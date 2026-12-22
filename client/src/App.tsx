@@ -1,34 +1,49 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
-import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { CatalogSubMasterPage, CompanyMasterPage, PartyMasterPage, ProductMasterPage } from './pages/MastersPage';
-import { InvoiceDetailPage, SalesInvoiceFormPage, SalesRegisterPage } from './pages/SalesBillingPage';
-import { SalesDocDetailPage, SalesDocFormPage, SalesDocsPage, SalesReturnsPage } from './pages/SalesDocsPage';
-import { PurchaseFormPage, PurchaseRegisterPage, PurchaseReturnsPage } from './pages/PurchasesPage';
-import { InventoryOverviewPage, StockAdjustmentPage, StockLedgerPage, WarehousesPage } from './pages/InventoryPage';
-import {
-  ExpensesPage,
-  FinancialStatementsPage,
-  OutstandingBillsPage,
-  PartyLedgerPage,
-  PaymentReceiptFormPage,
-  PaymentReceiptRegisterPage,
-  TrialBalancePage,
-  VouchersPage,
-} from './pages/AccountsPage';
-import { GstModulePage, ReportsModulePage } from './pages/GstReportsPage';
-import { SuperAdminPage } from './pages/SuperAdminPage';
-import {
-  AuditLogsPage,
-  BackupsPage,
-  DataImportExportPage,
-  SettingsPage,
-  UsersRolesPage,
-} from './pages/UtilitiesSettingsPage';
+
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const CatalogSubMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.CatalogSubMasterPage })));
+const CompanyMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.CompanyMasterPage })));
+const PartyMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.PartyMasterPage })));
+const ProductMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.ProductMasterPage })));
+const InvoiceDetailPage = lazy(() => import('./pages/SalesBillingPage').then((m) => ({ default: m.InvoiceDetailPage })));
+const SalesInvoiceFormPage = lazy(() => import('./pages/SalesBillingPage').then((m) => ({ default: m.SalesInvoiceFormPage })));
+const SalesRegisterPage = lazy(() => import('./pages/SalesBillingPage').then((m) => ({ default: m.SalesRegisterPage })));
+const SalesDocDetailPage = lazy(() => import('./pages/SalesDocsPage').then((m) => ({ default: m.SalesDocDetailPage })));
+const SalesDocFormPage = lazy(() => import('./pages/SalesDocsPage').then((m) => ({ default: m.SalesDocFormPage })));
+const SalesDocsPage = lazy(() => import('./pages/SalesDocsPage').then((m) => ({ default: m.SalesDocsPage })));
+const SalesReturnsPage = lazy(() => import('./pages/SalesDocsPage').then((m) => ({ default: m.SalesReturnsPage })));
+const PurchaseFormPage = lazy(() => import('./pages/PurchasesPage').then((m) => ({ default: m.PurchaseFormPage })));
+const PurchaseRegisterPage = lazy(() => import('./pages/PurchasesPage').then((m) => ({ default: m.PurchaseRegisterPage })));
+const PurchaseReturnsPage = lazy(() => import('./pages/PurchasesPage').then((m) => ({ default: m.PurchaseReturnsPage })));
+const InventoryOverviewPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.InventoryOverviewPage })));
+const StockAdjustmentPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.StockAdjustmentPage })));
+const StockLedgerPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.StockLedgerPage })));
+const WarehousesPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.WarehousesPage })));
+const ExpensesPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.ExpensesPage })));
+const FinancialStatementsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.FinancialStatementsPage })));
+const OutstandingBillsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.OutstandingBillsPage })));
+const PartyLedgerPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.PartyLedgerPage })));
+const PaymentReceiptFormPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.PaymentReceiptFormPage })));
+const PaymentReceiptRegisterPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.PaymentReceiptRegisterPage })));
+const TrialBalancePage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.TrialBalancePage })));
+const VouchersPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.VouchersPage })));
+const GstModulePage = lazy(() => import('./pages/GstReportsPage').then((m) => ({ default: m.GstModulePage })));
+const ReportsModulePage = lazy(() => import('./pages/GstReportsPage').then((m) => ({ default: m.ReportsModulePage })));
+const SuperAdminPage = lazy(() => import('./pages/SuperAdminPage').then((m) => ({ default: m.SuperAdminPage })));
+const AuditLogsPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.AuditLogsPage })));
+const BackupsPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.BackupsPage })));
+const DataImportExportPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.DataImportExportPage })));
+const SettingsPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.SettingsPage })));
+const UsersRolesPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.UsersRolesPage })));
+
+const PageLoader = () => (
+  <div className="min-h-[40vh] flex items-center justify-center text-sm text-slate-500">Loading...</div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -53,7 +68,8 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route
               path="/superadmin"
@@ -162,7 +178,8 @@ export function App() {
               <Route path="settings/activities" element={<AuditLogsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>

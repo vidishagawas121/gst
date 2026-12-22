@@ -30,11 +30,13 @@ export const PurchaseFormPage: React.FC = () => {
 
   const { data: suppliers = [] } = useQuery({
     queryKey: ['suppliers-dropdown'],
-    queryFn: async () => (await api.get('/suppliers?limit=200')).data.data,
+    queryFn: async () => (await api.get('/suppliers?limit=500&activeOnly=true&slim=true')).data.data,
+    staleTime: 5 * 60_000,
   });
   const { data: products = [] } = useQuery({
     queryKey: ['products-dropdown'],
-    queryFn: async () => (await api.get('/products?limit=200&activeOnly=true')).data.data,
+    queryFn: async () => (await api.get('/products?limit=2000&activeOnly=true&slim=true')).data.data,
+    staleTime: 5 * 60_000,
   });
 
   const saveMut = useMutation({

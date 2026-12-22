@@ -2773,7 +2773,7 @@ export const InvoiceDetailPage: React.FC = () => {
   const { companies, activeCompanyId, updateCompanyNonGstHeader, updateCompanyUpi } = useAuth();
   const company = companies.find((c) => c._id === activeCompanyId);
 
-  const [paperSize, setPaperSize] = useState<'A4' | 'A5' | '80MM' | '58MM'>('A4');
+  const paperSize = 'A4' as const;
   const [printCfg, setPrintCfg] = useState<BillPrintConfigState>({
     showGst: true,
     showHsn: true,
@@ -3127,46 +3127,68 @@ export const InvoiceDetailPage: React.FC = () => {
         title={`Invoice ${inv.invoiceNumber}`}
         subtitle={`${inv.customerName} · ${formatDateIN(inv.invoiceDate)} · Status: ${inv.status}`}
         actions={
-          <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
-            <select
-              value={paperSize}
-              onChange={(e) => setPaperSize(e.target.value as 'A4' | 'A5' | '80MM' | '58MM')}
-              className="w-full sm:w-auto h-9 px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="A4">A4 Print</option>
-              <option value="A5">A5 Print</option>
-              <option value="80MM">80mm Thermal POS</option>
-              <option value="58MM">58mm Thermal POS</option>
-            </select>
-            <Button variant="outline" className="w-full sm:w-auto justify-center" onClick={() => window.print()}>
-              <Printer className="w-4 h-4 shrink-0" /> Print
-            </Button>
-            <Button variant="outline" className="w-full sm:w-auto justify-center" onClick={() => downloadPdfFile(paperSize)}>
-              <FileDown className="w-4 h-4 shrink-0" /> Download PDF ({paperSize})
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full sm:w-auto justify-center"
-              onClick={() => {
-                setWaErr('');
-                setWaStatus('');
-                setWaModal(true);
-              }}
-            >
-              <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" /> WhatsApp PDF
-            </Button>
-            <Button
-              variant="outline"
-              className={`w-full sm:w-auto justify-center ${inv.status === 'CANCELLED' ? 'col-span-2 sm:col-auto' : ''}`}
-              onClick={() => navigate(`/sales/new?duplicate=${inv._id}`)}
-            >
-              <Copy className="w-4 h-4 shrink-0" /> Duplicate
-            </Button>
-            {inv.status !== 'CANCELLED' && (
-              <Button variant="danger" className="w-full sm:w-auto justify-center" onClick={() => setCancelModal(true)}>
-                <XCircle className="w-4 h-4 shrink-0" /> Cancel Invoice
-              </Button>
-            )}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              {
+                key: 'print',
+                label: 'Print',
+                variant: 'outline' as const,
+                icon: <Printer className="w-4 h-4" />,
+                onClick: () => window.print(),
+              },
+              {
+                key: 'download',
+                label: 'Download',
+                variant: 'outline' as const,
+                icon: <FileDown className="w-4 h-4" />,
+                onClick: () => downloadPdfFile(paperSize),
+              },
+              {
+                key: 'whatsapp',
+                label: 'WhatsApp',
+                variant: 'outline' as const,
+                icon: <MessageCircle className="w-4 h-4 text-emerald-600" />,
+                onClick: () => {
+                  setWaErr('');
+                  setWaStatus('');
+                  setWaModal(true);
+                },
+              },
+              {
+                key: 'duplicate',
+                label: 'Duplicate',
+                variant: 'outline' as const,
+                icon: <Copy className="w-4 h-4" />,
+                onClick: () => navigate(`/sales/new?duplicate=${inv._id}`),
+              },
+              ...(inv.status !== 'CANCELLED'
+                ? [
+                    {
+                      key: 'cancel',
+                      label: 'Cancel',
+                      variant: 'danger' as const,
+                      icon: <XCircle className="w-4 h-4" />,
+                      onClick: () => setCancelModal(true),
+                    },
+                  ]
+                : []),
+            ].map((act) => (
+              <div key={act.key} className="relative group">
+                <Button
+                  variant={act.variant}
+                  size="sm"
+                  aria-label={act.label}
+                  title={act.label}
+                  onClick={act.onClick}
+                  className="w-9 h-9 !p-0 justify-center"
+                >
+                  {act.icon}
+                </Button>
+                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 -bottom-7 z-30 px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-medium whitespace-nowrap shadow">
+                  {act.label}
+                </span>
+              </div>
+            ))}
           </div>
         }
       />

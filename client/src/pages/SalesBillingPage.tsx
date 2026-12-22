@@ -2805,8 +2805,6 @@ export const InvoiceDetailPage: React.FC = () => {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [waModal, setWaModal] = useState(false);
   const [waPhone, setWaPhone] = useState('');
-  const [waResult, setWaResult] = useState('');
-  const [waStatus, setWaStatus] = useState('');
   const [waErr, setWaErr] = useState('');
   const cachedPdfRef = useRef<{ key: string; file: File; blob: Blob } | null>(null);
   const [pdfCacheKey, setPdfCacheKey] = useState('');
@@ -3006,7 +3004,6 @@ export const InvoiceDetailPage: React.FC = () => {
 
   const handleWhatsAppClick = async () => {
     setWaErr('');
-    setWaStatus('');
     if (canNativeSharePdfFile() && cachedPdfRef.current?.key === pdfReqQuery) {
       const status = await sharePdfFileDirectly(cachedPdfRef.current.file);
       if (status === 'shared' || status === 'cancelled') return;
@@ -3023,7 +3020,7 @@ export const InvoiceDetailPage: React.FC = () => {
         cachedPdfRef.current = { key: pdfReqQuery, file, blob };
         setPdfCacheKey(pdfReqQuery);
       } catch {
-        setWaErr('Could not prepare PDF automatically. Please download PDF directly.');
+        setWaErr('Could not prepare PDF. Try again.');
       } finally {
         setPreparingPdf(false);
       }
@@ -3033,7 +3030,6 @@ export const InvoiceDetailPage: React.FC = () => {
   const waMut = useMutation({
     mutationFn: async () => {
       setWaErr('');
-      setWaStatus('');
       const { data } = await api.post(`/sales/${id}/whatsapp`, {
         phone: waPhone,
         size: paperSize,
@@ -3057,9 +3053,8 @@ export const InvoiceDetailPage: React.FC = () => {
       return data;
     },
     onSuccess: async (res) => {
-      setWaResult(res.whatsappUrl || '');
       if (res.mode === 'CLOUD_API') {
-        setWaStatus(`PDF (${res.fileName}) sent directly via WhatsApp Business API!`);
+        setWaModal(false);
         return;
       }
 
@@ -3074,17 +3069,13 @@ export const InvoiceDetailPage: React.FC = () => {
         }
 
         triggerPdfDownload(pdfBlob, fileName);
-
-        if (res.whatsappUrl) {
-          window.open(res.whatsappUrl, '_blank');
-        }
-        setWaStatus(
-          `Downloaded ${fileName} and opened WhatsApp chat (no extra text). Attach ${fileName} in the chat to send.`,
-        );
       } catch {
-        if (res.whatsappUrl) window.open(res.whatsappUrl, '_blank');
-        setWaStatus('Opened WhatsApp chat. Use Download to save the PDF file.');
+        // ignore download error if chat still opens
       }
+      if (res.whatsappUrl) {
+        window.open(res.whatsappUrl, '_blank');
+      }
+      setWaModal(false);
     },
     onError: (err: any) => {
       setWaErr(err?.response?.data?.message || 'Failed to prepare WhatsApp PDF');
@@ -3497,69 +3488,43 @@ export const InvoiceDetailPage: React.FC = () => {
         </form>
       </Modal>
 
-      <Modal open={waModal} onClose={() => setWaModal(false)} title="Send Invoice PDF via WhatsApp" maxWidth="max-w-md">
+      <Modal open={waModal} onClose={() => setWaModal(false)} title="Send PDF via WhatsApp" maxWidth="max-w-md">
         <div className="space-y-3">
-          {canNativeSharePdfFile() && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 space-y-2">
-              <p className="text-xs text-emerald-900">
-                Share <strong>{inv.invoiceNumber}.pdf</strong> directly to WhatsApp (PDF only, no extra text).
-              </p>
-              <Button
-                className="w-full"
-                disabled={preparingPdf || pdfCacheKey !== pdfReqQuery || !cachedPdfRef.current}
-                onClick={async () => {
-                  if (!cachedPdfRef.current) return;
-                  const status = await sharePdfFileDirectly(cachedPdfRef.current.file);
-                  if (status === 'shared') {
-                    setWaModal(false);
-                  } else if (status === 'unsupported') {
-                    setWaErr('Direct file share unavailable on this browser. Use WhatsApp Chat below.');
-                  }
-                }}
-              >
-                {preparingPdf || pdfCacheKey !== pdfReqQuery
-                  ? 'Preparing PDF...'
-                  : 'Share PDF Directly to WhatsApp'}
-              </Button>
-            </div>
-          )}
-          <p className="text-xs text-slate-500">
-            Downloads <strong>{inv.invoiceNumber}.pdf</strong> and opens WhatsApp chat cleanly without extra text.
-          </p>
-          <InputField
-            label="WhatsApp Mobile Number (leave blank to use customer's saved phone)"
-            placeholder="e.g. 9876543210"
-            value={waPhone}
-            onChange={(e) => setWaPhone(e.target.value)}
-          />
-          {waErr && <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{waErr}</div>}
-          {waStatus && (
-            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
-              <p>{waStatus}</p>
-              <div className="flex flex-wrap gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => downloadPdfFile(paperSize)}
-                  className="font-semibold underline cursor-pointer"
-                >
-                  Download PDF
-                </button>
-                {waResult && (
-                  <a href={waResult} target="_blank" rel="noreferrer" className="font-semibold underline">
-                    Open WhatsApp Chat
-                  </a>
-                )}
+          {canNativeSharePdfFile() ? (
+            <Button
+              className="w-full"
+              disabled={preparingPdf || pdfCacheKey !== pdfReqQuery || !cachedPdfRef.current}
+              onClick={async () => {
+                if (!cachedPdfRef.current) return;
+                const status = await sharePdfFileDirectly(cachedPdfRef.current.file);
+                if (status === 'shared') {
+                  setWaModal(false);
+                } else if (status === 'unsupported') {
+                  setWaErr('Direct file share unavailable. Enter number below.');
+                }
+              }}
+            >
+              {preparingPdf || pdfCacheKey !== pdfReqQuery ? 'Preparing PDF...' : `Send ${inv.invoiceNumber}.pdf`}
+            </Button>
+          ) : (
+            <>
+              <InputField
+                label="WhatsApp Mobile Number"
+                placeholder="Leave blank to use customer's saved phone"
+                value={waPhone}
+                onChange={(e) => setWaPhone(e.target.value)}
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setWaModal(false)}>
+                  Cancel
+                </Button>
+                <Button disabled={waMut.isPending} onClick={() => waMut.mutate()}>
+                  {waMut.isPending ? 'Sending...' : 'Send PDF'}
+                </Button>
               </div>
-            </div>
+            </>
           )}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setWaModal(false)}>
-              Close
-            </Button>
-            <Button disabled={waMut.isPending} onClick={() => waMut.mutate()}>
-              {waMut.isPending ? 'Preparing PDF...' : 'Download & Open WhatsApp'}
-            </Button>
-          </div>
+          {waErr && <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{waErr}</div>}
         </div>
       </Modal>
 

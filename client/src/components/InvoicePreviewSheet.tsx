@@ -157,16 +157,17 @@ export const BillStyleSelector: React.FC<{
   onChangeStyle: (style: BillTemplateStyle) => void;
   onChangeColor: (color: BillThemeColor) => void;
   compact?: boolean;
-}> = ({ templateStyle, themeColor, onChangeStyle, onChangeColor, compact = false }) => {
+  sidebar?: boolean;
+}> = ({ templateStyle, themeColor, onChangeStyle, onChangeColor, compact = false, sidebar = false }) => {
   const palette = getBillColorPalette(themeColor);
   return (
     <div className={`space-y-3 ${compact ? 'text-xs' : 'text-xs'}`}>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+      <div className={`flex flex-col gap-2.5 ${sidebar ? '' : 'sm:flex-row sm:items-center sm:justify-between'}`}>
         <div className="flex items-center gap-1.5 font-bold text-slate-700 uppercase tracking-wider text-[11px]">
           <Sparkles className="w-3.5 h-3.5" style={{ color: palette.primary }} />
           Bill Style ({BILL_STYLES.length} Designs)
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <span className="inline-flex items-center gap-1 font-bold text-slate-700 uppercase tracking-wider text-[11px]">
             <Palette className="w-3.5 h-3.5" style={{ color: palette.primary }} />
             Color:
@@ -185,14 +186,14 @@ export const BillStyleSelector: React.FC<{
                 style={active ? { borderColor: c.primary, boxShadow: `0 0 0 2px ${c.tint}` } : undefined}
               >
                 <span className="w-3 h-3 rounded-full shrink-0 border border-black/10" style={{ backgroundColor: c.primary }} />
-                <span className="hidden sm:inline">{c.label}</span>
+                <span className={sidebar ? 'inline' : 'hidden sm:inline'}>{c.label}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+      <div className={`grid grid-cols-2 gap-2 ${sidebar ? '' : 'sm:grid-cols-5'}`}>
         {BILL_STYLES.map((st) => {
           const active = st.id === templateStyle;
           return (

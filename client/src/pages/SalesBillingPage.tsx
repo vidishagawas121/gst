@@ -221,9 +221,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
             Array.isArray(d.paymentSplits) && d.paymentSplits.length > 0
               ? d.paymentSplits
               : [
-                  { mode: 'CASH', amount: 0, referenceNo: '' },
-                  { mode: 'UPI', amount: 0, referenceNo: '' },
-                ],
+                { mode: 'CASH', amount: 0, referenceNo: '' },
+                { mode: 'UPI', amount: 0, referenceNo: '' },
+              ],
         });
         setItems(d.items || []);
         if (d.salesman || d.dcNo || d.consigneeName || d.consigneeGstin || d.consigneeAddress) {
@@ -617,12 +617,12 @@ export const SalesInvoiceFormPage: React.FC = () => {
       const isSplitMode = header.paymentMode === 'SPLIT';
       const cleanedSplits = isSplitMode
         ? (header.paymentSplits || [])
-            .filter((s: any) => Number(s.amount) > 0)
-            .map((s: any) => ({
-              mode: s.mode,
-              amount: Number(s.amount),
-              referenceNo: (s.referenceNo || '').trim(),
-            }))
+          .filter((s: any) => Number(s.amount) > 0)
+          .map((s: any) => ({
+            mode: s.mode,
+            amount: Number(s.amount),
+            referenceNo: (s.referenceNo || '').trim(),
+          }))
         : [];
       const grandEst = Number(calcPreview?.grandTotal || 0);
       if (isSplitMode && cleanedSplits.reduce((sum: number, s: any) => sum + s.amount, 0) > grandEst + 0.01 && grandEst > 0) {
@@ -652,30 +652,30 @@ export const SalesInvoiceFormPage: React.FC = () => {
         status,
         printConfig: isNonGstBill
           ? {
-              showGst: Boolean(header.showGstInPrint),
-              showHsn: Boolean(header.showGstInPrint) && previewToggles.showHsn,
-              showSize: previewToggles.showSize,
-              showConsignee: previewToggles.showConsignee && Boolean(header.consigneeName),
-              showBank: Boolean(header.showGstInPrint) && previewToggles.showBank,
-              showCompany: previewToggles.showCompany && hasNonGstHeaderContent,
-              showQr: previewToggles.showQr && Boolean(previewUpiId),
-              templateStyle,
-              themeColor,
-              customCompanyName: nonGstHeader.companyName,
-              customCompanyAddress: nonGstHeader.companyAddress,
-              customLogo: nonGstHeader.logoUrl || null,
-            }
+            showGst: Boolean(header.showGstInPrint),
+            showHsn: Boolean(header.showGstInPrint) && previewToggles.showHsn,
+            showSize: previewToggles.showSize,
+            showConsignee: previewToggles.showConsignee && Boolean(header.consigneeName),
+            showBank: Boolean(header.showGstInPrint) && previewToggles.showBank,
+            showCompany: previewToggles.showCompany && hasNonGstHeaderContent,
+            showQr: previewToggles.showQr && Boolean(previewUpiId),
+            templateStyle,
+            themeColor,
+            customCompanyName: nonGstHeader.companyName,
+            customCompanyAddress: nonGstHeader.companyAddress,
+            customLogo: nonGstHeader.logoUrl || null,
+          }
           : {
-              showGst: Boolean(header.showGstInPrint),
-              showHsn: Boolean(header.showGstInPrint) && previewToggles.showHsn,
-              showSize: previewToggles.showSize,
-              showConsignee: previewToggles.showConsignee && Boolean(header.consigneeName),
-              showBank: Boolean(header.showGstInPrint) && previewToggles.showBank,
-              showCompany: previewToggles.showCompany,
-              showQr: previewToggles.showQr && Boolean(previewUpiId),
-              templateStyle,
-              themeColor,
-            },
+            showGst: Boolean(header.showGstInPrint),
+            showHsn: Boolean(header.showGstInPrint) && previewToggles.showHsn,
+            showSize: previewToggles.showSize,
+            showConsignee: previewToggles.showConsignee && Boolean(header.consigneeName),
+            showBank: Boolean(header.showGstInPrint) && previewToggles.showBank,
+            showCompany: previewToggles.showCompany,
+            showQr: previewToggles.showQr && Boolean(previewUpiId),
+            templateStyle,
+            themeColor,
+          },
         ...(isNonGstBill ? { rememberNonGstHeader } : {}),
       };
       if (editId) return api.put(`/sales/${editId}`, payload);
@@ -872,7 +872,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
       showCompany: isGstBill
         ? previewToggles.showCompany
         : previewToggles.showCompany &&
-          Boolean(nonGstHeader.companyName.trim() || nonGstHeader.companyAddress.trim() || nonGstHeader.logoUrl),
+        Boolean(nonGstHeader.companyName.trim() || nonGstHeader.companyAddress.trim() || nonGstHeader.logoUrl),
       showQr: previewToggles.showQr && Boolean(previewUpiId),
       templateStyle,
       themeColor,
@@ -1827,11 +1827,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           key={pm.value}
                           type="button"
                           onClick={() => setHeader({ ...header, paymentMode: pm.value })}
-                          className={`px-2.5 py-1 rounded-md font-semibold border transition cursor-pointer ${
-                            active
-                              ? 'bg-[#0f2942] text-white border-[#0f2942]'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
-                          }`}
+                          className={`px-2.5 py-1 rounded-md font-semibold border transition cursor-pointer ${active
+                            ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
+                            }`}
                         >
                           {pm.label}
                         </button>
@@ -2345,18 +2344,16 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setPreviewPaper('A4')}
-                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
-                    previewPaper === 'A4' ? 'bg-[#0f2942] text-white' : 'text-slate-600'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${previewPaper === 'A4' ? 'bg-[#0f2942] text-white' : 'text-slate-600'
+                    }`}
                 >
                   A4 Size
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewPaper('A5')}
-                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
-                    previewPaper === 'A5' ? 'bg-[#0f2942] text-white' : 'text-slate-600'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${previewPaper === 'A5' ? 'bg-[#0f2942] text-white' : 'text-slate-600'
+                    }`}
                 >
                   A5 Compact
                 </button>
@@ -3163,14 +3160,14 @@ export const InvoiceDetailPage: React.FC = () => {
               },
               ...(inv.status !== 'CANCELLED'
                 ? [
-                    {
-                      key: 'cancel',
-                      label: 'Cancel',
-                      variant: 'danger' as const,
-                      icon: <XCircle className="w-4 h-4" />,
-                      onClick: () => setCancelModal(true),
-                    },
-                  ]
+                  {
+                    key: 'cancel',
+                    label: 'Cancel',
+                    variant: 'danger' as const,
+                    icon: <XCircle className="w-4 h-4" />,
+                    onClick: () => setCancelModal(true),
+                  },
+                ]
                 : []),
             ].map((act) => (
               <div key={act.key} className="relative group">
@@ -3193,7 +3190,39 @@ export const InvoiceDetailPage: React.FC = () => {
         }
       />
 
-      {/* Tally-style F12 Print Configuration Bar */}
+      {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
+      <InvoicePreviewSheet
+        inv={inv}
+        company={company}
+        printCfg={printCfg}
+        paperSize={paperSize}
+        displayCompanyName={displayCompanyName}
+        displayCompanyAddress={displayCompanyAddress}
+        effectiveLogo={effectiveLogo}
+        qrDataUrl={qrDataUrl}
+        effectiveUpiId={effectiveUpiId}
+        qrPayableAmount={qrPayableAmount}
+        upiUri={upiUri}
+        editableHeader={{
+          onChangeName: (val) =>
+            updatePrintCfg((c) => ({
+              ...c,
+              customCompanyName: val,
+              showCompany: val.trim() ? true : c.showCompany,
+            })),
+          onChangeAddress: (val) =>
+            updatePrintCfg((c) => ({
+              ...c,
+              customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+              customCompanyAddress: val,
+              showCompany: val.trim() ? true : c.showCompany,
+            })),
+          onClickLogo: () => logoInputRef.current?.click(),
+          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+        }}
+      />
+
+      {/* Tally-style F12 Print Configuration & Bill Styles (at the end) */}
       <Card className="no-print p-3 bg-slate-50 flex flex-wrap items-center gap-4 text-xs">
         <div className="flex items-center gap-2">
           <span className="font-bold text-slate-700 uppercase tracking-wider">Tally Print Configuration:</span>
@@ -3402,38 +3431,6 @@ export const InvoiceDetailPage: React.FC = () => {
           />
         </div>
       </Card>
-
-      {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
-      <InvoicePreviewSheet
-        inv={inv}
-        company={company}
-        printCfg={printCfg}
-        paperSize={paperSize}
-        displayCompanyName={displayCompanyName}
-        displayCompanyAddress={displayCompanyAddress}
-        effectiveLogo={effectiveLogo}
-        qrDataUrl={qrDataUrl}
-        effectiveUpiId={effectiveUpiId}
-        qrPayableAmount={qrPayableAmount}
-        upiUri={upiUri}
-        editableHeader={{
-          onChangeName: (val) =>
-            updatePrintCfg((c) => ({
-              ...c,
-              customCompanyName: val,
-              showCompany: val.trim() ? true : c.showCompany,
-            })),
-          onChangeAddress: (val) =>
-            updatePrintCfg((c) => ({
-              ...c,
-              customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
-              customCompanyAddress: val,
-              showCompany: val.trim() ? true : c.showCompany,
-            })),
-          onClickLogo: () => logoInputRef.current?.click(),
-          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
-        }}
-      />
 
       <Modal open={upiModal} onClose={() => setUpiModal(false)} title="Configure UPI Payment QR Code" maxWidth="max-w-md">
         <form

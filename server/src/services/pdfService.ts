@@ -582,13 +582,20 @@ export async function generateDocumentPdfBuffer(
 
     doc.moveDown(0.5);
 
+    const pdfTaxRates = Array.from(
+      new Set((docData.items || []).map((it) => Number(it.gstPercent || 0)).filter((r) => r > 0)),
+    );
+    const pdfHalfPct = pdfTaxRates.length === 1 ? pdfTaxRates[0] / 2 : null;
+    const pdfCgstLabel = pdfHalfPct !== null ? `CGST (${pdfHalfPct}%)` : 'CGST';
+    const pdfSgstLabel = pdfHalfPct !== null ? `SGST (${pdfHalfPct}%)` : 'SGST';
+
     if (showGst && docData.slabBreakdown && docData.slabBreakdown.length > 0) {
       if (doc.y > doc.page.height - 150) doc.addPage();
       const sCols = [
         { header: 'GST Slab', width: isSmall ? 54 : 74, align: 'left' as const },
         { header: 'Taxable', width: isSmall ? 84 : 120, align: 'right' as const },
-        { header: 'CGST', width: isSmall ? 80 : 112, align: 'right' as const },
-        { header: 'SGST', width: isSmall ? 80 : 112, align: 'right' as const },
+        { header: pdfCgstLabel, width: isSmall ? 80 : 112, align: 'right' as const },
+        { header: pdfSgstLabel, width: isSmall ? 80 : 112, align: 'right' as const },
         { header: 'Total GST', width: 0, align: 'right' as const },
       ];
       const fixedSum = sCols.slice(0, 4).reduce((sum, c) => sum + c.width, 0);
@@ -644,8 +651,8 @@ export async function generateDocumentPdfBuffer(
       const sgstOut = docData.sgstTotal > 0 ? docData.sgstTotal : docData.igstTotal / 2;
       const gstOut = cgstOut + sgstOut;
       addSummaryRow('Taxable Value:', docData.taxableTotal);
-      if (cgstOut > 0) addSummaryRow('CGST:', cgstOut);
-      if (sgstOut > 0) addSummaryRow('SGST:', sgstOut);
+      if (cgstOut > 0) addSummaryRow(`${pdfCgstLabel}:`, cgstOut);
+      if (sgstOut > 0) addSummaryRow(`${pdfSgstLabel}:`, sgstOut);
       if (gstOut > 0) addSummaryRow('Total GST:', gstOut, true);
     } else {
       addSummaryRow('Sub Total:', docData.taxableTotal);

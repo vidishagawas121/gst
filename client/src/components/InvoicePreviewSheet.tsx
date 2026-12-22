@@ -358,6 +358,17 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
   const isAngular = styleKey === 'ANGULAR_PRO';
   const isThermal = paperSize === '80MM' || paperSize === '58MM';
 
+  const taxRates = Array.from(
+    new Set(
+      (inv.items || [])
+        .map((it: any) => Number(it.gstPercent || 0))
+        .filter((r: number) => r > 0),
+    ),
+  ) as number[];
+  const uniformHalfPct = taxRates.length === 1 ? taxRates[0] / 2 : null;
+  const cgstTitle = uniformHalfPct !== null ? `CGST (${uniformHalfPct}%)` : 'CGST';
+  const sgstTitle = uniformHalfPct !== null ? `SGST (${uniformHalfPct}%)` : 'SGST';
+
   const containerWidth = isThermal
     ? paperSize === '58MM'
       ? 'max-w-xs text-xs'
@@ -865,8 +876,8 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                 <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Rate</th>
                 {printCfg.showGst && (
                   <>
-                    <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>CGST</th>
-                    <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>SGST</th>
+                    <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>{cgstTitle}</th>
+                    <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>{sgstTitle}</th>
                   </>
                 )}
                 <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Total</th>
@@ -955,8 +966,8 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   <tr>
                     <th className="border border-slate-200 p-1.5 text-left">GST Slab</th>
                     <th className="border border-slate-200 p-1.5 text-right">Taxable Value</th>
-                    <th className="border border-slate-200 p-1.5 text-right">CGST</th>
-                    <th className="border border-slate-200 p-1.5 text-right">SGST</th>
+                    <th className="border border-slate-200 p-1.5 text-right">{cgstTitle}</th>
+                    <th className="border border-slate-200 p-1.5 text-right">{sgstTitle}</th>
                     <th className="border border-slate-200 p-1.5 text-right">Total GST</th>
                   </tr>
                 </thead>
@@ -1020,13 +1031,13 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   </div>
                   {cgstOut > 0 && (
                     <div className="flex justify-between">
-                      <span>CGST:</span>
+                      <span>{cgstTitle}:</span>
                       <span>{formatINR(cgstOut)}</span>
                     </div>
                   )}
                   {sgstOut > 0 && (
                     <div className="flex justify-between">
-                      <span>SGST:</span>
+                      <span>{sgstTitle}:</span>
                       <span>{formatINR(sgstOut)}</span>
                     </div>
                   )}

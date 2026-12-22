@@ -1526,8 +1526,18 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                   {isGstBill && (
                     <>
                       <th className="py-2 px-2 w-16">GST%</th>
-                      <th className="py-2 px-2 text-right w-20">CGST</th>
-                      <th className="py-2 px-2 text-right w-20">SGST</th>
+                      <th className="py-2 px-2 text-right w-24">
+                        CGST ({(() => {
+                          const rs = Array.from(new Set(items.map((it: any) => Number(it.gstPercent || 0)).filter((r) => r > 0)));
+                          return rs.length === 1 ? rs[0] / 2 : 9;
+                        })()}%)
+                      </th>
+                      <th className="py-2 px-2 text-right w-24">
+                        SGST ({(() => {
+                          const rs = Array.from(new Set(items.map((it: any) => Number(it.gstPercent || 0)).filter((r) => r > 0)));
+                          return rs.length === 1 ? rs[0] / 2 : 9;
+                        })()}%)
+                      </th>
                     </>
                   )}
                   <th className="py-2 px-2 text-right w-24">Total</th>
@@ -1706,8 +1716,18 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                       <tr>
                         <th className="py-1 pr-2">Slab</th>
                         <th className="py-1 px-2 text-right">Taxable</th>
-                        <th className="py-1 px-2 text-right">CGST</th>
-                        <th className="py-1 px-2 text-right">SGST</th>
+                        <th className="py-1 px-2 text-right">
+                          CGST ({(() => {
+                            const rs = Array.from(new Set(items.map((it: any) => Number(it.gstPercent || 0)).filter((r) => r > 0)));
+                            return rs.length === 1 ? rs[0] / 2 : 9;
+                          })()}%)
+                        </th>
+                        <th className="py-1 px-2 text-right">
+                          SGST ({(() => {
+                            const rs = Array.from(new Set(items.map((it: any) => Number(it.gstPercent || 0)).filter((r) => r > 0)));
+                            return rs.length === 1 ? rs[0] / 2 : 9;
+                          })()}%)
+                        </th>
                         <th className="py-1 pl-2 text-right">Total GST</th>
                       </tr>
                     </thead>
@@ -1749,11 +1769,21 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                       <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-600">CGST:</span>
+                      <span className="text-slate-600">
+                        CGST ({(() => {
+                          const rs = Array.from(new Set(items.map((it: any) => Number(it.gstPercent || 0)).filter((r) => r > 0)));
+                          return rs.length === 1 ? rs[0] / 2 : 9;
+                        })()}%):
+                      </span>
                       <span className="font-medium">{formatINR(calcPreview?.cgstTotal)}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-600">SGST:</span>
+                      <span className="text-slate-600">
+                        SGST ({(() => {
+                          const rs = Array.from(new Set(items.map((it: any) => Number(it.gstPercent || 0)).filter((r) => r > 0)));
+                          return rs.length === 1 ? rs[0] / 2 : 9;
+                        })()}%):
+                      </span>
                       <span className="font-medium">{formatINR(calcPreview?.sgstTotal)}</span>
                     </div>
                     <div className="flex justify-between font-semibold text-slate-800">

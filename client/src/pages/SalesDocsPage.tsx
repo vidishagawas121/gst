@@ -39,6 +39,11 @@ import {
   BillThemeColor,
   InvoicePreviewSheet,
 } from '../components/InvoicePreviewSheet';
+import {
+  canNativeSharePdfFile,
+  sharePdfFileDirectly,
+  triggerPdfDownload,
+} from '../utils/sharePdf';
 
 // ================= SALES RETURNS (CREDIT NOTES) =================
 export const SalesReturnsPage: React.FC = () => {
@@ -2012,8 +2017,10 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
   const [waPhone, setWaPhone] = useState('');
   const [waStatus, setWaStatus] = useState('');
   const [waErr, setWaErr] = useState('');
-  const [waPdfUrl, setWaPdfUrl] = useState('');
   const [waResult, setWaResult] = useState('');
+  const cachedPdfRef = useRef<{ key: string; file: File; blob: Blob } | null>(null);
+  const [pdfCacheKey, setPdfCacheKey] = useState('');
+  const [preparingPdf, setPreparingPdf] = useState(false);
 
   const { data: docRecord } = useQuery({
     queryKey: [kind, id],
@@ -2134,14 +2141,60 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
   const downloadPdf = async () => {
     const resp = await api.get(`/sales/${kind}/${id}/pdf?${buildPdfParams()}&download=1`, { responseType: 'blob' });
     const blob = new Blob([resp.data], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${docRecord?.[numField] || singleTitle}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    triggerPdfDownload(blob, `${docRecord?.[numField] || singleTitle}.pdf`);
+  };
+
+  const pdfReqQuery = docRecord ? buildPdfParams() : '';
+
+  useEffect(() => {
+    if (!docRecord || !id || !pdfReqQuery) return;
+    if (cachedPdfRef.current?.key === pdfReqQuery) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        setPreparingPdf(true);
+        const resp = await api.get(`/sales/${kind}/${id}/pdf?${pdfReqQuery}`, { responseType: 'blob' });
+        if (cancelled) return;
+        const fileName = `${String(docRecord?.[numField] || singleTitle).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+        const blob = new Blob([resp.data], { type: 'application/pdf' });
+        const file = new File([blob], fileName, { type: 'application/pdf' });
+        cachedPdfRef.current = { key: pdfReqQuery, file, blob };
+        setPdfCacheKey(pdfReqQuery);
+      } catch {
+        // ignore prefetch failure
+      } finally {
+        if (!cancelled) setPreparingPdf(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [docRecord, kind, id, numField, singleTitle, pdfReqQuery]);
+
+  const handleWhatsAppClick = async () => {
+    setWaErr('');
+    setWaStatus('');
+    if (canNativeSharePdfFile() && cachedPdfRef.current?.key === pdfReqQuery) {
+      const status = await sharePdfFileDirectly(cachedPdfRef.current.file);
+      if (status === 'shared' || status === 'cancelled') return;
+    }
+    setWaModal(true);
+    if (canNativeSharePdfFile() && cachedPdfRef.current?.key !== pdfReqQuery && !preparingPdf && id && docRecord) {
+      setPreparingPdf(true);
+      try {
+        const resp = await api.get(`/sales/${kind}/${id}/pdf?${pdfReqQuery}`, { responseType: 'blob' });
+        const fileName = `${String(docRecord?.[numField] || singleTitle).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+        const blob = new Blob([resp.data], { type: 'application/pdf' });
+        const file = new File([blob], fileName, { type: 'application/pdf' });
+        cachedPdfRef.current = { key: pdfReqQuery, file, blob };
+        setPdfCacheKey(pdfReqQuery);
+      } catch {
+        setWaErr('Could not prepare PDF automatically. Please download PDF directly.');
+      } finally {
+        setPreparingPdf(false);
+      }
+    }
   };
 
   const waMut = useMutation({
@@ -2158,9 +2211,20 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
     },
     onSuccess: async (res) => {
       setWaResult(res.whatsappUrl || '');
-      setWaPdfUrl(res.pdfPath || '');
-      if (res.whatsappUrl) window.open(res.whatsappUrl, '_blank');
-      setWaStatus(`Prepared ${res.fileName} and opened WhatsApp with download link.`);
+      try {
+        const fileName = res.fileName || `${docRecord?.[numField] || singleTitle}.pdf`;
+        let pdfBlob = cachedPdfRef.current?.key === pdfReqQuery ? cachedPdfRef.current.blob : null;
+        if (!pdfBlob) {
+          const resp = await api.get(`/sales/${kind}/${id}/pdf?${buildPdfParams()}`, { responseType: 'blob' });
+          pdfBlob = new Blob([resp.data], { type: 'application/pdf' });
+        }
+        triggerPdfDownload(pdfBlob, fileName);
+        if (res.whatsappUrl) window.open(res.whatsappUrl, '_blank');
+        setWaStatus(`Downloaded ${fileName} and opened WhatsApp chat (no extra text). Attach ${fileName} in the chat to send.`);
+      } catch {
+        if (res.whatsappUrl) window.open(res.whatsappUrl, '_blank');
+        setWaStatus('Opened WhatsApp chat. Use Download to save the PDF.');
+      }
     },
     onError: (err: any) => setWaErr(err?.response?.data?.message || 'Failed to prepare WhatsApp PDF'),
   });
@@ -2219,11 +2283,7 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
                 key: 'whatsapp',
                 label: 'WhatsApp',
                 icon: <MessageCircle className="w-4 h-4 text-emerald-600" />,
-                onClick: () => {
-                  setWaErr('');
-                  setWaStatus('');
-                  setWaModal(true);
-                },
+                onClick: handleWhatsAppClick,
               },
             ].map((act) => (
               <div key={act.key} className="relative group">
@@ -2386,6 +2446,30 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
 
       <Modal open={waModal} onClose={() => setWaModal(false)} title={`Send ${singleTitle} PDF via WhatsApp`} maxWidth="max-w-md">
         <div className="space-y-3">
+          {canNativeSharePdfFile() && (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 space-y-2">
+              <p className="text-xs text-emerald-900">
+                Share <strong>{docRecord[numField]}.pdf</strong> directly to WhatsApp (PDF only, no extra text).
+              </p>
+              <Button
+                className="w-full"
+                disabled={preparingPdf || pdfCacheKey !== pdfReqQuery || !cachedPdfRef.current}
+                onClick={async () => {
+                  if (!cachedPdfRef.current) return;
+                  const status = await sharePdfFileDirectly(cachedPdfRef.current.file);
+                  if (status === 'shared') {
+                    setWaModal(false);
+                  } else if (status === 'unsupported') {
+                    setWaErr('Direct file share unavailable on this browser. Use WhatsApp Chat below.');
+                  }
+                }}
+              >
+                {preparingPdf || pdfCacheKey !== pdfReqQuery
+                  ? 'Preparing PDF...'
+                  : 'Share PDF Directly to WhatsApp'}
+              </Button>
+            </div>
+          )}
           <InputField
             label="WhatsApp Mobile Number (leave blank for customer's saved phone)"
             placeholder="e.g. 9876543210"
@@ -2397,15 +2481,17 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
             <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
               <p>{waStatus}</p>
               <div className="flex gap-3">
-                {waPdfUrl && <a href={waPdfUrl} target="_blank" rel="noreferrer" className="underline font-semibold">Open PDF</a>}
-                {waResult && <a href={waResult} target="_blank" rel="noreferrer" className="underline font-semibold">Open WhatsApp</a>}
+                <button type="button" onClick={downloadPdf} className="underline font-semibold cursor-pointer">
+                  Download PDF
+                </button>
+                {waResult && <a href={waResult} target="_blank" rel="noreferrer" className="underline font-semibold">Open WhatsApp Chat</a>}
               </div>
             </div>
           )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setWaModal(false)}>Close</Button>
             <Button disabled={waMut.isPending} onClick={() => waMut.mutate()}>
-              {waMut.isPending ? 'Preparing...' : 'Send via WhatsApp'}
+              {waMut.isPending ? 'Preparing...' : 'Download & Open WhatsApp'}
             </Button>
           </div>
         </div>

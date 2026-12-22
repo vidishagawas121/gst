@@ -1378,7 +1378,7 @@ router.post(
     if (!phone) throw new AppError('Customer WhatsApp/phone number is required', 400);
     if (phone.length === 10) phone = `91${phone}`;
 
-    const { pdfBuffer, size, showGst, showCompany, customCompanyName } = await buildInvoicePdfForRequest(
+    const { pdfBuffer, size } = await buildInvoicePdfForRequest(
       inv,
       company,
       (req.body || {}) as Record<string, unknown>,
@@ -1398,12 +1398,7 @@ router.post(
     const origin = fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl;
     const publicPdfUrl = `${origin}/api/sales/${inv._id}/pdf?share=${encodeURIComponent(shareToken)}&size=${size}`;
 
-    const sellerLabel = showCompany ? customCompanyName || company?.name || '' : '';
-    const docLabel = showGst ? 'Tax Invoice' : 'Bill / Memo';
-    const fromClause = sellerLabel ? ` from ${sellerLabel}` : '';
-    const message = `Hello ${inv.customerName}, your ${docLabel} ${inv.invoiceNumber} dated ${new Date(
-      inv.invoiceDate,
-    ).toLocaleDateString('en-IN')} for INR ${inv.grandTotal.toFixed(2)}${fromClause} is ready. Balance due: INR ${inv.balanceAmount.toFixed(2)}.\n\nDownload Invoice PDF: ${publicPdfUrl}`;
+    const message = '';
 
     const fileName = `${inv.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
     try {
@@ -1446,7 +1441,7 @@ router.post(
               messaging_product: 'whatsapp',
               to: phone,
               type: 'document',
-              document: { id: mediaJson.id, filename: fileName, caption: message },
+              document: { id: mediaJson.id, filename: fileName },
             }),
           });
           if (!sendResp.ok) {
@@ -1500,7 +1495,7 @@ router.post(
       }
     }
 
-    const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+    const waUrl = `https://wa.me/${phone}`;
     await NotificationLog.create({
       companyId: req.companyId,
       channel: 'WHATSAPP_LINK',
@@ -1508,7 +1503,7 @@ router.post(
       recipientPhone: phone,
       documentType: 'SALES_INVOICE',
       documentNo: inv.invoiceNumber,
-      messagePreview: `[PDF: ${fileName}] ${message}`,
+      messagePreview: `[PDF ONLY: ${fileName}]`,
       status: 'LINK_GENERATED',
       createdBy: req.user?.userId,
     });
@@ -1894,7 +1889,7 @@ router.post(
     const docDate = docKind === 'quotations' ? docRecord.quotationDate : docRecord.estimateDate;
     const docTitle = docKind === 'quotations' ? 'Quotation' : 'Estimate';
     const pseudoInv = { ...docRecord, invoiceNumber: docNumber, invoiceDate: docDate, paymentMode: docTitle.toUpperCase() };
-    const { size, showCompany, customCompanyName } = await buildInvoicePdfForRequest(pseudoInv, company, {
+    const { size } = await buildInvoicePdfForRequest(pseudoInv, company, {
       ...((req.body || {}) as Record<string, unknown>),
       docTitle,
     });
@@ -1908,23 +1903,14 @@ router.post(
     const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
     const origin = fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl;
     const publicPdfUrl = `${origin}/api/sales/${docKind}/${docRecord._id}/pdf?share=${encodeURIComponent(shareToken)}&size=${size}`;
-    const sellerLabel = showCompany ? customCompanyName || company?.name || '' : '';
-    const message = [
-      `Hello *${docRecord.customerName}*,`,
-      ``,
-      `Please find your ${docTitle} *${docNumber}*${sellerLabel ? ` from *${sellerLabel}*` : ''}:`,
-      `Total Amount: ₹${Number(docRecord.grandTotal || 0).toFixed(2)}`,
-      ``,
-      `Download PDF (${size}): ${publicPdfUrl}`,
-    ].join('\n');
 
     res.json({
       success: true,
       mode: 'WHATSAPP_LINK',
       fileName: `${docNumber}.pdf`,
       pdfPath: publicPdfUrl,
-      whatsappUrl: `https://wa.me/${phone}?text=${encodeURIComponent(message)}`,
-      message,
+      whatsappUrl: `https://wa.me/${phone}`,
+      message: '',
     });
   }),
 );

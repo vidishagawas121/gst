@@ -14,6 +14,11 @@ import {
   BillThemeColor,
   InvoicePreviewSheet,
 } from '../components/InvoicePreviewSheet';
+import {
+  canNativeSharePdfFile,
+  sharePdfFileDirectly,
+  triggerPdfDownload,
+} from '../utils/sharePdf';
 
 // ================= SALES INVOICE FORM (frmBill rebuild) =================
 export const SalesInvoiceFormPage: React.FC = () => {
@@ -2803,7 +2808,9 @@ export const InvoiceDetailPage: React.FC = () => {
   const [waResult, setWaResult] = useState('');
   const [waStatus, setWaStatus] = useState('');
   const [waErr, setWaErr] = useState('');
-  const [waPdfUrl, setWaPdfUrl] = useState('');
+  const cachedPdfRef = useRef<{ key: string; file: File; blob: Blob } | null>(null);
+  const [pdfCacheKey, setPdfCacheKey] = useState('');
+  const [preparingPdf, setPreparingPdf] = useState(false);
   const [cancelModal, setCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
@@ -2924,17 +2931,6 @@ export const InvoiceDetailPage: React.FC = () => {
     return qs.toString();
   };
 
-  const triggerBlobDownload = (blob: Blob, fileName: string) => {
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-  };
-
   const flushPrintConfig = async () => {
     if (!id || !dirtyPrintRef.current) return;
     setPrintSaveState('saving');
@@ -2976,7 +2972,62 @@ export const InvoiceDetailPage: React.FC = () => {
       responseType: 'blob',
     });
     const pdfBlob = new Blob([resp.data], { type: 'application/pdf' });
-    triggerBlobDownload(pdfBlob, `${inv?.invoiceNumber || 'invoice'}.pdf`);
+    triggerPdfDownload(pdfBlob, `${inv?.invoiceNumber || 'invoice'}.pdf`);
+  };
+
+  const pdfReqQuery = inv ? buildPdfParams(paperSize, false) : '';
+
+  useEffect(() => {
+    if (!inv || !id || !pdfReqQuery) return;
+    if (cachedPdfRef.current?.key === pdfReqQuery) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        setPreparingPdf(true);
+        await flushPrintConfig();
+        const resp = await api.get(`/sales/${id}/pdf?${pdfReqQuery}`, { responseType: 'blob' });
+        if (cancelled) return;
+        const fileName = `${(inv.invoiceNumber || 'invoice').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+        const blob = new Blob([resp.data], { type: 'application/pdf' });
+        const file = new File([blob], fileName, { type: 'application/pdf' });
+        cachedPdfRef.current = { key: pdfReqQuery, file, blob };
+        setPdfCacheKey(pdfReqQuery);
+      } catch {
+        // ignore prefetch failure
+      } finally {
+        if (!cancelled) setPreparingPdf(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [inv, id, pdfReqQuery]);
+
+  const handleWhatsAppClick = async () => {
+    setWaErr('');
+    setWaStatus('');
+    if (canNativeSharePdfFile() && cachedPdfRef.current?.key === pdfReqQuery) {
+      const status = await sharePdfFileDirectly(cachedPdfRef.current.file);
+      if (status === 'shared' || status === 'cancelled') return;
+    }
+    setWaModal(true);
+    if (canNativeSharePdfFile() && cachedPdfRef.current?.key !== pdfReqQuery && !preparingPdf && id && inv) {
+      setPreparingPdf(true);
+      try {
+        await flushPrintConfig();
+        const resp = await api.get(`/sales/${id}/pdf?${pdfReqQuery}`, { responseType: 'blob' });
+        const fileName = `${(inv.invoiceNumber || 'invoice').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+        const blob = new Blob([resp.data], { type: 'application/pdf' });
+        const file = new File([blob], fileName, { type: 'application/pdf' });
+        cachedPdfRef.current = { key: pdfReqQuery, file, blob };
+        setPdfCacheKey(pdfReqQuery);
+      } catch {
+        setWaErr('Could not prepare PDF automatically. Please download PDF directly.');
+      } finally {
+        setPreparingPdf(false);
+      }
+    }
   };
 
   const waMut = useMutation({
@@ -3007,54 +3058,32 @@ export const InvoiceDetailPage: React.FC = () => {
     },
     onSuccess: async (res) => {
       setWaResult(res.whatsappUrl || '');
-      setWaPdfUrl(res.pdfPath || '');
       if (res.mode === 'CLOUD_API') {
         setWaStatus(`PDF (${res.fileName}) sent directly via WhatsApp Business API!`);
         return;
       }
 
       try {
-        const pdfResp = await api.get(`/sales/${id}/pdf?${buildPdfParams(paperSize, false)}`, {
-          responseType: 'blob',
-        });
         const fileName = res.fileName || `${inv?.invoiceNumber || 'invoice'}.pdf`;
-        const pdfBlob = new Blob([pdfResp.data], { type: 'application/pdf' });
-        const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
-
-        const nav = navigator as Navigator & {
-          canShare?: (data: ShareData) => boolean;
-          share?: (data: ShareData) => Promise<void>;
-        };
-
-        if (nav.canShare && nav.share && nav.canShare({ files: [pdfFile] })) {
-          try {
-            await nav.share({
-              files: [pdfFile],
-              title: fileName,
-              text: res.message,
-            });
-            setWaStatus(`Shared ${fileName} via system share sheet.`);
-            return;
-          } catch (shareErr: any) {
-            if (shareErr?.name === 'AbortError') {
-              setWaStatus('Share cancelled. You can retry or open WhatsApp below.');
-              return;
-            }
-          }
+        let pdfBlob = cachedPdfRef.current?.key === pdfReqQuery ? cachedPdfRef.current.blob : null;
+        if (!pdfBlob) {
+          const pdfResp = await api.get(`/sales/${id}/pdf?${buildPdfParams(paperSize, false)}`, {
+            responseType: 'blob',
+          });
+          pdfBlob = new Blob([pdfResp.data], { type: 'application/pdf' });
         }
 
-        // Auto-download the PDF file and open WhatsApp chat (with direct PDF link inside message)
-        triggerBlobDownload(pdfBlob, fileName);
+        triggerPdfDownload(pdfBlob, fileName);
 
         if (res.whatsappUrl) {
           window.open(res.whatsappUrl, '_blank');
         }
         setWaStatus(
-          `Downloaded ${fileName} to your device and opened WhatsApp with a direct PDF download link in the message (you can also drag/attach ${fileName} directly into the chat).`,
+          `Downloaded ${fileName} and opened WhatsApp chat (no extra text). Attach ${fileName} in the chat to send.`,
         );
       } catch {
         if (res.whatsappUrl) window.open(res.whatsappUrl, '_blank');
-        setWaStatus('Opened WhatsApp link. Use PDF button to download the file.');
+        setWaStatus('Opened WhatsApp chat. Use Download to save the PDF file.');
       }
     },
     onError: (err: any) => {
@@ -3150,11 +3179,7 @@ export const InvoiceDetailPage: React.FC = () => {
                 label: 'WhatsApp',
                 variant: 'outline' as const,
                 icon: <MessageCircle className="w-4 h-4 text-emerald-600" />,
-                onClick: () => {
-                  setWaErr('');
-                  setWaStatus('');
-                  setWaModal(true);
-                },
+                onClick: handleWhatsAppClick,
               },
               {
                 key: 'duplicate',
@@ -3474,8 +3499,32 @@ export const InvoiceDetailPage: React.FC = () => {
 
       <Modal open={waModal} onClose={() => setWaModal(false)} title="Send Invoice PDF via WhatsApp" maxWidth="max-w-md">
         <div className="space-y-3">
+          {canNativeSharePdfFile() && (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 space-y-2">
+              <p className="text-xs text-emerald-900">
+                Share <strong>{inv.invoiceNumber}.pdf</strong> directly to WhatsApp (PDF only, no extra text).
+              </p>
+              <Button
+                className="w-full"
+                disabled={preparingPdf || pdfCacheKey !== pdfReqQuery || !cachedPdfRef.current}
+                onClick={async () => {
+                  if (!cachedPdfRef.current) return;
+                  const status = await sharePdfFileDirectly(cachedPdfRef.current.file);
+                  if (status === 'shared') {
+                    setWaModal(false);
+                  } else if (status === 'unsupported') {
+                    setWaErr('Direct file share unavailable on this browser. Use WhatsApp Chat below.');
+                  }
+                }}
+              >
+                {preparingPdf || pdfCacheKey !== pdfReqQuery
+                  ? 'Preparing PDF...'
+                  : 'Share PDF Directly to WhatsApp'}
+              </Button>
+            </div>
+          )}
           <p className="text-xs text-slate-500">
-            Generates <strong>{inv.invoiceNumber}.pdf</strong> ({paperSize}) using your current Print Configuration and shares it via WhatsApp.
+            Downloads <strong>{inv.invoiceNumber}.pdf</strong> and opens WhatsApp chat cleanly without extra text.
           </p>
           <InputField
             label="WhatsApp Mobile Number (leave blank to use customer's saved phone)"
@@ -3495,11 +3544,6 @@ export const InvoiceDetailPage: React.FC = () => {
                 >
                   Download PDF
                 </button>
-                {waPdfUrl && (
-                  <a href={waPdfUrl} target="_blank" rel="noreferrer" className="font-semibold underline">
-                    Open PDF Link
-                  </a>
-                )}
                 {waResult && (
                   <a href={waResult} target="_blank" rel="noreferrer" className="font-semibold underline">
                     Open WhatsApp Chat
@@ -3513,7 +3557,7 @@ export const InvoiceDetailPage: React.FC = () => {
               Close
             </Button>
             <Button disabled={waMut.isPending} onClick={() => waMut.mutate()}>
-              {waMut.isPending ? 'Preparing PDF...' : 'Send PDF via WhatsApp'}
+              {waMut.isPending ? 'Preparing PDF...' : 'Download & Open WhatsApp'}
             </Button>
           </div>
         </div>

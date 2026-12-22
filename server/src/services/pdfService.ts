@@ -500,19 +500,19 @@ export async function generateDocumentPdfBuffer(
     if (showSize) {
       baseCols.push({
         header: 'Size/SqM',
-        width: isSmall ? 36 : 50,
+        width: isSmall ? 64 : 88,
         align: 'right',
         val: (it) => (it.sqMtr > 0 ? `${it.sizeA}x${it.sizeB} (${it.sqMtr})` : it.unit || 'nos'),
       });
     }
     baseCols.push(
-      { header: 'Qty', width: isSmall ? 34 : 46, align: 'right', val: (it) => String(it.quantity) },
-      { header: 'Rate', width: isSmall ? 46 : 56, align: 'right', val: (it) => it.rate.toFixed(2) },
+      { header: 'Qty', width: isSmall ? 28 : 38, align: 'right', val: (it) => String(it.quantity) },
+      { header: 'Rate', width: isSmall ? 44 : 54, align: 'right', val: (it) => it.rate.toFixed(2) },
     );
     if (showGst) {
-      baseCols.push({ header: 'GST%', width: isSmall ? 28 : 40, align: 'right', val: (it) => `${it.gstPercent}%` });
+      baseCols.push({ header: 'GST%', width: isSmall ? 26 : 36, align: 'right', val: (it) => `${it.gstPercent}%` });
     }
-    baseCols.push({ header: 'Total', width: isSmall ? 52 : 75, align: 'right', val: (it) => it.totalAmount.toFixed(2) });
+    baseCols.push({ header: 'Total', width: isSmall ? 48 : 68, align: 'right', val: (it) => it.totalAmount.toFixed(2) });
 
     const usedWithoutDesc = baseCols.reduce((s, c, i) => (i === 1 ? s : s + c.width), 0);
     baseCols[1].width = Math.max(80, pageW - usedWithoutDesc);
@@ -550,24 +550,33 @@ export async function generateDocumentPdfBuffer(
 
     doc.font('Helvetica').fontSize(isSmall ? 6.5 : 8);
     docData.items.forEach((item, idx) => {
-      if (doc.y > doc.page.height - 130) {
+      const cellTexts = baseCols.map((c) => c.val(item, idx));
+      const minRowTextH = isSmall ? 10 : 11;
+      const maxTextH = Math.max(
+        minRowTextH,
+        ...baseCols.map((c, colIdx) => doc.heightOfString(cellTexts[colIdx], { width: c.width - 4 })),
+      );
+      const rowH = Math.ceil(maxTextH) + (isSmall ? 5 : 6);
+
+      if (doc.y + rowH > doc.page.height - 130) {
         doc.addPage();
         drawTableHeader();
+        doc.font('Helvetica').fontSize(isSmall ? 6.5 : 8);
       }
       const rowY = doc.y;
       if (styleKey === 'COMPACT' && idx % 2 === 1) {
-        doc.rect(left, rowY - 2, pageW, isSmall ? 14 : 16).fill(palette.soft);
+        doc.rect(left, rowY - 2, pageW, rowH).fill(palette.soft);
       }
       doc.fillColor('#0f172a');
       let x = left + 2;
-      baseCols.forEach((c) => {
-        doc.text(c.val(item, idx), x, rowY, {
+      baseCols.forEach((c, colIdx) => {
+        doc.text(cellTexts[colIdx], x, rowY, {
           width: c.width - 4,
           align: c.align,
         });
         x += c.width;
       });
-      doc.y = rowY + (isSmall ? 14 : 16);
+      doc.y = rowY + rowH;
       doc.moveTo(left, doc.y - 2).lineTo(left + pageW, doc.y - 2).strokeColor(palette.border).lineWidth(0.5).stroke();
     });
 

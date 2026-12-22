@@ -3183,22 +3183,21 @@ export const InvoiceDetailPage: React.FC = () => {
               {
                 key: 'print',
                 label: 'Print',
-                variant: 'outline' as const,
-                icon: <Printer className="w-4 h-4" />,
+                tileClass: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white shadow-xs',
+                icon: <Printer className="w-5 h-5" />,
                 onClick: () => window.print(),
               },
               {
                 key: 'download',
                 label: 'Download',
-                variant: 'outline' as const,
-                icon: <FileDown className="w-4 h-4" />,
+                tileClass: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white shadow-xs',
+                icon: <FileDown className="w-5 h-5" />,
                 onClick: () => downloadPdfFile(paperSize),
               },
               {
                 key: 'whatsapp',
                 label: 'WhatsApp',
-                variant: 'ghost' as const,
-                extraClass: '!border-0 !bg-transparent hover:brightness-95',
+                tileClass: 'bg-transparent shadow-xs',
                 icon: <WhatsAppIcon className="w-9 h-9" />,
                 onClick: handleWhatsAppClick,
               },
@@ -3207,9 +3206,8 @@ export const InvoiceDetailPage: React.FC = () => {
                   {
                     key: 'edit',
                     label: 'Edit',
-                    variant: 'outline' as const,
-                    extraClass: '',
-                    icon: <Pencil className="w-4 h-4 text-sky-600" />,
+                    tileClass: 'bg-gradient-to-b from-amber-400 to-orange-500 text-white shadow-xs',
+                    icon: <Pencil className="w-5 h-5" />,
                     onClick: () => navigate(`/sales/new?edit=${inv._id}`),
                   },
                 ]
@@ -3217,9 +3215,8 @@ export const InvoiceDetailPage: React.FC = () => {
               {
                 key: 'duplicate',
                 label: 'Duplicate',
-                variant: 'outline' as const,
-                extraClass: '',
-                icon: <Copy className="w-4 h-4" />,
+                tileClass: 'bg-gradient-to-b from-indigo-500 to-purple-600 text-white shadow-xs',
+                icon: <Copy className="w-5 h-5" />,
                 onClick: () => navigate(`/sales/new?duplicate=${inv._id}`),
               },
               ...(inv.status !== 'CANCELLED'
@@ -3227,24 +3224,22 @@ export const InvoiceDetailPage: React.FC = () => {
                   {
                     key: 'cancel',
                     label: 'Cancel',
-                    variant: 'danger' as const,
-                    extraClass: '',
-                    icon: <XCircle className="w-4 h-4" />,
+                    tileClass: 'bg-gradient-to-b from-rose-500 to-red-600 text-white shadow-xs',
+                    icon: <XCircle className="w-5 h-5" />,
                     onClick: () => setCancelModal(true),
                   },
                 ]
                 : []),
-            ].map((act: any) => (
+            ].map((act) => (
               <div key={act.key} className="relative group">
-                <Button
-                  variant={act.variant}
-                  size="sm"
+                <button
+                  type="button"
                   aria-label={act.label}
                   onClick={act.onClick}
-                  className={`w-9 h-9 !p-0 justify-center ${act.extraClass || ''}`}
+                  className={`w-9 h-9 rounded-[9px] inline-flex items-center justify-center transition hover:brightness-95 active:scale-95 cursor-pointer ${act.tileClass}`}
                 >
                   {act.icon}
-                </Button>
+                </button>
                 <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 -bottom-7 z-30 px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-medium whitespace-nowrap shadow">
                   {act.label}
                 </span>

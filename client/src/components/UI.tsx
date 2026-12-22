@@ -6,7 +6,7 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 export const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => {
   const gradId = useId();
   return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+    <svg viewBox="0 0 48 48" className={`${className} block shrink-0`} aria-hidden="true">
       <defs>
         <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stopColor="#60FC7C" />

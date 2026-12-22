@@ -2310,27 +2310,37 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { key: 'print', label: 'Print', extraClass: '', icon: <Printer className="w-4 h-4" />, onClick: () => window.print() },
-              { key: 'download', label: 'Download', extraClass: '', icon: <FileDown className="w-4 h-4" />, onClick: downloadPdf },
+              {
+                key: 'print',
+                label: 'Print',
+                tileClass: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white shadow-xs',
+                icon: <Printer className="w-5 h-5" />,
+                onClick: () => window.print(),
+              },
+              {
+                key: 'download',
+                label: 'Download',
+                tileClass: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white shadow-xs',
+                icon: <FileDown className="w-5 h-5" />,
+                onClick: downloadPdf,
+              },
               {
                 key: 'whatsapp',
                 label: 'WhatsApp',
-                variant: 'ghost' as const,
-                extraClass: '!border-0 !bg-transparent hover:brightness-95',
+                tileClass: 'bg-transparent shadow-xs',
                 icon: <WhatsAppIcon className="w-9 h-9" />,
                 onClick: handleWhatsAppClick,
               },
-            ].map((act: any) => (
+            ].map((act) => (
               <div key={act.key} className="relative group">
-                <Button
-                  variant={act.variant || 'outline'}
-                  size="sm"
+                <button
+                  type="button"
                   aria-label={act.label}
                   onClick={act.onClick}
-                  className={`w-9 h-9 !p-0 justify-center ${act.extraClass || ''}`}
+                  className={`w-9 h-9 rounded-[9px] inline-flex items-center justify-center transition hover:brightness-95 active:scale-95 cursor-pointer ${act.tileClass}`}
                 >
                   {act.icon}
-                </Button>
+                </button>
                 <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 -bottom-7 z-30 px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-medium whitespace-nowrap shadow">
                   {act.label}
                 </span>

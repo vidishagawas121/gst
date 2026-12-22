@@ -50,16 +50,17 @@ describe('GST & Plywood Calculation Unit Tests', () => {
     expect(Number.isInteger(res.grandTotal)).toBe(true);
   });
 
-  it('calculates inter-state IGST when place of supply differs', () => {
+  it('splits GST equally into CGST + SGST even when state codes differ', () => {
     const res = calculateInvoiceTotals({
       companyStateCode: '27',
       placeOfSupplyStateCode: '29',
       items: [{ productName: 'Laminate', unit: 'nos', quantity: 10, rate: 1000, gstPercent: 18 }],
     });
-    expect(res.supplyType).toBe('INTER_STATE');
-    expect(res.igstTotal).toBe(1800);
-    expect(res.cgstTotal).toBe(0);
-    expect(res.sgstTotal).toBe(0);
+    expect(res.supplyType).toBe('INTRA_STATE');
+    expect(res.igstTotal).toBe(0);
+    expect(res.cgstTotal).toBe(900);
+    expect(res.sgstTotal).toBe(900);
+    expect(res.taxTotal).toBe(1800);
     expect(res.grandTotal).toBe(11800);
   });
 

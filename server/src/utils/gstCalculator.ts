@@ -107,10 +107,8 @@ export function calculateSqMtr(sizeA = 0, sizeB = 0, quantity = 0): number {
 }
 
 export function calculateInvoiceTotals(input: InvoiceCalculationInput): InvoiceCalculationResult {
-  const companyCode = (input.companyStateCode || '27').trim();
-  const posCode = (input.placeOfSupplyStateCode || companyCode).trim();
-  const supplyType: 'INTRA_STATE' | 'INTER_STATE' =
-    posCode && companyCode && posCode !== companyCode ? 'INTER_STATE' : 'INTRA_STATE';
+  // Always split GST equally into CGST + SGST (e.g. 9% CGST + 9% SGST = 18% Total GST)
+  const supplyType: 'INTRA_STATE' | 'INTER_STATE' = 'INTRA_STATE';
 
   let grossTotalPaise = 0;
   let itemDiscountTotalPaise = 0;
@@ -149,23 +147,13 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): InvoiceC
     const taxablePaise = Math.max(0, afterDis1Paise - dis2Paise);
     const gstPct = Number(item.gstPercent) || 0;
 
-    let cgstPct = 0;
-    let sgstPct = 0;
-    let igstPct = 0;
-    let cgstPaise = 0;
-    let sgstPaise = 0;
-    let igstPaise = 0;
-
-    if (supplyType === 'INTER_STATE') {
-      igstPct = gstPct;
-      igstPaise = Math.round((taxablePaise * gstPct) / 100);
-    } else {
-      cgstPct = round2(gstPct / 2);
-      sgstPct = round2(gstPct / 2);
-      const totalLineTaxPaise = Math.round((taxablePaise * gstPct) / 100);
-      cgstPaise = Math.floor(totalLineTaxPaise / 2);
-      sgstPaise = totalLineTaxPaise - cgstPaise;
-    }
+    const cgstPct = round2(gstPct / 2);
+    const sgstPct = round2(gstPct / 2);
+    const igstPct = 0;
+    const totalLineTaxPaise = Math.round((taxablePaise * gstPct) / 100);
+    const cgstPaise = Math.floor(totalLineTaxPaise / 2);
+    const sgstPaise = totalLineTaxPaise - cgstPaise;
+    const igstPaise = 0;
 
     const taxPaise = cgstPaise + sgstPaise + igstPaise;
     const totalPaise = taxablePaise + taxPaise;

@@ -241,12 +241,8 @@ export async function generateDocumentPdfBuffer(
         doc.font('Helvetica-Bold').fontSize(7).text(`${it.productName}`, { width: w });
         const metaParts = [`${it.quantity} x ${it.rate.toFixed(2)}`];
         if (showGst) {
-          if (docData.igstTotal > 0 && docData.cgstTotal === 0) {
-            metaParts.push(`IGST ${it.igstPercent ?? it.gstPercent}%`);
-          } else {
-            const half = it.cgstPercent ?? Number(it.gstPercent || 0) / 2;
-            metaParts.push(`CGST ${half}% + SGST ${half}%`);
-          }
+          const half = it.cgstPercent ?? Number(it.gstPercent || 0) / 2;
+          metaParts.push(`CGST ${half}% + SGST ${half}% (GST ${it.gstPercent}%)`);
         }
         doc.font('Helvetica').fontSize(7).text(`${metaParts.join(' | ')}   = ${it.totalAmount.toFixed(2)}`, { width: w, align: 'right' });
       });
@@ -254,9 +250,12 @@ export async function generateDocumentPdfBuffer(
       doc.text('-'.repeat(paperSize === '58MM' ? 30 : 42));
       if (showGst) {
         doc.fontSize(7).text(`Taxable: INR ${docData.taxableTotal.toFixed(2)}`, { width: w, align: 'right' });
-        if (docData.cgstTotal > 0) doc.text(`CGST: INR ${docData.cgstTotal.toFixed(2)}`, { width: w, align: 'right' });
-        if (docData.sgstTotal > 0) doc.text(`SGST: INR ${docData.sgstTotal.toFixed(2)}`, { width: w, align: 'right' });
-        if (docData.igstTotal > 0) doc.text(`IGST: INR ${docData.igstTotal.toFixed(2)}`, { width: w, align: 'right' });
+        const halfCgst = docData.cgstTotal > 0 ? docData.cgstTotal : docData.igstTotal / 2;
+        const halfSgst = docData.sgstTotal > 0 ? docData.sgstTotal : docData.igstTotal / 2;
+        if (halfCgst > 0) doc.text(`CGST: INR ${halfCgst.toFixed(2)}`, { width: w, align: 'right' });
+        if (halfSgst > 0) doc.text(`SGST: INR ${halfSgst.toFixed(2)}`, { width: w, align: 'right' });
+        const totalTax = halfCgst + halfSgst;
+        if (totalTax > 0) doc.text(`Total GST: INR ${totalTax.toFixed(2)}`, { width: w, align: 'right' });
       }
       doc.font('Helvetica-Bold').fontSize(9).text(`TOTAL: INR ${docData.grandTotal.toFixed(2)}`, { width: w, align: 'right' });
       if (docData.paymentSplits && docData.paymentSplits.length > 0) {
@@ -577,15 +576,14 @@ export async function generateDocumentPdfBuffer(
     if (showGst && docData.slabBreakdown && docData.slabBreakdown.length > 0) {
       if (doc.y > doc.page.height - 150) doc.addPage();
       const sCols = [
-        { header: 'GST Slab', width: isSmall ? 46 : 62, align: 'left' as const },
-        { header: 'Taxable', width: isSmall ? 70 : 100, align: 'right' as const },
-        { header: 'CGST', width: isSmall ? 64 : 92, align: 'right' as const },
-        { header: 'SGST', width: isSmall ? 64 : 92, align: 'right' as const },
-        { header: 'IGST', width: isSmall ? 56 : 80, align: 'right' as const },
-        { header: 'Total Tax', width: 0, align: 'right' as const },
+        { header: 'GST Slab', width: isSmall ? 54 : 74, align: 'left' as const },
+        { header: 'Taxable', width: isSmall ? 84 : 120, align: 'right' as const },
+        { header: 'CGST (50%)', width: isSmall ? 80 : 112, align: 'right' as const },
+        { header: 'SGST (50%)', width: isSmall ? 80 : 112, align: 'right' as const },
+        { header: 'Total GST', width: 0, align: 'right' as const },
       ];
-      const fixedSum = sCols.slice(0, 5).reduce((sum, c) => sum + c.width, 0);
-      sCols[5].width = Math.max(58, pageW - fixedSum);
+      const fixedSum = sCols.slice(0, 4).reduce((sum, c) => sum + c.width, 0);
+      sCols[4].width = Math.max(66, pageW - fixedSum);
 
       const slabHdrY = doc.y;
       doc.rect(left, slabHdrY, pageW, 14).fill('#f1f5f9');
@@ -600,12 +598,13 @@ export async function generateDocumentPdfBuffer(
       doc.font('Helvetica').fontSize(isSmall ? 6.5 : 7.5).fillColor('#0f172a');
       docData.slabBreakdown.forEach((s) => {
         const sy = doc.y;
+        const cgstAmt = s.cgstAmount > 0 ? s.cgstAmount : s.igstAmount / 2;
+        const sgstAmt = s.sgstAmount > 0 ? s.sgstAmount : s.igstAmount / 2;
         const vals = [
           `${s.gstPercent}%`,
           s.taxableValue.toFixed(2),
-          s.cgstAmount.toFixed(2),
-          s.sgstAmount.toFixed(2),
-          s.igstAmount.toFixed(2),
+          cgstAmt.toFixed(2),
+          sgstAmt.toFixed(2),
           s.taxAmount.toFixed(2),
         ];
         let xPos = left + 2;
@@ -632,10 +631,13 @@ export async function generateDocumentPdfBuffer(
     };
 
     if (showGst) {
+      const cgstOut = docData.cgstTotal > 0 ? docData.cgstTotal : docData.igstTotal / 2;
+      const sgstOut = docData.sgstTotal > 0 ? docData.sgstTotal : docData.igstTotal / 2;
+      const gstOut = cgstOut + sgstOut;
       addSummaryRow('Taxable Value:', docData.taxableTotal);
-      if (docData.cgstTotal > 0) addSummaryRow('CGST:', docData.cgstTotal);
-      if (docData.sgstTotal > 0) addSummaryRow('SGST:', docData.sgstTotal);
-      if (docData.igstTotal > 0) addSummaryRow('IGST:', docData.igstTotal);
+      if (cgstOut > 0) addSummaryRow('CGST:', cgstOut);
+      if (sgstOut > 0) addSummaryRow('SGST:', sgstOut);
+      if (gstOut > 0) addSummaryRow('Total GST:', gstOut, true);
     } else {
       addSummaryRow('Sub Total:', docData.taxableTotal);
     }

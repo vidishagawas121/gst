@@ -19,7 +19,7 @@ import {
 export const SalesInvoiceFormPage: React.FC = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { activeCompany, industryProfile, updateCompanyNonGstHeader } = useAuth();
+  const { activeCompany, industryProfile, updateCompanyNonGstHeader, updateCompanyUpi } = useAuth();
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('edit');
   const duplicateId = searchParams.get('duplicate');
@@ -125,6 +125,20 @@ export const SalesInvoiceFormPage: React.FC = () => {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPaper, setPreviewPaper] = useState<'A4' | 'A5'>('A4');
   const [previewQrUrl, setPreviewQrUrl] = useState('');
+  const [previewToggles, setPreviewToggles] = useState({
+    showHsn: true,
+    showSize: true,
+    showConsignee: true,
+    showBank: true,
+    showCompany: true,
+    showQr: true,
+  });
+  const [previewUpiDraft, setPreviewUpiDraft] = useState({
+    upiId: activeCompany?.upiId || '',
+    upiName: activeCompany?.upiName || '',
+  });
+  const [previewUpiErr, setPreviewUpiErr] = useState('');
+  const [previewUpiSaving, setPreviewUpiSaving] = useState(false);
   const [templateStyle, setTemplateStyle] = useState<BillTemplateStyle>(
     () => (localStorage.getItem('erp_bill_style') as BillTemplateStyle) || 'CLASSIC',
   );
@@ -639,11 +653,12 @@ export const SalesInvoiceFormPage: React.FC = () => {
         printConfig: isNonGstBill
           ? {
               showGst: Boolean(header.showGstInPrint),
-              showHsn: Boolean(header.showGstInPrint),
-              showSize: true,
-              showConsignee: Boolean(header.consigneeName),
-              showBank: Boolean(header.showGstInPrint),
-              showCompany: hasNonGstHeaderContent,
+              showHsn: Boolean(header.showGstInPrint) && previewToggles.showHsn,
+              showSize: previewToggles.showSize,
+              showConsignee: previewToggles.showConsignee && Boolean(header.consigneeName),
+              showBank: Boolean(header.showGstInPrint) && previewToggles.showBank,
+              showCompany: previewToggles.showCompany && hasNonGstHeaderContent,
+              showQr: previewToggles.showQr && Boolean(previewUpiId),
               templateStyle,
               themeColor,
               customCompanyName: nonGstHeader.companyName,
@@ -652,12 +667,12 @@ export const SalesInvoiceFormPage: React.FC = () => {
             }
           : {
               showGst: Boolean(header.showGstInPrint),
-              showHsn: Boolean(header.showGstInPrint),
-              showSize: true,
-              showConsignee: Boolean(header.consigneeName),
-              showBank: Boolean(header.showGstInPrint),
-              showCompany: true,
-              showQr: Boolean(activeCompany?.upiId),
+              showHsn: Boolean(header.showGstInPrint) && previewToggles.showHsn,
+              showSize: previewToggles.showSize,
+              showConsignee: previewToggles.showConsignee && Boolean(header.consigneeName),
+              showBank: Boolean(header.showGstInPrint) && previewToggles.showBank,
+              showCompany: previewToggles.showCompany,
+              showQr: previewToggles.showQr && Boolean(previewUpiId),
               templateStyle,
               themeColor,
             },
@@ -701,7 +716,44 @@ export const SalesInvoiceFormPage: React.FC = () => {
     localStorage.setItem('erp_bill_color', nextColor);
   };
 
-  const previewUpiId = (activeCompany?.upiId || '').replace(/\s+/g, '').trim();
+  useEffect(() => {
+    setPreviewUpiDraft({
+      upiId: activeCompany?.upiId || '',
+      upiName: activeCompany?.upiName || '',
+    });
+  }, [activeCompany?._id, activeCompany?.upiId, activeCompany?.upiName]);
+
+  const previewUpiId = (previewUpiDraft.upiId || activeCompany?.upiId || '').replace(/\s+/g, '').trim();
+  const handleSavePreviewUpi = async () => {
+    setPreviewUpiErr('');
+    const cleaned = previewUpiDraft.upiId.replace(/\s+/g, '').trim();
+    if (cleaned && !/^[\w.\-_]{2,}@[a-zA-Z0-9.\-]{2,}$/.test(cleaned)) {
+      setPreviewUpiErr('Enter a valid UPI ID (e.g. yourshop@okaxis or 9876543210@ybl).');
+      return;
+    }
+    setPreviewUpiSaving(true);
+    try {
+      const res = await api.put('/companies/active/upi', {
+        upiId: cleaned,
+        upiName: previewUpiDraft.upiName.trim(),
+      });
+      if (activeCompany?._id) {
+        updateCompanyUpi(
+          activeCompany._id,
+          res.data?.data?.upiId || cleaned,
+          res.data?.data?.upiName || previewUpiDraft.upiName.trim(),
+        );
+      }
+      qc.invalidateQueries({ queryKey: ['companies'] });
+      if (cleaned) {
+        setPreviewToggles((t) => ({ ...t, showQr: true }));
+      }
+    } catch (err: any) {
+      setPreviewUpiErr(err?.response?.data?.message || err?.message || 'Failed to save UPI ID');
+    } finally {
+      setPreviewUpiSaving(false);
+    }
+  };
   const previewPayableAmt = useMemo(() => {
     const grand = Number(calcPreview?.grandTotal || 0);
     const paidNow =
@@ -813,21 +865,22 @@ export const SalesInvoiceFormPage: React.FC = () => {
   const previewPrintCfg: BillPrintConfigState = useMemo(
     () => ({
       showGst: Boolean(header.showGstInPrint),
-      showHsn: Boolean(header.showGstInPrint),
-      showSize: true,
-      showConsignee: Boolean(header.consigneeName),
-      showBank: Boolean(header.showGstInPrint),
+      showHsn: Boolean(header.showGstInPrint) && previewToggles.showHsn,
+      showSize: previewToggles.showSize,
+      showConsignee: previewToggles.showConsignee,
+      showBank: Boolean(header.showGstInPrint) && previewToggles.showBank,
       showCompany: isGstBill
-        ? true
-        : Boolean(nonGstHeader.companyName.trim() || nonGstHeader.companyAddress.trim() || nonGstHeader.logoUrl),
-      showQr: Boolean(previewUpiId),
+        ? previewToggles.showCompany
+        : previewToggles.showCompany &&
+          Boolean(nonGstHeader.companyName.trim() || nonGstHeader.companyAddress.trim() || nonGstHeader.logoUrl),
+      showQr: previewToggles.showQr && Boolean(previewUpiId),
       templateStyle,
       themeColor,
       customCompanyName: isGstBill ? null : nonGstHeader.companyName,
       customCompanyAddress: isGstBill ? null : nonGstHeader.companyAddress,
       customLogo: isGstBill ? null : nonGstHeader.logoUrl || null,
     }),
-    [header, isGstBill, nonGstHeader, previewUpiId, templateStyle, themeColor],
+    [header, isGstBill, nonGstHeader, previewUpiId, templateStyle, themeColor, previewToggles],
   );
 
   return (
@@ -2024,19 +2077,24 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 <span>{formatINR(calcPreview?.grandTotal)}</span>
               </div>
               <div className="p-3 bg-slate-50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-                <Button variant="outline" className="w-full sm:w-auto justify-center" disabled={saveMut.isPending} onClick={() => saveMut.mutate('DRAFT')}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto justify-center"
+                  disabled={saveMut.isPending}
+                  onClick={() => saveMut.mutate('DRAFT')}
+                >
                   Save Draft
                 </Button>
                 <Button
                   type="button"
-                  variant="secondary"
                   className="w-full sm:w-auto justify-center"
-                  onClick={() => setPreviewOpen(true)}
+                  onClick={() => {
+                    setErrorMsg('');
+                    setPreviewOpen(true);
+                  }}
                 >
-                  <Eye className="w-4 h-4" /> Preview &amp; Style Bill
-                </Button>
-                <Button className="w-full sm:w-auto justify-center" disabled={saveMut.isPending} onClick={() => saveMut.mutate('FINALIZED')}>
-                  {saveMut.isPending ? 'Generating...' : 'Generate & Save Bill'}
+                  <Eye className="w-4 h-4" /> Preview Bill
                 </Button>
               </div>
             </div>
@@ -2311,6 +2369,100 @@ export const SalesInvoiceFormPage: React.FC = () => {
               onChangeColor={selectBillColor}
               compact
             />
+
+            {/* Print Parameters & UPI ID / QR Bar inside Preview */}
+            <div className="pt-2.5 border-t border-slate-200 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">Show in Bill:</span>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(header.showGstInPrint)}
+                    onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
+                  />
+                  GST (CGST + SGST)
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={previewToggles.showHsn}
+                    onChange={(e) => setPreviewToggles((t) => ({ ...t, showHsn: e.target.checked }))}
+                  />
+                  HSN
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={previewToggles.showSize}
+                    onChange={(e) => setPreviewToggles((t) => ({ ...t, showSize: e.target.checked }))}
+                  />
+                  Size / Sq.Mtr
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={previewToggles.showBank}
+                    onChange={(e) => setPreviewToggles((t) => ({ ...t, showBank: e.target.checked }))}
+                  />
+                  Bank Details
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={previewToggles.showConsignee}
+                    onChange={(e) => setPreviewToggles((t) => ({ ...t, showConsignee: e.target.checked }))}
+                  />
+                  Consignee
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={previewToggles.showCompany}
+                    onChange={(e) => setPreviewToggles((t) => ({ ...t, showCompany: e.target.checked }))}
+                  />
+                  Company Header
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-[#0f2942]">
+                  <input
+                    type="checkbox"
+                    checked={previewToggles.showQr}
+                    onChange={(e) => setPreviewToggles((t) => ({ ...t, showQr: e.target.checked }))}
+                  />
+                  UPI Payment QR
+                </label>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-lg bg-white border border-slate-200">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-700 shrink-0">
+                  <QrCode className="w-4 h-4 text-emerald-600" />
+                  <span>UPI ID for QR:</span>
+                </div>
+                <input
+                  type="text"
+                  placeholder="e.g. yourshop@okaxis or 9876543210@ybl"
+                  value={previewUpiDraft.upiId}
+                  onChange={(e) => setPreviewUpiDraft((d) => ({ ...d, upiId: e.target.value }))}
+                  className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-[#0f2942]"
+                />
+                <input
+                  type="text"
+                  placeholder="Payee Name (optional)"
+                  value={previewUpiDraft.upiName}
+                  onChange={(e) => setPreviewUpiDraft((d) => ({ ...d, upiName: e.target.value }))}
+                  className="sm:w-44 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:border-[#0f2942]"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={previewUpiSaving}
+                  onClick={handleSavePreviewUpi}
+                >
+                  {previewUpiSaving ? 'Saving...' : 'Save UPI ID'}
+                </Button>
+              </div>
+              {previewUpiErr && <p className="text-xs text-red-600">{previewUpiErr}</p>}
+            </div>
           </div>
 
           <div className="bg-slate-100/80 p-2 sm:p-4 rounded-xl border border-slate-200 overflow-x-auto">
@@ -2344,14 +2496,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 disabled={saveMut.isPending}
                 onClick={() => saveMut.mutate('DRAFT')}
               >
-                Save as Draft
+                Save Draft
               </Button>
               <Button
                 type="button"
                 disabled={saveMut.isPending}
                 onClick={() => saveMut.mutate('FINALIZED')}
               >
-                {saveMut.isPending ? 'Generating...' : 'Confirm & Generate Bill'}
+                {saveMut.isPending ? 'Generating...' : 'Generate Bill'}
               </Button>
             </div>
           </div>

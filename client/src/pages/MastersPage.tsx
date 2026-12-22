@@ -297,9 +297,9 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
         }
       />
 
-      <Card className="p-4">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="relative flex-1 max-w-sm">
+      <Card className="p-3 sm:p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
+          <div className="relative w-full sm:flex-1 sm:max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={search}
@@ -311,7 +311,85 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
           <span className="text-xs text-slate-500">Total: {data?.total || 0}</span>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-2.5">
+          {isLoading && <div className="py-6 text-center text-xs text-slate-400">Loading...</div>}
+          {!isLoading && (data?.data || []).length === 0 && (
+            <div className="py-6 text-center text-xs text-slate-400">No {mode} found</div>
+          )}
+          {(data?.data || []).map((row: any) => {
+            const bal = isCust ? row.outstandingBalance : row.outstandingPayable;
+            return (
+              <div key={row._id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 truncate">{row.name}</div>
+                    <div className="text-[11px] text-slate-500 font-mono">
+                      {row.code} · {row.state} ({row.stateCode})
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-[#0f2942]">{formatINR(bal)}</div>
+                    <Badge tone={row.isActive ? 'green' : 'slate'}>{row.isActive ? 'Active' : 'Inactive'}</Badge>
+                  </div>
+                </div>
+                {(row.phone || row.gstin) && (
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/80">
+                    <div>
+                      <span className="text-slate-400">Phone:</span> {row.phone || '-'}
+                    </div>
+                    <div className="truncate font-mono">
+                      <span className="text-slate-400 font-sans">GSTIN:</span> {row.gstin || '-'}
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-slate-200/80">
+                  {isCust && (Number(row.outstandingBalance) || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReminderTarget({
+                          customerId: row._id,
+                          customerName: row.name,
+                          phone: row.whatsappNo || row.phone || '',
+                          amount: row.outstandingBalance,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <MessageCircle className="w-3 h-3" /> Remind
+                    </button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => navigate(`/accounts/${isCust ? 'customer-ledger' : 'supplier-ledger'}?id=${row._id}`)}
+                  >
+                    Ledger
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(row);
+                      setForm(row);
+                      setOpen(true);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  {isCust && row.isActive && (
+                    <Button size="sm" variant="ghost" onClick={() => deleteMut.mutate(row._id)}>
+                      <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase border-y border-slate-200">
               <tr>
@@ -544,9 +622,9 @@ export const ProductMasterPage: React.FC = () => {
         }
       />
 
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div className="relative flex-1 max-w-md">
+      <Card className="p-3 sm:p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
+          <div className="relative w-full sm:flex-1 sm:max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={search}
@@ -563,7 +641,75 @@ export const ProductMasterPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-2.5">
+          {(data?.data || []).length === 0 && (
+            <div className="py-6 text-center text-xs text-slate-400">No products found</div>
+          )}
+          {(data?.data || []).map((p: any) => (
+            <div key={p._id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900">
+                    {p.brand ? `${p.brand} · ` : ''}{p.name}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                    {p.productCode}
+                    {p.hsnCode ? ` · HSN ${p.hsnCode}` : ''}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-bold text-[#0f2942]">{formatINR(p.salesRate)}</div>
+                  <div className="text-[11px] text-slate-500">GST {p.gstPercent}%</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600 pt-1.5 border-t border-slate-200/80">
+                {industryProfile.enableDimensions && (
+                  <div>
+                    <span className="text-slate-400">Size:</span>{' '}
+                    {p.sizeA > 0 && p.sizeB > 0 ? `${p.sizeA} × ${p.sizeB}` : p.dimensionsText || '-'} ({p.unit})
+                  </div>
+                )}
+                <div>
+                  <span className="text-slate-400">Pur. Rate:</span> {formatINR(p.purchaseRate)}
+                </div>
+                {industryProfile.enableBatchExpiry && (
+                  <div>
+                    <span className="text-slate-400">Batch:</span> {p.batchNo || '-'}
+                  </div>
+                )}
+                {industryProfile.trackInventory && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400">Stock:</span>
+                    <Badge tone={p.currentStock <= p.minStockLevel ? 'amber' : 'green'}>{p.currentStock}</Badge>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end pt-1.5 border-t border-slate-200/80">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditing(p);
+                    setSerialText((p.serialNumbers || []).join(', '));
+                    setForm({
+                      ...p,
+                      mfgDate: p.mfgDate ? String(p.mfgDate).slice(0, 10) : '',
+                      expiryDate: p.expiryDate ? String(p.expiryDate).slice(0, 10) : '',
+                    });
+                    setOpen(true);
+                  }}
+                >
+                  Edit
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase border-y border-slate-200">
               <tr>

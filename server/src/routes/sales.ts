@@ -12,7 +12,7 @@ import { Company } from '../models/Company.js';
 import { Customer } from '../models/Customer.js';
 import { Product } from '../models/Product.js';
 import { NotificationLog, Setting } from '../models/SystemModels.js';
-import { Receipt } from '../models/AccountingModels.js';
+import { CustomerLedger, JournalEntry, Receipt } from '../models/AccountingModels.js';
 import { authenticate, requireContext, requirePermission } from '../middleware/auth.js';
 import { runWithTransaction } from '../config/db.js';
 import { getNextSequence } from '../services/counterService.js';
@@ -1019,15 +1019,15 @@ router.post(
   }),
 );
 
-// Update Draft Invoice (finalized invoices cannot be silently modified)
+// Update Draft or Finalized Invoice (atomically reverses prior stock/ledger effects when finalized)
 router.put(
   '/:id',
   requirePermission('sales', 'edit'),
   asyncHandler(async (req, res) => {
     const existing = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId });
     if (!existing) throw new AppError('Invoice not found', 404);
-    if (existing.status !== 'DRAFT') {
-      throw new AppError('Only DRAFT invoices can be edited directly. Use Cancel/Reversal or Credit Note for finalized invoices.', 400);
+    if (existing.status === 'CANCELLED') {
+      throw new AppError('Cancelled invoices cannot be edited directly.', 400);
     }
 
     const body = salesInvoiceZod.parse(req.body);
@@ -1058,6 +1058,57 @@ router.put(
     });
 
     const updateResult = await runWithTransaction(async (session) => {
+      const wasFinalized = existing.status === 'FINALIZED';
+      if (wasFinalized) {
+        let skipStockRestore = false;
+        if (existing.sourceDocType === 'CHALLAN' && existing.sourceDocId) {
+          const ch = await DeliveryChallan.findById(existing.sourceDocId)
+            .session(session || null)
+            .lean();
+          if (ch?.stockDeducted) skipStockRestore = true;
+        }
+        if (!skipStockRestore) {
+          const prevStockItems = (existing.items || []).filter((it: any) => !it.isService);
+          if (prevStockItems.length > 0) {
+            await applyStockChanges({
+              companyId: req.companyId!,
+              financialYearId: req.financialYearId!,
+              items: prevStockItems.map((it: any) => ({
+                productId: it.productId,
+                warehouseId: it.warehouseId,
+                quantity: (Number(it.quantity) || 0) + (Number(it.freeQuantity) || 0),
+                sqMtr: it.sqMtr,
+              })),
+              direction: 'IN',
+              transactionType: 'SALE_CANCEL',
+              referenceType: 'SALES_INVOICE_EDIT',
+              referenceId: existing._id as Types.ObjectId,
+              referenceNo: existing.invoiceNumber,
+              remarks: `Reversal before editing ${existing.invoiceNumber}`,
+              userId: new Types.ObjectId(req.user!.userId),
+              allowNegativeStock: true,
+              session,
+            });
+          }
+        }
+        await CustomerLedger.deleteMany(
+          {
+            companyId: req.companyId!,
+            referenceId: existing._id,
+            referenceType: { $in: ['SALES_INVOICE', 'RECEIPT'] },
+          },
+          session ? { session } : undefined,
+        );
+        await Receipt.deleteMany(
+          { companyId: req.companyId!, salesInvoiceId: existing._id },
+          session ? { session } : undefined,
+        );
+        await JournalEntry.deleteMany(
+          { companyId: req.companyId!, sourceModule: 'SALES_INVOICE', sourceId: existing._id },
+          session ? { session } : undefined,
+        );
+      }
+
       const { normalizedSplits, paidAmount, balanceAmount } = resolvePaidAndSplitsForSave({
         status: body.status,
         paymentMode: body.paymentMode,

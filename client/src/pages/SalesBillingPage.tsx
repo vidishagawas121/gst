@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, MessageCircle, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, MessageCircle, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { buildUpiPaymentUri, formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
@@ -238,6 +238,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
               ],
         });
         setItems(d.items || []);
+        if (editId && Array.isArray(d.items) && d.items.length > 0) {
+          setExpandedItemIdx(d.items.length - 1);
+        }
         if (d.salesman || d.dcNo || d.consigneeName || d.consigneeGstin || d.consigneeAddress) {
           setShowMoreDetails(true);
         }
@@ -698,6 +701,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
         updateCompanyNonGstHeader(activeCompany._id, res.data.nonGstHeader);
       }
       qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+      qc.invalidateQueries({ queryKey: ['sales-invoice'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       navigate(`/sales/${res.data.data._id}`);
     },
@@ -900,7 +904,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-[#0f2942]">
-            {editId ? 'Edit Draft Bill' : isGstBill ? 'Billing · Tax Invoice' : 'Billing · Non-GST Cash Memo'}
+            {editId ? `Edit ${header.invoiceNumber || 'Invoice'}` : isGstBill ? 'Billing · Tax Invoice' : 'Billing · Non-GST Cash Memo'}
           </h1>
           <p className="text-xs text-slate-500">
             Fill the live receipt sheet below directly for your customer
@@ -2945,6 +2949,7 @@ export const InvoiceDetailPage: React.FC = () => {
         updateCompanyNonGstHeader(company._id, data.nonGstHeader);
       }
       qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+      qc.invalidateQueries({ queryKey: ['sales-invoice'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
     } catch {
       setPrintSaveState('idle');
@@ -3176,6 +3181,17 @@ export const InvoiceDetailPage: React.FC = () => {
                 icon: <MessageCircle className="w-4 h-4 text-emerald-600" />,
                 onClick: handleWhatsAppClick,
               },
+              ...(inv.status !== 'CANCELLED'
+                ? [
+                  {
+                    key: 'edit',
+                    label: 'Edit',
+                    variant: 'outline' as const,
+                    icon: <Pencil className="w-4 h-4 text-sky-600" />,
+                    onClick: () => navigate(`/sales/new?edit=${inv._id}`),
+                  },
+                ]
+                : []),
               {
                 key: 'duplicate',
                 label: 'Duplicate',

@@ -3463,21 +3463,6 @@ export const InvoiceDetailPage: React.FC = () => {
             )}
           </div>
         </div>
-        <div className="w-full pt-3 mt-1 border-t border-slate-200">
-          <BillStyleSelector
-            templateStyle={printCfg.templateStyle}
-            themeColor={printCfg.themeColor}
-            onChangeStyle={(style) => {
-              localStorage.setItem('erp_bill_style', style);
-              updatePrintCfg((c) => ({ ...c, templateStyle: style }));
-            }}
-            onChangeColor={(color) => {
-              localStorage.setItem('erp_bill_color', color);
-              updatePrintCfg((c) => ({ ...c, themeColor: color }));
-            }}
-            compact
-          />
-        </div>
       </Card>
 
       {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}

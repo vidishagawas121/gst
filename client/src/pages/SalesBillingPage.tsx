@@ -911,12 +911,12 @@ export const SalesInvoiceFormPage: React.FC = () => {
             Fill the live receipt sheet below directly for your customer
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <div className="inline-flex flex-1 sm:flex-initial rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs">
+        <div className="flex items-stretch gap-2 w-full sm:w-auto">
+          <div className="inline-flex flex-1 sm:flex-initial items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs min-w-0">
             <button
               type="button"
               onClick={() => setHeader((h: any) => ({ ...h, billType: 'GST', showGstInPrint: true }))}
-              className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`flex-1 sm:flex-initial h-full px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md whitespace-nowrap transition cursor-pointer ${isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
             >
               GST Tax Invoice
@@ -924,14 +924,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setHeader((h: any) => ({ ...h, billType: 'NON_GST', showGstInPrint: false }))}
-              className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${!isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`flex-1 sm:flex-initial h-full px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md whitespace-nowrap transition cursor-pointer ${!isGstBill ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
             >
               Non-GST Bill
             </button>
           </div>
-          <Link to="/sales">
-            <Button size="sm" variant="outline">
+          <Link to="/sales" className="shrink-0 flex">
+            <Button size="sm" variant="outline" className="h-full whitespace-nowrap px-2.5 sm:px-3 text-[11px] sm:text-xs">
               Sales History
             </Button>
           </Link>

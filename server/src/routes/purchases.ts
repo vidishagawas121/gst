@@ -104,7 +104,7 @@ router.post(
       companyStateCode: company?.stateCode || '27',
       placeOfSupplyStateCode: body.stateCode || company?.stateCode || '27',
       cartage: body.cartage,
-      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
+      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? false,
     });
 
     const created = await runWithTransaction(async (session) => {

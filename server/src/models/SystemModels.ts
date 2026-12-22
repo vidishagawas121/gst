@@ -126,7 +126,7 @@ const SettingSchema = new Schema<ISetting>(
     companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true, unique: true },
     invoiceSettings: {
       prefix: { type: String, default: 'INV' },
-      autoRoundOff: { type: Boolean, default: true },
+      autoRoundOff: { type: Boolean, default: false },
       defaultTerms: { type: String, default: 'Goods once sold will not be taken back. Subject to local jurisdiction.' },
       showBankDetails: { type: Boolean, default: true },
       showConsigneeByDefault: { type: Boolean, default: false },

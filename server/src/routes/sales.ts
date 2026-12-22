@@ -656,7 +656,7 @@ router.post(
       headerDiscountAmount: Number(req.body.headerDiscountAmount) || 0,
       cartage: Number(req.body.cartage) || 0,
       advance: Number(req.body.advance) || 0,
-      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
+      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? false,
     });
     res.json({
       success: true,
@@ -857,7 +857,7 @@ router.post(
       headerDiscountAmount: body.headerDiscountAmount,
       cartage: body.cartage,
       advance: body.advance,
-      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
+      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? false,
     });
 
     const resolvedPrintConfig = resolveNonGstPrintConfigForSave({
@@ -1046,7 +1046,7 @@ router.put(
       headerDiscountAmount: body.headerDiscountAmount,
       cartage: body.cartage,
       advance: body.advance,
-      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? true,
+      autoRoundOff: setting?.invoiceSettings?.autoRoundOff ?? false,
     });
 
     const resolvedPrintConfig = resolveNonGstPrintConfigForSave({

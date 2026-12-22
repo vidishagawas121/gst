@@ -2076,10 +2076,12 @@ export const SalesInvoiceFormPage: React.FC = () => {
                     <span className="font-medium">{formatINR(calcPreview?.taxableTotal)}</span>
                   </div>
                 )}
-                <div className="flex justify-between">
-                  <span className="text-slate-600">Round Off:</span>
-                  <span>{formatINR(calcPreview?.roundOff)}</span>
-                </div>
+                {Number(calcPreview?.roundOff || 0) !== 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Round Off:</span>
+                    <span>{formatINR(calcPreview?.roundOff)}</span>
+                  </div>
+                )}
               </div>
               <div className="bg-[#0f2942] text-white px-3.5 py-2.5 flex justify-between items-center text-base font-bold">
                 <span>Grand Total</span>

@@ -209,7 +209,7 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): InvoiceC
   const taxTotalPaise = cgstTotalPaise + sgstTotalPaise + igstTotalPaise;
   const preRoundPaise = Math.max(0, taxableTotalPaise - headerDiscountPaise + taxTotalPaise + cartagePaise);
 
-  const shouldRound = input.autoRoundOff !== false;
+  const shouldRound = input.autoRoundOff === true;
   const roundedPaise = shouldRound ? Math.round(preRoundPaise / 100) * 100 : preRoundPaise;
   const roundOffPaise = roundedPaise - preRoundPaise;
   const advancePaise = toPaise(input.advance || 0);

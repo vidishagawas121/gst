@@ -3177,8 +3177,9 @@ export const InvoiceDetailPage: React.FC = () => {
               {
                 key: 'whatsapp',
                 label: 'WhatsApp',
-                variant: 'outline' as const,
-                icon: <WhatsAppIcon className="w-6 h-6" />,
+                variant: 'ghost' as const,
+                extraClass: '!border-0 !bg-transparent hover:brightness-95',
+                icon: <WhatsAppIcon className="w-9 h-9" />,
                 onClick: handleWhatsAppClick,
               },
               ...(inv.status !== 'CANCELLED'
@@ -3187,6 +3188,7 @@ export const InvoiceDetailPage: React.FC = () => {
                     key: 'edit',
                     label: 'Edit',
                     variant: 'outline' as const,
+                    extraClass: '',
                     icon: <Pencil className="w-4 h-4 text-sky-600" />,
                     onClick: () => navigate(`/sales/new?edit=${inv._id}`),
                   },
@@ -3196,6 +3198,7 @@ export const InvoiceDetailPage: React.FC = () => {
                 key: 'duplicate',
                 label: 'Duplicate',
                 variant: 'outline' as const,
+                extraClass: '',
                 icon: <Copy className="w-4 h-4" />,
                 onClick: () => navigate(`/sales/new?duplicate=${inv._id}`),
               },
@@ -3205,20 +3208,20 @@ export const InvoiceDetailPage: React.FC = () => {
                     key: 'cancel',
                     label: 'Cancel',
                     variant: 'danger' as const,
+                    extraClass: '',
                     icon: <XCircle className="w-4 h-4" />,
                     onClick: () => setCancelModal(true),
                   },
                 ]
                 : []),
-            ].map((act) => (
+            ].map((act: any) => (
               <div key={act.key} className="relative group">
                 <Button
                   variant={act.variant}
                   size="sm"
                   aria-label={act.label}
-                  title={act.label}
                   onClick={act.onClick}
-                  className="w-9 h-9 !p-0 justify-center"
+                  className={`w-9 h-9 !p-0 justify-center ${act.extraClass || ''}`}
                 >
                   {act.icon}
                 </Button>

@@ -2275,23 +2275,24 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { key: 'print', label: 'Print', icon: <Printer className="w-4 h-4" />, onClick: () => window.print() },
-              { key: 'download', label: 'Download', icon: <FileDown className="w-4 h-4" />, onClick: downloadPdf },
+              { key: 'print', label: 'Print', extraClass: '', icon: <Printer className="w-4 h-4" />, onClick: () => window.print() },
+              { key: 'download', label: 'Download', extraClass: '', icon: <FileDown className="w-4 h-4" />, onClick: downloadPdf },
               {
                 key: 'whatsapp',
                 label: 'WhatsApp',
-                icon: <WhatsAppIcon className="w-6 h-6" />,
+                variant: 'ghost' as const,
+                extraClass: '!border-0 !bg-transparent hover:brightness-95',
+                icon: <WhatsAppIcon className="w-9 h-9" />,
                 onClick: handleWhatsAppClick,
               },
-            ].map((act) => (
+            ].map((act: any) => (
               <div key={act.key} className="relative group">
                 <Button
-                  variant="outline"
+                  variant={act.variant || 'outline'}
                   size="sm"
                   aria-label={act.label}
-                  title={act.label}
                   onClick={act.onClick}
-                  className="w-9 h-9 !p-0 justify-center"
+                  className={`w-9 h-9 !p-0 justify-center ${act.extraClass || ''}`}
                 >
                   {act.icon}
                 </Button>

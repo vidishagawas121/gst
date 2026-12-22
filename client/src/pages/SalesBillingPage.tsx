@@ -2483,13 +2483,19 @@ export const SalesInvoiceFormPage: React.FC = () => {
           )}
 
           <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-2 pt-2 border-t border-slate-200">
-            <Button type="button" variant="outline" onClick={() => setPreviewOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto justify-center"
+              onClick={() => setPreviewOpen(false)}
+            >
               Back to Edit
             </Button>
-            <div className="flex flex-col-reverse sm:flex-row gap-2">
+            <div className="grid grid-cols-2 sm:flex gap-2 w-full sm:w-auto">
               <Button
                 type="button"
                 variant="outline"
+                className="w-full sm:w-auto justify-center"
                 disabled={saveMut.isPending}
                 onClick={() => saveMut.mutate('DRAFT')}
               >
@@ -2497,6 +2503,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
               </Button>
               <Button
                 type="button"
+                className="w-full sm:w-auto justify-center"
                 disabled={saveMut.isPending}
                 onClick={() => saveMut.mutate('FINALIZED')}
               >

@@ -3203,22 +3203,22 @@ export const InvoiceDetailPage: React.FC = () => {
               {
                 key: 'print',
                 label: 'Print',
-                tileClass: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white shadow-xs',
-                icon: <Printer className="w-5 h-5" />,
+                tileClass: 'bg-sky-100 hover:bg-sky-200/80 text-sky-700 border border-sky-200 shadow-xs',
+                icon: <Printer className="w-[18px] h-[18px]" />,
                 onClick: () => window.print(),
               },
               {
                 key: 'download',
                 label: 'Download',
-                tileClass: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white shadow-xs',
-                icon: <FileDown className="w-5 h-5" />,
+                tileClass: 'bg-teal-100 hover:bg-teal-200/80 text-teal-700 border border-teal-200 shadow-xs',
+                icon: <FileDown className="w-[18px] h-[18px]" />,
                 onClick: () => downloadPdfFile(paperSize),
               },
               {
                 key: 'whatsapp',
                 label: 'WhatsApp',
-                tileClass: 'bg-transparent shadow-xs',
-                icon: <WhatsAppIcon className="w-9 h-9" />,
+                tileClass: 'bg-gradient-to-b from-[#60FC7C] to-[#22B627] text-white shadow-xs',
+                icon: <WhatsAppIcon bare className="w-6 h-6" />,
                 onClick: handleWhatsAppClick,
               },
               ...(inv.status !== 'CANCELLED'
@@ -3226,8 +3226,8 @@ export const InvoiceDetailPage: React.FC = () => {
                   {
                     key: 'edit',
                     label: 'Edit',
-                    tileClass: 'bg-gradient-to-b from-amber-400 to-orange-500 text-white shadow-xs',
-                    icon: <Pencil className="w-5 h-5" />,
+                    tileClass: 'bg-amber-100 hover:bg-amber-200/80 text-amber-700 border border-amber-200 shadow-xs',
+                    icon: <Pencil className="w-[18px] h-[18px]" />,
                     onClick: () => navigate(`/sales/new?edit=${inv._id}`),
                   },
                 ]
@@ -3235,8 +3235,8 @@ export const InvoiceDetailPage: React.FC = () => {
               {
                 key: 'duplicate',
                 label: 'Duplicate',
-                tileClass: 'bg-gradient-to-b from-indigo-500 to-purple-600 text-white shadow-xs',
-                icon: <Copy className="w-5 h-5" />,
+                tileClass: 'bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 shadow-xs',
+                icon: <Copy className="w-[18px] h-[18px]" />,
                 onClick: () => navigate(`/sales/new?duplicate=${inv._id}`),
               },
               ...(inv.status !== 'CANCELLED'
@@ -3245,18 +3245,18 @@ export const InvoiceDetailPage: React.FC = () => {
                     key: 'cancel',
                     label: 'Cancel',
                     tileClass: 'bg-gradient-to-b from-rose-500 to-red-600 text-white shadow-xs',
-                    icon: <XCircle className="w-5 h-5" />,
+                    icon: <XCircle className="w-[18px] h-[18px]" />,
                     onClick: () => setCancelModal(true),
                   },
                 ]
                 : []),
             ].map((act) => (
-              <div key={act.key} className="relative group">
+              <div key={act.key} className="relative group flex items-center">
                 <button
                   type="button"
                   aria-label={act.label}
                   onClick={act.onClick}
-                  className={`w-9 h-9 rounded-[9px] inline-flex items-center justify-center transition hover:brightness-95 active:scale-95 cursor-pointer ${act.tileClass}`}
+                  className={`flex w-9 h-9 rounded-[9px] items-center justify-center transition hover:brightness-95 active:scale-95 cursor-pointer ${act.tileClass}`}
                 >
                   {act.icon}
                 </button>

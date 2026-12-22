@@ -2331,31 +2331,31 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
               {
                 key: 'print',
                 label: 'Print',
-                tileClass: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white shadow-xs',
-                icon: <Printer className="w-5 h-5" />,
+                tileClass: 'bg-sky-100 hover:bg-sky-200/80 text-sky-700 border border-sky-200 shadow-xs',
+                icon: <Printer className="w-[18px] h-[18px]" />,
                 onClick: () => window.print(),
               },
               {
                 key: 'download',
                 label: 'Download',
-                tileClass: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white shadow-xs',
-                icon: <FileDown className="w-5 h-5" />,
+                tileClass: 'bg-teal-100 hover:bg-teal-200/80 text-teal-700 border border-teal-200 shadow-xs',
+                icon: <FileDown className="w-[18px] h-[18px]" />,
                 onClick: downloadPdf,
               },
               {
                 key: 'whatsapp',
                 label: 'WhatsApp',
-                tileClass: 'bg-transparent shadow-xs',
-                icon: <WhatsAppIcon className="w-9 h-9" />,
+                tileClass: 'bg-gradient-to-b from-[#60FC7C] to-[#22B627] text-white shadow-xs',
+                icon: <WhatsAppIcon bare className="w-6 h-6" />,
                 onClick: handleWhatsAppClick,
               },
             ].map((act) => (
-              <div key={act.key} className="relative group">
+              <div key={act.key} className="relative group flex items-center">
                 <button
                   type="button"
                   aria-label={act.label}
                   onClick={act.onClick}
-                  className={`w-9 h-9 rounded-[9px] inline-flex items-center justify-center transition hover:brightness-95 active:scale-95 cursor-pointer ${act.tileClass}`}
+                  className={`flex w-9 h-9 rounded-[9px] items-center justify-center transition hover:brightness-95 active:scale-95 cursor-pointer ${act.tileClass}`}
                 >
                   {act.icon}
                 </button>

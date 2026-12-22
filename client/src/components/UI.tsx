@@ -3,17 +3,24 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, Plus, X } from 'lucide-react';
 
-export const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => {
+export const WhatsAppIcon: React.FC<{ className?: string; bare?: boolean }> = ({
+  className = 'w-6 h-6',
+  bare = false,
+}) => {
   const gradId = useId();
   return (
     <svg viewBox="0 0 48 48" className={`${className} block shrink-0`} aria-hidden="true">
-      <defs>
-        <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#60FC7C" />
-          <stop offset="100%" stopColor="#22B627" />
-        </linearGradient>
-      </defs>
-      <rect x="0" y="0" width="48" height="48" rx="11" fill={`url(#${gradId})`} />
+      {!bare && (
+        <>
+          <defs>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#60FC7C" />
+              <stop offset="100%" stopColor="#22B627" />
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="48" height="48" rx="11" fill={`url(#${gradId})`} />
+        </>
+      )}
       <path
         fill="#ffffff"
         d="M24 9.5C15.99 9.5 9.5 15.99 9.5 24c0 2.66.72 5.25 2.09 7.51L9.4 38.6l7.31-2.09A14.43 14.43 0 0 0 24 38.5c8.01 0 14.5-6.49 14.5-14.5S32.01 9.5 24 9.5zm0 26.25c-2.29 0-4.53-.65-6.46-1.88l-.46-.29-4.34 1.24 1.26-4.21-.31-.48A11.72 11.72 0 0 1 12.25 24c0-6.49 5.26-11.75 11.75-11.75S35.75 17.51 35.75 24 30.49 35.75 24 35.75z"

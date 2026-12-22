@@ -297,10 +297,41 @@ export const Layout: React.FC = () => {
     setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
   };
 
-  const breadcrumbs = location.pathname
-    .split('/')
-    .filter(Boolean)
-    .map((seg) => seg.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+  const pathSegments = location.pathname.split('/').filter(Boolean);
+  const lastRawSeg = pathSegments[pathSegments.length - 1] || '';
+  const isObjectIdSeg = /^[a-f0-9]{24}$/i.test(lastRawSeg);
+  const detailQueryKey = isObjectIdSeg
+    ? pathSegments[0] === 'sales' && pathSegments[1] === 'quotations'
+      ? ['quotations', lastRawSeg]
+      : pathSegments[0] === 'sales' && pathSegments[1] === 'estimates'
+        ? ['estimates', lastRawSeg]
+        : pathSegments[0] === 'sales'
+          ? ['sales-invoice', lastRawSeg]
+          : ['detail', lastRawSeg]
+    : ['detail-none'];
+
+  const { data: cachedDoc } = useQuery<any>({
+    queryKey: detailQueryKey,
+    enabled: false,
+  });
+
+  const breadcrumbs = pathSegments.map((seg, idx) => {
+    if (/^[a-f0-9]{24}$/i.test(seg)) {
+      if (cachedDoc) {
+        return (
+          cachedDoc.invoiceNumber ||
+          cachedDoc.quotationNumber ||
+          cachedDoc.estimateNumber ||
+          'Details'
+        );
+      }
+      if (pathSegments[idx - 1] === 'quotations') return 'Quotation';
+      if (pathSegments[idx - 1] === 'estimates') return 'Estimate';
+      if (pathSegments[idx - 1] === 'sales') return 'Invoice';
+      return 'Details';
+    }
+    return seg.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  });
 
   return (
     <div className="min-h-screen flex bg-gradient-to-br from-slate-50 via-sky-50/40 to-indigo-50/30 overflow-x-clip">

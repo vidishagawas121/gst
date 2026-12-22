@@ -1086,33 +1086,34 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
 
         {/* Footer UPI QR + Signatory */}
         <div
-          className="mt-6 pt-4 border-t flex flex-col sm:flex-row print:flex-row items-start sm:items-end print:items-end justify-between gap-6 text-xs"
+          className="mt-6 pt-4 border-t flex flex-col sm:flex-row print:flex-row items-stretch sm:items-end print:items-end justify-between gap-4 sm:gap-6 text-xs"
           style={{ borderColor: palette.border }}
         >
           {printCfg.showQr && qrDataUrl ? (
             <div
-              className="flex items-center gap-3 p-2.5 rounded-lg border"
+              className="flex items-center gap-2.5 sm:gap-3 p-2 sm:p-2.5 rounded-lg border w-full sm:w-auto max-w-full min-w-0"
               style={{ borderColor: palette.border, backgroundColor: palette.soft }}
             >
               <img
                 src={qrDataUrl}
                 alt="UPI Payment QR"
-                className="w-24 h-24 object-contain rounded bg-white p-1 border border-slate-200 shrink-0"
+                className="w-20 h-20 sm:w-24 sm:h-24 object-contain rounded bg-white p-1 border border-slate-200 shrink-0"
               />
-              <div className="space-y-0.5">
+              <div className="space-y-0.5 min-w-0 flex-1">
                 <div className="font-bold flex items-center gap-1" style={{ color: palette.primary }}>
-                  <QrCode className="w-3.5 h-3.5 text-emerald-600 print:hidden" /> Scan &amp; Pay via UPI
+                  <QrCode className="w-3.5 h-3.5 text-emerald-600 shrink-0 print:hidden" />
+                  <span className="truncate">Scan &amp; Pay via UPI</span>
                 </div>
-                <div className="text-[11px] font-mono text-slate-700">{effectiveUpiId}</div>
+                <div className="text-[11px] font-mono text-slate-700 break-all leading-tight">{effectiveUpiId}</div>
                 <div className="text-[11px] font-semibold text-slate-900">
                   {inv.balanceAmount > 0 ? 'Balance Due: ' : 'Amount: '}
                   {formatINR(qrPayableAmount)}
                 </div>
-                <div className="text-[10px] text-slate-500">GPay · PhonePe · Paytm · Any UPI</div>
+                <div className="text-[10px] text-slate-500 leading-tight">GPay · PhonePe · Paytm · Any UPI</div>
                 {upiUri && (
                   <a
                     href={upiUri}
-                    className="no-print inline-block mt-1 text-[11px] font-semibold hover:underline"
+                    className="no-print inline-block mt-0.5 text-[11px] font-semibold hover:underline"
                     style={{ color: palette.primary }}
                   >
                     Tap to Pay via UPI App →

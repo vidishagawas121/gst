@@ -8,7 +8,6 @@ import {
   Eye,
   FileDown,
   ImagePlus,
-  MessageCircle,
   Plus,
   Printer,
   QrCode,
@@ -31,6 +30,7 @@ import {
   SearchableOption,
   SearchableSelect,
   SelectField,
+  WhatsAppIcon,
 } from '../components/UI';
 import {
   BillPrintConfigState,
@@ -2280,7 +2280,7 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
               {
                 key: 'whatsapp',
                 label: 'WhatsApp',
-                icon: <MessageCircle className="w-4 h-4 text-emerald-600" />,
+                icon: <WhatsAppIcon className="w-6 h-6" />,
                 onClick: handleWhatsAppClick,
               },
             ].map((act) => (

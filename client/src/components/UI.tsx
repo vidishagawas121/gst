@@ -1,7 +1,28 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, Plus, X } from 'lucide-react';
+
+export const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => {
+  const gradId = useId();
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#61fd7d" />
+          <stop offset="100%" stopColor="#2bb826" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="44" height="44" rx="11" fill={`url(#${gradId})`} />
+      <path
+        fill="#ffffff"
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M24.2 10.6c-7.3 0-13.2 5.9-13.2 13.1 0 2.5.7 4.9 2 7l-1.4 5.8 6-1.4c2 1.1 4.2 1.7 6.6 1.7 7.3 0 13.2-5.9 13.2-13.1S31.5 10.6 24.2 10.6zm0 2.9c5.6 0 10.2 4.5 10.2 10.2 0 5.6-4.6 10.2-10.2 10.2-2 0-3.9-.6-5.5-1.6l-.4-.3-3.5.8.8-3.4-.3-.5c-1.1-1.6-1.7-3.5-1.7-5.5 0-5.4 4.6-9.9 10.6-9.9zm-4.9 4.7c-.3 0-.8.1-1.2.6s-1.5 1.5-1.5 3.6 1.5 4.2 1.7 4.5c.2.3 3 4.8 7.4 6.5 3.6 1.4 4.4 1.2 5.2 1.1.8-.1 2.5-1 2.9-2 .3-1 .3-1.9.2-2.1-.1-.2-.4-.3-.8-.5s-2.5-1.2-2.9-1.4c-.4-.1-.7-.2-1 .2-.3.4-1.1 1.4-1.4 1.7-.3.3-.5.3-.9.1s-1.8-.7-3.4-2.1c-1.3-1.1-2.1-2.5-2.4-2.9-.2-.4 0-.6.2-.8.2-.2.4-.5.6-.7.2-.2.3-.4.4-.7.1-.3 0-.6 0-.8-.1-.2-.9-2.2-1.2-3-.3-.8-.7-.7-.9-.7h-.9z"
+      />
+    </svg>
+  );
+};
 
 export const Card: React.FC<{ children: React.ReactNode; className?: string }> = ({
   children,

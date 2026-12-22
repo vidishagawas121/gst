@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, MessageCircle, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { buildUpiPaymentUri, formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField } from '../components/UI';
+import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField, WhatsAppIcon } from '../components/UI';
 import {
   BillPrintConfigState,
   BillStyleSelector,
@@ -3178,7 +3178,7 @@ export const InvoiceDetailPage: React.FC = () => {
                 key: 'whatsapp',
                 label: 'WhatsApp',
                 variant: 'outline' as const,
-                icon: <MessageCircle className="w-4 h-4 text-emerald-600" />,
+                icon: <WhatsAppIcon className="w-6 h-6" />,
                 onClick: handleWhatsAppClick,
               },
               ...(inv.status !== 'CANCELLED'

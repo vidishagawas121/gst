@@ -1382,22 +1382,17 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                     </div>
                     <SearchableSelect
                       label="Product"
-                      headerAction={
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickProdTargetIdx(idx);
-                            setQuickProdErr('');
-                            setQuickProdOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f2942] hover:underline cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" /> Add New
-                        </button>
-                      }
                       placeholder="Type product name or size..."
                       value={row.productId}
                       onChange={(val) => handleProductSelect(idx, val)}
+                      onAddNew={(typed) => {
+                        setQuickProdTargetIdx(idx);
+                        setQuickProdErr('');
+                        setQuickProdForm((f) => ({ ...f, name: typed || '' }));
+                        setQuickProdOpen(true);
+                      }}
+                      addNewLabel="Add New Product"
+                      emptyText="No matching products"
                       options={productOptions}
                     />
                     <input

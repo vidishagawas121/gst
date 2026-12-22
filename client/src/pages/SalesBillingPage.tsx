@@ -1427,15 +1427,6 @@ export const SalesInvoiceFormPage: React.FC = () => {
                     </div>
                     <SearchableSelect
                       label={industryProfile.trackInventory ? 'Product' : 'Service'}
-                      headerAction={
-                        <button
-                          type="button"
-                          onClick={() => openQuickProductModal(idx)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f2942] hover:underline cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" /> Add New
-                        </button>
-                      }
                       placeholder={`Type ${industryProfile.trackInventory ? 'product' : 'service'} name, size or code...`}
                       value={row.productId}
                       onChange={(val) => handleProductSelect(idx, val)}
@@ -1675,15 +1666,6 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           <SearchableSelect
                             compact
                             dropdownMinWidth={320}
-                            headerAction={
-                              <button
-                                type="button"
-                                onClick={() => openQuickProductModal(idx)}
-                                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0f2942] hover:underline cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3" /> Add New
-                              </button>
-                            }
                             placeholder={`Search ${industryProfile.trackInventory ? 'product' : 'service'}...`}
                             value={row.productId}
                             onChange={(val) => handleProductSelect(idx, val)}

@@ -7,7 +7,7 @@ import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { CatalogSubMasterPage, CompanyMasterPage, PartyMasterPage, ProductMasterPage } from './pages/MastersPage';
 import { InvoiceDetailPage, SalesInvoiceFormPage, SalesRegisterPage } from './pages/SalesBillingPage';
-import { SalesDocsPage, SalesReturnsPage } from './pages/SalesDocsPage';
+import { SalesDocDetailPage, SalesDocFormPage, SalesDocsPage, SalesReturnsPage } from './pages/SalesDocsPage';
 import { PurchaseFormPage, PurchaseRegisterPage, PurchaseReturnsPage } from './pages/PurchasesPage';
 import { InventoryOverviewPage, StockAdjustmentPage, StockLedgerPage, WarehousesPage } from './pages/InventoryPage';
 import {
@@ -88,7 +88,11 @@ export function App() {
               <Route path="sales/new" element={<SalesInvoiceFormPage />} />
               <Route path="sales/returns" element={<SalesReturnsPage />} />
               <Route path="sales/quotations" element={<SalesDocsPage kind="quotations" />} />
+              <Route path="sales/quotations/new" element={<SalesDocFormPage kind="quotations" />} />
+              <Route path="sales/quotations/:id" element={<SalesDocDetailPage kind="quotations" />} />
               <Route path="sales/estimates" element={<SalesDocsPage kind="estimates" />} />
+              <Route path="sales/estimates/new" element={<SalesDocFormPage kind="estimates" />} />
+              <Route path="sales/estimates/:id" element={<SalesDocDetailPage kind="estimates" />} />
               <Route path="sales/:id" element={<InvoiceDetailPage />} />
 
               {/* Purchases */}

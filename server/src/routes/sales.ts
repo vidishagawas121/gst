@@ -75,6 +75,71 @@ router.get(
   }),
 );
 
+// Public-capable PDF endpoint for Quotations & Estimates (?share=<jwt> for WhatsApp)
+router.get(
+  '/:docKind(quotations|estimates)/:id/pdf',
+  asyncHandler(async (req, res, next) => {
+    const shareToken = typeof req.query.share === 'string' ? req.query.share : '';
+    const docKind = req.params.docKind as 'quotations' | 'estimates';
+    if (shareToken) {
+      try {
+        const payload = jwt.verify(shareToken, env.jwtSecret) as {
+          purpose?: string;
+          docId?: string;
+          docKind?: string;
+          companyId?: string;
+        };
+        if (
+          payload.purpose !== 'sales_doc_pdf' ||
+          payload.docId !== req.params.id ||
+          payload.docKind !== docKind ||
+          !payload.companyId ||
+          !Types.ObjectId.isValid(payload.companyId)
+        ) {
+          throw new AppError('Invalid or expired PDF share link', 401);
+        }
+        req.companyId = new Types.ObjectId(payload.companyId);
+        return next();
+      } catch {
+        throw new AppError('Invalid or expired PDF share link', 401);
+      }
+    }
+    return authenticate(req, res, (authErr) => {
+      if (authErr) return next(authErr);
+      return requireContext(req, res, (ctxErr) => {
+        if (ctxErr) return next(ctxErr);
+        return requirePermission('sales', 'print')(req, res, next);
+      });
+    });
+  }),
+  asyncHandler(async (req, res) => {
+    const docKind = req.params.docKind as 'quotations' | 'estimates';
+    const docModel: any = docKind === 'quotations' ? Quotation : Estimate;
+    const docRecord: any = await docModel.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+    if (!docRecord) throw new AppError(`${docKind === 'quotations' ? 'Quotation' : 'Estimate'} not found`, 404);
+    const company = await Company.findById(req.companyId).lean();
+    const docNumber = docKind === 'quotations' ? docRecord.quotationNumber : docRecord.estimateNumber;
+    const docDate = docKind === 'quotations' ? docRecord.quotationDate : docRecord.estimateDate;
+    const pseudoInv = {
+      ...docRecord,
+      invoiceNumber: docNumber,
+      invoiceDate: docDate,
+      paymentMode: docKind === 'quotations' ? 'QUOTATION' : 'ESTIMATE',
+    };
+    const { pdfBuffer } = await buildInvoicePdfForRequest(pseudoInv, company, {
+      ...(req.query as Record<string, unknown>),
+      docTitle: docKind === 'quotations' ? 'Quotation' : 'Estimate',
+    });
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="${docNumber}.pdf"`,
+    );
+    res.send(pdfBuffer);
+  }),
+);
+
 router.use(authenticate, requireContext);
 
 const optStr = z.string().nullish().transform((v) => (typeof v === 'string' && v.trim() ? v : undefined));
@@ -1222,9 +1287,10 @@ async function buildInvoicePdfForRequest(inv: any, company: any, params: Record<
     customLogo,
   };
 
+  const explicitTitle = typeof params.docTitle === 'string' && params.docTitle.trim() ? params.docTitle.trim() : '';
   const pdfBuffer = await generateDocumentPdfBuffer(
     {
-      title: showGst ? 'Tax Invoice' : 'Bill / Cash Memo',
+      title: explicitTitle || (showGst ? 'Tax Invoice' : 'Bill / Cash Memo'),
       billType: inv.billType || 'GST',
       docNumber: inv.invoiceNumber,
       docDate: inv.invoiceDate,
@@ -1620,6 +1686,12 @@ const nonStockDocSchema = z.object({
   transport: z.string().optional().default(''),
   state: z.string().optional().default('Maharashtra'),
   stateCode: z.string().optional().default('27'),
+  billType: z.enum(['GST', 'NON_GST']).optional().default('GST'),
+  showGstInPrint: z.boolean().optional(),
+  printConfig: printConfigZod.partial().nullish().transform((v) => v ?? undefined),
+  rememberNonGstHeader: z.boolean().optional().default(true),
+  cartage: z.coerce.number().optional().default(0),
+  headerDiscountPercent: z.coerce.number().optional().default(0),
   site: z.string().optional().default(''),
   note: z.string().optional().default(''),
   items: z.array(lineItemZod).min(1),
@@ -1630,10 +1702,30 @@ router.get('/quotations/list', requirePermission('sales', 'view'), asyncHandler(
   res.json({ success: true, data: list });
 }));
 
+router.get('/quotations/:id', requirePermission('sales', 'view'), asyncHandler(async (req, res) => {
+  const doc = await Quotation.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+  if (!doc) throw new AppError('Quotation not found', 404);
+  res.json({ success: true, data: doc });
+}));
+
 router.post('/quotations', requirePermission('sales', 'create'), asyncHandler(async (req, res) => {
   const body = nonStockDocSchema.parse(req.body);
   const company = await Company.findById(req.companyId).lean();
-  const calc = calculateInvoiceTotals({ items: body.items, companyStateCode: company?.stateCode || '27', placeOfSupplyStateCode: body.stateCode });
+  const isNonGst = body.billType === 'NON_GST';
+  const showGstInPrint = typeof body.showGstInPrint === 'boolean' ? body.showGstInPrint : !isNonGst;
+  const calc = calculateInvoiceTotals({
+    items: isNonGst ? body.items.map((it) => ({ ...it, gstPercent: 0 })) : body.items,
+    companyStateCode: company?.stateCode || '27',
+    placeOfSupplyStateCode: body.stateCode,
+    headerDiscountPercent: body.headerDiscountPercent,
+    cartage: body.cartage,
+  });
+  const resolvedPrintConfig = resolveNonGstPrintConfigForSave({
+    isNonGst,
+    showGstInPrint,
+    bodyPrintConfig: body.printConfig,
+    savedCompanyNonGst: company?.nonGstHeader,
+  });
   const { formattedNumber } = await getNextSequence(req.companyId!, req.financialYearId!, 'QUOTATION', 'QTN');
   const doc = await Quotation.create({
     companyId: req.companyId,
@@ -1647,9 +1739,17 @@ router.post('/quotations', requirePermission('sales', 'create'), asyncHandler(as
     billingAddress: body.billingAddress,
     state: body.state,
     stateCode: body.stateCode,
+    billType: body.billType,
+    showGstInPrint,
+    printConfig: resolvedPrintConfig,
+    vehicleNo: body.vehicleNo,
+    transport: body.transport,
+    cartage: body.cartage,
+    headerDiscountPercent: body.headerDiscountPercent,
     site: body.site,
     note: body.note,
     items: calc.items,
+    slabBreakdown: calc.slabBreakdown,
     taxableTotal: calc.taxableTotal,
     cgstTotal: calc.cgstTotal,
     sgstTotal: calc.sgstTotal,
@@ -1660,8 +1760,16 @@ router.post('/quotations', requirePermission('sales', 'create'), asyncHandler(as
     amountInWords: numberToWordsINR(calc.grandTotal),
     createdBy: req.user!.userId,
   });
+  let nonGstHeader: any = null;
+  if (isNonGst && body.rememberNonGstHeader && resolvedPrintConfig?.customCompanyName?.trim()) {
+    nonGstHeader = await persistCompanyNonGstHeader(req.companyId!, {
+      companyName: resolvedPrintConfig.customCompanyName,
+      companyAddress: resolvedPrintConfig.customCompanyAddress,
+      logoUrl: resolvedPrintConfig.customLogo,
+    });
+  }
   await logAudit({ req, action: 'CREATE', module: 'quotations', recordId: String(doc._id) });
-  res.status(201).json({ success: true, data: doc });
+  res.status(201).json({ success: true, data: doc, nonGstHeader });
 }));
 
 router.get('/estimates/list', requirePermission('sales', 'view'), asyncHandler(async (req, res) => {
@@ -1669,10 +1777,30 @@ router.get('/estimates/list', requirePermission('sales', 'view'), asyncHandler(a
   res.json({ success: true, data: list });
 }));
 
+router.get('/estimates/:id', requirePermission('sales', 'view'), asyncHandler(async (req, res) => {
+  const doc = await Estimate.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+  if (!doc) throw new AppError('Estimate not found', 404);
+  res.json({ success: true, data: doc });
+}));
+
 router.post('/estimates', requirePermission('sales', 'create'), asyncHandler(async (req, res) => {
   const body = nonStockDocSchema.parse(req.body);
   const company = await Company.findById(req.companyId).lean();
-  const calc = calculateInvoiceTotals({ items: body.items, companyStateCode: company?.stateCode || '27', placeOfSupplyStateCode: body.stateCode });
+  const isNonGst = body.billType === 'NON_GST';
+  const showGstInPrint = typeof body.showGstInPrint === 'boolean' ? body.showGstInPrint : !isNonGst;
+  const calc = calculateInvoiceTotals({
+    items: isNonGst ? body.items.map((it) => ({ ...it, gstPercent: 0 })) : body.items,
+    companyStateCode: company?.stateCode || '27',
+    placeOfSupplyStateCode: body.stateCode,
+    headerDiscountPercent: body.headerDiscountPercent,
+    cartage: body.cartage,
+  });
+  const resolvedPrintConfig = resolveNonGstPrintConfigForSave({
+    isNonGst,
+    showGstInPrint,
+    bodyPrintConfig: body.printConfig,
+    savedCompanyNonGst: company?.nonGstHeader,
+  });
   const { formattedNumber } = await getNextSequence(req.companyId!, req.financialYearId!, 'ESTIMATE', 'EST');
   const doc = await Estimate.create({
     companyId: req.companyId,
@@ -1681,12 +1809,21 @@ router.post('/estimates', requirePermission('sales', 'create'), asyncHandler(asy
     estimateDate: body.docDate ? new Date(body.docDate) : new Date(),
     customerId: body.customerId || undefined,
     customerName: body.customerName,
+    customerGstin: body.customerGstin,
     billingAddress: body.billingAddress,
     state: body.state,
     stateCode: body.stateCode,
+    billType: body.billType,
+    showGstInPrint,
+    printConfig: resolvedPrintConfig,
+    vehicleNo: body.vehicleNo,
+    transport: body.transport,
+    cartage: body.cartage,
+    headerDiscountPercent: body.headerDiscountPercent,
     site: body.site,
     note: body.note,
     items: calc.items,
+    slabBreakdown: calc.slabBreakdown,
     taxableTotal: calc.taxableTotal,
     cgstTotal: calc.cgstTotal,
     sgstTotal: calc.sgstTotal,
@@ -1697,9 +1834,100 @@ router.post('/estimates', requirePermission('sales', 'create'), asyncHandler(asy
     amountInWords: numberToWordsINR(calc.grandTotal),
     createdBy: req.user!.userId,
   });
+  let nonGstHeader: any = null;
+  if (isNonGst && body.rememberNonGstHeader && resolvedPrintConfig?.customCompanyName?.trim()) {
+    nonGstHeader = await persistCompanyNonGstHeader(req.companyId!, {
+      companyName: resolvedPrintConfig.customCompanyName,
+      companyAddress: resolvedPrintConfig.customCompanyAddress,
+      logoUrl: resolvedPrintConfig.customLogo,
+    });
+  }
   await logAudit({ req, action: 'CREATE', module: 'estimates', recordId: String(doc._id) });
-  res.status(201).json({ success: true, data: doc });
+  res.status(201).json({ success: true, data: doc, nonGstHeader });
 }));
+
+router.patch(
+  '/:docKind(quotations|estimates)/:id/print-config',
+  requirePermission('sales', 'create'),
+  asyncHandler(async (req, res) => {
+    const docKind = req.params.docKind as 'quotations' | 'estimates';
+    const docModel: any = docKind === 'quotations' ? Quotation : Estimate;
+    const body = printConfigZod.parse(req.body);
+    const updated = await docModel
+      .findOneAndUpdate(
+        { _id: req.params.id, companyId: req.companyId },
+        { $set: { printConfig: body, showGstInPrint: body.showGst } },
+        { new: true },
+      )
+      .lean();
+    if (!updated) throw new AppError(`${docKind === 'quotations' ? 'Quotation' : 'Estimate'} not found`, 404);
+    let nonGstHeader: any = null;
+    if (updated.billType === 'NON_GST' && (body.customCompanyName || '').trim()) {
+      nonGstHeader = await persistCompanyNonGstHeader(req.companyId!, {
+        companyName: body.customCompanyName,
+        companyAddress: body.customCompanyAddress,
+        logoUrl: body.customLogo,
+      });
+    }
+    res.json({ success: true, data: updated, nonGstHeader });
+  }),
+);
+
+router.post(
+  '/:docKind(quotations|estimates)/:id/whatsapp',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const docKind = req.params.docKind as 'quotations' | 'estimates';
+    const docModel: any = docKind === 'quotations' ? Quotation : Estimate;
+    const docRecord: any = await docModel.findOne({ _id: req.params.id, companyId: req.companyId }).lean();
+    if (!docRecord) throw new AppError(`${docKind === 'quotations' ? 'Quotation' : 'Estimate'} not found`, 404);
+    const company = await Company.findById(req.companyId).lean();
+    let phone = String(req.body.phone || '').replace(/\D/g, '');
+    if (!phone && docRecord.customerId) {
+      const cust = await Customer.findById(docRecord.customerId).lean();
+      phone = String(cust?.whatsappNo || cust?.phone || '').replace(/\D/g, '');
+    }
+    if (!phone) throw new AppError('Customer WhatsApp/phone number is required', 400);
+    if (phone.length === 10) phone = `91${phone}`;
+
+    const docNumber = docKind === 'quotations' ? docRecord.quotationNumber : docRecord.estimateNumber;
+    const docDate = docKind === 'quotations' ? docRecord.quotationDate : docRecord.estimateDate;
+    const docTitle = docKind === 'quotations' ? 'Quotation' : 'Estimate';
+    const pseudoInv = { ...docRecord, invoiceNumber: docNumber, invoiceDate: docDate, paymentMode: docTitle.toUpperCase() };
+    const { size, showCompany, customCompanyName } = await buildInvoicePdfForRequest(pseudoInv, company, {
+      ...((req.body || {}) as Record<string, unknown>),
+      docTitle,
+    });
+
+    const shareToken = jwt.sign(
+      { purpose: 'sales_doc_pdf', docId: String(docRecord._id), docKind, companyId: String(req.companyId) },
+      env.jwtSecret,
+      { expiresIn: '30d' },
+    );
+    const fwdProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const origin = fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl;
+    const publicPdfUrl = `${origin}/api/sales/${docKind}/${docRecord._id}/pdf?share=${encodeURIComponent(shareToken)}&size=${size}`;
+    const sellerLabel = showCompany ? customCompanyName || company?.name || '' : '';
+    const message = [
+      `Hello *${docRecord.customerName}*,`,
+      ``,
+      `Please find your ${docTitle} *${docNumber}*${sellerLabel ? ` from *${sellerLabel}*` : ''}:`,
+      `Total Amount: ₹${Number(docRecord.grandTotal || 0).toFixed(2)}`,
+      ``,
+      `Download PDF (${size}): ${publicPdfUrl}`,
+    ].join('\n');
+
+    res.json({
+      success: true,
+      mode: 'WHATSAPP_LINK',
+      fileName: `${docNumber}.pdf`,
+      pdfPath: publicPdfUrl,
+      whatsappUrl: `https://wa.me/${phone}?text=${encodeURIComponent(message)}`,
+      message,
+    });
+  }),
+);
 
 router.get('/challans/list', requirePermission('sales', 'view'), asyncHandler(async (req, res) => {
   const list = await DeliveryChallan.find({ companyId: req.companyId, financialYearId: req.financialYearId }).sort({ challanDate: -1 }).lean();

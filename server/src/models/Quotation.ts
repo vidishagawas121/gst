@@ -1,5 +1,20 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
-import { DocumentLineItemSchema, IDocumentLineItem } from './DocumentLineItem.js';
+import { DocumentLineItemSchema, IDocumentLineItem, TaxSlabSummarySchema } from './DocumentLineItem.js';
+
+export interface DocPrintConfig {
+  showGst?: boolean;
+  showHsn?: boolean;
+  showSize?: boolean;
+  showConsignee?: boolean;
+  showBank?: boolean;
+  showCompany?: boolean;
+  showQr?: boolean;
+  templateStyle?: string;
+  themeColor?: string;
+  customCompanyName?: string | null;
+  customCompanyAddress?: string | null;
+  customLogo?: string | null;
+}
 
 export interface IQuotation extends Document {
   companyId: Types.ObjectId;
@@ -13,9 +28,24 @@ export interface IQuotation extends Document {
   billingAddress?: string;
   state: string;
   stateCode: string;
+  billType?: 'GST' | 'NON_GST';
+  showGstInPrint?: boolean;
+  printConfig?: DocPrintConfig;
+  vehicleNo?: string;
+  transport?: string;
+  cartage?: number;
+  headerDiscountPercent?: number;
   site?: string;
   note?: string;
   items: IDocumentLineItem[];
+  slabBreakdown?: Array<{
+    gstPercent: number;
+    taxableValue: number;
+    cgstAmount: number;
+    sgstAmount: number;
+    igstAmount: number;
+    taxAmount: number;
+  }>;
   taxableTotal: number;
   cgstTotal: number;
   sgstTotal: number;
@@ -43,9 +73,17 @@ const QuotationSchema = new Schema<IQuotation>(
     billingAddress: { type: String, default: '' },
     state: { type: String, default: 'Maharashtra' },
     stateCode: { type: String, default: '27' },
+    billType: { type: String, enum: ['GST', 'NON_GST'], default: 'GST' },
+    showGstInPrint: { type: Boolean, default: true },
+    printConfig: { type: Schema.Types.Mixed },
+    vehicleNo: { type: String, default: '' },
+    transport: { type: String, default: '' },
+    cartage: { type: Number, default: 0 },
+    headerDiscountPercent: { type: Number, default: 0 },
     site: { type: String, default: '' },
     note: { type: String, default: '' },
     items: [DocumentLineItemSchema],
+    slabBreakdown: [TaxSlabSummarySchema],
     taxableTotal: { type: Number, default: 0 },
     cgstTotal: { type: Number, default: 0 },
     sgstTotal: { type: Number, default: 0 },
@@ -71,12 +109,28 @@ export interface IEstimate extends Document {
   estimateDate: Date;
   customerId?: Types.ObjectId;
   customerName: string;
+  customerGstin?: string;
   billingAddress?: string;
   state: string;
   stateCode: string;
+  billType?: 'GST' | 'NON_GST';
+  showGstInPrint?: boolean;
+  printConfig?: DocPrintConfig;
+  vehicleNo?: string;
+  transport?: string;
+  cartage?: number;
+  headerDiscountPercent?: number;
   site?: string;
   note?: string;
   items: IDocumentLineItem[];
+  slabBreakdown?: Array<{
+    gstPercent: number;
+    taxableValue: number;
+    cgstAmount: number;
+    sgstAmount: number;
+    igstAmount: number;
+    taxAmount: number;
+  }>;
   taxableTotal: number;
   cgstTotal: number;
   sgstTotal: number;
@@ -99,12 +153,21 @@ const EstimateSchema = new Schema<IEstimate>(
     estimateDate: { type: Date, required: true },
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer' },
     customerName: { type: String, required: true },
+    customerGstin: { type: String, default: '' },
     billingAddress: { type: String, default: '' },
     state: { type: String, default: 'Maharashtra' },
     stateCode: { type: String, default: '27' },
+    billType: { type: String, enum: ['GST', 'NON_GST'], default: 'GST' },
+    showGstInPrint: { type: Boolean, default: true },
+    printConfig: { type: Schema.Types.Mixed },
+    vehicleNo: { type: String, default: '' },
+    transport: { type: String, default: '' },
+    cartage: { type: Number, default: 0 },
+    headerDiscountPercent: { type: Number, default: 0 },
     site: { type: String, default: '' },
     note: { type: String, default: '' },
     items: [DocumentLineItemSchema],
+    slabBreakdown: [TaxSlabSummarySchema],
     taxableTotal: { type: Number, default: 0 },
     cgstTotal: { type: Number, default: 0 },
     sgstTotal: { type: Number, default: 0 },

@@ -50,7 +50,7 @@ const NAV_GROUPS: NavGroup[] = [
       {
         label: 'Quotations & Estimates',
         to: '/sales/quotations',
-        matchPaths: ['/sales/quotations', '/sales/estimates'],
+        matchPaths: ['/sales/quotations', '/sales/quotations/new', '/sales/estimates', '/sales/estimates/new'],
       },
       { label: 'Sales Returns', to: '/sales/returns' },
     ],

@@ -308,6 +308,7 @@ interface InvoicePreviewSheetProps {
   company: any;
   printCfg: BillPrintConfigState;
   paperSize?: 'A4' | 'A5' | '80MM' | '58MM';
+  docTitle?: string;
   displayCompanyName: string;
   displayCompanyAddress: string;
   effectiveLogo: string;
@@ -328,6 +329,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
   company,
   printCfg,
   paperSize = 'A4',
+  docTitle,
   displayCompanyName,
   displayCompanyAddress,
   effectiveLogo,
@@ -339,6 +341,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
 }) => {
   const palette = getBillColorPalette(printCfg.themeColor);
   const styleKey = printCfg.templateStyle || 'CLASSIC';
+  const resolvedDocTitle = docTitle || (printCfg.showGst ? 'Tax Invoice' : 'Bill / Cash Memo');
   const isCustomCompany = Boolean(
     displayCompanyName.trim() && displayCompanyName.trim() !== (company?.name || '').trim(),
   );
@@ -429,7 +432,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
             </div>
             <div className="text-left sm:text-right print:text-right shrink-0">
               <div className="text-xl sm:text-2xl font-black tracking-wider uppercase">
-                {printCfg.showGst ? 'TAX INVOICE' : 'INVOICE'}
+                {docTitle ? docTitle.toUpperCase() : printCfg.showGst ? 'TAX INVOICE' : 'INVOICE'}
               </div>
               <div className="text-xs font-semibold text-white/95">
                 {inv.invoiceNumber || 'PREVIEW'} · {formatDateIN(inv.invoiceDate)}
@@ -502,7 +505,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
           </div>
           <div className="text-left sm:text-right print:text-right shrink-0">
             <div className="inline-block px-3 py-1 bg-white text-xs font-extrabold uppercase rounded" style={{ color: palette.primary }}>
-              {printCfg.showGst ? 'Tax Invoice' : 'Bill / Cash Memo'}
+              {resolvedDocTitle}
             </div>
             <div className="font-bold text-white mt-1.5">{inv.invoiceNumber || 'PREVIEW'}</div>
             <div className="text-xs text-white/85">Date: {formatDateIN(inv.invoiceDate)}</div>
@@ -555,7 +558,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   {printCfg.showGst && company?.gstin ? `PAN: ${company.gstin.slice(2, 12)}` : `Mode: ${inv.paymentMode}`}
                 </span>
                 <span className="font-black text-sm uppercase tracking-wider text-slate-900">
-                  {printCfg.showGst ? 'TAX INVOICE' : 'BILL / CASH MEMO'}
+                  {resolvedDocTitle.toUpperCase()}
                 </span>
                 <span className="text-[10px] font-bold uppercase text-slate-600">ORIGINAL FOR RECIPIENT</span>
               </div>
@@ -572,7 +575,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                 className="inline-block px-4 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider text-white"
                 style={{ backgroundColor: palette.primary }}
               >
-                {printCfg.showGst ? 'Tax Invoice' : 'Cash / Credit Bill'}
+                {docTitle || (printCfg.showGst ? 'Tax Invoice' : 'Cash / Credit Bill')}
               </div>
               {printCfg.showCompany && displayCompanyAddress.trim() && (
                 <div className="text-xs text-slate-700">{displayCompanyAddress}</div>
@@ -613,7 +616,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   className="px-4 py-0.5 rounded-full text-white text-[11px] font-bold uppercase tracking-wider"
                   style={{ backgroundColor: palette.primary }}
                 >
-                  {printCfg.showGst ? 'Tax Invoice' : 'Invoice / Bill'}
+                  {docTitle || (printCfg.showGst ? 'Tax Invoice' : 'Invoice / Bill')}
                 </span>
                 <span>
                   Date: <strong>{formatDateIN(inv.invoiceDate)}</strong>
@@ -716,21 +719,21 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
             <div className="text-left sm:text-right print:text-right shrink-0">
               {isMinimal ? (
                 <div className="text-sm font-extrabold uppercase tracking-wider" style={{ color: palette.primary }}>
-                  {printCfg.showGst ? 'Tax Invoice' : 'Bill / Cash Memo'}
+                  {resolvedDocTitle}
                 </div>
               ) : isElegant ? (
                 <div
                   className="inline-block px-3 py-1 text-xs font-bold uppercase rounded-full border"
                   style={{ backgroundColor: palette.soft, color: palette.primary, borderColor: palette.primary }}
                 >
-                  {printCfg.showGst ? 'Tax Invoice' : 'Bill / Cash Memo'}
+                  {resolvedDocTitle}
                 </div>
               ) : (
                 <div
                   className="inline-block px-3 py-1 text-white text-xs font-bold uppercase rounded"
                   style={{ backgroundColor: palette.primary }}
                 >
-                  {printCfg.showGst ? 'Tax Invoice' : 'Bill / Cash Memo'}
+                  {resolvedDocTitle}
                 </div>
               )}
               <div className="font-bold text-slate-900 mt-1.5">{inv.invoiceNumber || 'PREVIEW'}</div>

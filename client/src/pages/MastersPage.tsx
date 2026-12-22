@@ -64,6 +64,7 @@ export const CompanyMasterPage: React.FC = () => {
         subtitle="Manage multi-company GST profiles, bank details, and logos"
         actions={
           <Button
+            className="w-full sm:w-auto justify-center"
             onClick={() => {
               setEditing(null);
               setForm({
@@ -265,11 +266,12 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
         title={isCust ? 'Customer Master' : 'Supplier Master'}
         subtitle={`Manage ${isCust ? 'customer' : 'supplier'} profiles, GSTINs, credit limits, and outstanding balances`}
         actions={
-          <>
-            <Button variant="outline" onClick={handleExport}>
+          <div className="grid grid-cols-2 sm:flex gap-2 w-full sm:w-auto">
+            <Button variant="outline" className="w-full sm:w-auto justify-center" onClick={handleExport}>
               <Download className="w-4 h-4" /> Export Excel
             </Button>
             <Button
+              className="w-full sm:w-auto justify-center"
               onClick={() => {
                 setEditing(null);
                 setForm({
@@ -293,7 +295,7 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
             >
               <Plus className="w-4 h-4" /> Add {isCust ? 'Customer' : 'Supplier'}
             </Button>
-          </>
+          </div>
         }
       />
 
@@ -334,55 +336,70 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
                   </div>
                 </div>
                 {(row.phone || row.gstin) && (
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/80">
-                    <div>
-                      <span className="text-slate-400">Phone:</span> {row.phone || '-'}
-                    </div>
-                    <div className="truncate font-mono">
-                      <span className="text-slate-400 font-sans">GSTIN:</span> {row.gstin || '-'}
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-600 pt-1.5 border-t border-slate-200/80">
+                    {row.phone && (
+                      <div>
+                        <span className="text-slate-400">Phone:</span> {row.phone}
+                      </div>
+                    )}
+                    {row.gstin && (
+                      <div className="font-mono break-all">
+                        <span className="text-slate-400 font-sans">GSTIN:</span> {row.gstin}
+                      </div>
+                    )}
                   </div>
                 )}
-                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-slate-200/80">
-                  {isCust && (Number(row.outstandingBalance) || 0) > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReminderTarget({
-                          customerId: row._id,
-                          customerName: row.name,
-                          phone: row.whatsappNo || row.phone || '',
-                          amount: row.outstandingBalance,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold cursor-pointer"
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+                  <div>
+                    {isCust && (Number(row.outstandingBalance) || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReminderTarget({
+                            customerId: row._id,
+                            customerName: row.name,
+                            phone: row.whatsappNo || row.phone || '',
+                            amount: row.outstandingBalance,
+                          })
+                        }
+                        className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> Remind
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8"
+                      onClick={() => navigate(`/accounts/${isCust ? 'customer-ledger' : 'supplier-ledger'}?id=${row._id}`)}
                     >
-                      <MessageCircle className="w-3 h-3" /> Remind
-                    </button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => navigate(`/accounts/${isCust ? 'customer-ledger' : 'supplier-ledger'}?id=${row._id}`)}
-                  >
-                    Ledger
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setEditing(row);
-                      setForm(row);
-                      setOpen(true);
-                    }}
-                  >
-                    Edit
-                  </Button>
-                  {isCust && row.isActive && (
-                    <Button size="sm" variant="ghost" onClick={() => deleteMut.mutate(row._id)}>
-                      <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                      Ledger
                     </Button>
-                  )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8"
+                      onClick={() => {
+                        setEditing(row);
+                        setForm(row);
+                        setOpen(true);
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    {isCust && row.isActive && (
+                      <button
+                        type="button"
+                        onClick={() => deleteMut.mutate(row._id)}
+                        aria-label="Delete customer"
+                        className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -585,6 +602,7 @@ export const ProductMasterPage: React.FC = () => {
         subtitle={`Active Profile: ${industryProfile.label} — ${industryProfile.description}`}
         actions={
           <Button
+            className="w-full sm:w-auto justify-center"
             onClick={() => {
               setEditing(null);
               setSerialText('');

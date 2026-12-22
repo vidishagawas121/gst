@@ -587,8 +587,8 @@ export async function generateDocumentPdfBuffer(
       const sCols = [
         { header: 'GST Slab', width: isSmall ? 54 : 74, align: 'left' as const },
         { header: 'Taxable', width: isSmall ? 84 : 120, align: 'right' as const },
-        { header: 'CGST (50%)', width: isSmall ? 80 : 112, align: 'right' as const },
-        { header: 'SGST (50%)', width: isSmall ? 80 : 112, align: 'right' as const },
+        { header: 'CGST', width: isSmall ? 80 : 112, align: 'right' as const },
+        { header: 'SGST', width: isSmall ? 80 : 112, align: 'right' as const },
         { header: 'Total GST', width: 0, align: 'right' as const },
       ];
       const fixedSum = sCols.slice(0, 4).reduce((sum, c) => sum + c.width, 0);

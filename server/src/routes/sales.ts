@@ -1583,15 +1583,15 @@ router.post(
   requirePermission('sales', 'create'),
   asyncHandler(async (req, res) => {
     const schema = z.object({
-      returnDate: z.string().optional(),
-      originalInvoiceId: z.string().optional(),
-      originalInvoiceNumber: z.string().optional().default(''),
-      customerId: z.string().optional(),
+      returnDate: z.string().nullish().transform((v) => v || undefined),
+      originalInvoiceId: z.string().nullish().transform((v) => v || undefined),
+      originalInvoiceNumber: z.string().nullish().transform((v) => v || ''),
+      customerId: z.string().nullish().transform((v) => v || undefined),
       customerName: z.string().min(1),
-      customerGstin: z.string().optional().default(''),
-      state: z.string().optional().default('Maharashtra'),
-      stateCode: z.string().optional().default('27'),
-      reason: z.string().optional().default(''),
+      customerGstin: z.string().nullish().transform((v) => v || ''),
+      state: z.string().nullish().transform((v) => v || 'Maharashtra'),
+      stateCode: z.string().nullish().transform((v) => v || '27'),
+      reason: z.string().nullish().transform((v) => v || ''),
       items: z.array(lineItemZod).min(1),
     });
     const body = schema.parse(req.body);
@@ -1720,9 +1720,9 @@ router.post(
 
 // ================= QUOTATIONS, ESTIMATES, DELIVERY CHALLANS =================
 const nonStockDocSchema = z.object({
-  docDate: z.string().optional(),
-  validUntil: z.string().optional(),
-  customerId: z.string().optional(),
+  docDate: z.string().nullish().transform((v) => v || undefined),
+  validUntil: z.string().nullish().transform((v) => v || undefined),
+  customerId: z.string().nullish().transform((v) => v || undefined),
   customerName: z.string().min(1),
   customerGstin: z.string().optional().default(''),
   billingAddress: z.string().optional().default(''),

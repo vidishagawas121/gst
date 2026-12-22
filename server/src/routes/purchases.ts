@@ -349,15 +349,15 @@ router.post(
   requirePermission('purchases', 'create'),
   asyncHandler(async (req, res) => {
     const schema = z.object({
-      returnDate: z.string().optional(),
-      originalPurchaseId: z.string().optional(),
-      originalPurchaseNumber: z.string().optional().default(''),
-      supplierId: z.string().optional(),
+      returnDate: z.string().nullish().transform((v) => v || undefined),
+      originalPurchaseId: z.string().nullish().transform((v) => v || undefined),
+      originalPurchaseNumber: z.string().nullish().transform((v) => v || ''),
+      supplierId: z.string().nullish().transform((v) => v || undefined),
       supplierName: z.string().min(1),
-      supplierGstin: z.string().optional().default(''),
-      state: z.string().optional().default('Maharashtra'),
-      stateCode: z.string().optional().default('27'),
-      reason: z.string().optional().default(''),
+      supplierGstin: z.string().nullish().transform((v) => v || ''),
+      state: z.string().nullish().transform((v) => v || 'Maharashtra'),
+      stateCode: z.string().nullish().transform((v) => v || '27'),
+      reason: z.string().nullish().transform((v) => v || ''),
       items: z.array(itemZod).min(1),
     });
     const body = schema.parse(req.body);

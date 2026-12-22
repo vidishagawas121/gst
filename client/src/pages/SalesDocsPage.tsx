@@ -88,11 +88,11 @@ export const SalesReturnsPage: React.FC = () => {
       return api.post('/sales/returns', {
         originalInvoiceId: inv._id,
         originalInvoiceNumber: inv.invoiceNumber,
-        customerId: inv.customerId,
+        customerId: inv.customerId || undefined,
         customerName: inv.customerName,
-        customerGstin: inv.customerGstin,
-        state: inv.state,
-        stateCode: inv.stateCode,
+        customerGstin: inv.customerGstin || '',
+        state: inv.state || 'Maharashtra',
+        stateCode: inv.stateCode || '27',
         reason,
         items: itemsToReturn,
       });

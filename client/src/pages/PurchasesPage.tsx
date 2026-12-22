@@ -271,11 +271,11 @@ export const PurchaseReturnsPage: React.FC = () => {
       return api.post('/purchases/returns', {
         originalPurchaseId: pur._id,
         originalPurchaseNumber: pur.purchaseNumber,
-        supplierId: pur.supplierId,
+        supplierId: pur.supplierId || undefined,
         supplierName: pur.supplierName,
-        supplierGstin: pur.supplierGstin,
-        state: pur.state,
-        stateCode: pur.stateCode,
+        supplierGstin: pur.supplierGstin || '',
+        state: pur.state || 'Maharashtra',
+        stateCode: pur.stateCode || '27',
         reason,
         items: retItems.filter((i) => Number(i.returnQty) > 0).map((i) => ({ ...i, quantity: Number(i.returnQty) })),
       });

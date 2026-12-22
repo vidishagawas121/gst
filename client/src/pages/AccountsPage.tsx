@@ -129,6 +129,7 @@ export const PaymentReceiptFormPage: React.FC<{ mode: 'payment' | 'receipt' }> =
   const navigate = useNavigate();
   const qc = useQueryClient();
   const isRec = mode === 'receipt';
+  const [err, setErr] = useState('');
   const [form, setForm] = useState<any>({
     date: toInputDate(),
     partyId: '',
@@ -152,6 +153,7 @@ export const PaymentReceiptFormPage: React.FC<{ mode: 'payment' | 'receipt' }> =
 
   const saveMut = useMutation({
     mutationFn: async () => {
+      setErr('');
       if (isRec) {
         return api.post('/accounts/receipts', {
           ...form,
@@ -162,13 +164,14 @@ export const PaymentReceiptFormPage: React.FC<{ mode: 'payment' | 'receipt' }> =
       return api.post('/accounts/payments', {
         ...form,
         paymentDate: form.date,
-        supplierId: form.partyType === 'SUPPLIER' ? form.partyId : undefined,
+        supplierId: form.partyType === 'SUPPLIER' && form.partyId ? form.partyId : undefined,
       });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [isRec ? 'receipts' : 'payments'] });
       navigate(isRec ? '/accounts/receipts' : '/accounts/payments');
     },
+    onError: (e: any) => setErr(e?.response?.data?.message || e?.message || `Failed to save ${isRec ? 'receipt' : 'payment'}`),
   });
 
   return (
@@ -178,6 +181,7 @@ export const PaymentReceiptFormPage: React.FC<{ mode: 'payment' | 'receipt' }> =
         subtitle={isRec ? 'Record customer payments (Cash, Bank, Cheque, UPI)' : 'Record supplier or expense payments'}
       />
       <Card className="p-5 max-w-3xl">
+        {err && <div className="mb-3 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{err}</div>}
         <form
           onSubmit={(e) => {
             e.preventDefault();

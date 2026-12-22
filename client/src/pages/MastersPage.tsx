@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Download, Edit, MessageCircle, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api } from '../lib/api';
-import { formatINR } from '../lib/format';
+import { formatINR, resizeImageFileToDataUrl } from '../lib/format';
 import { Badge, Button, Card, InputField, Modal, PageHeader, PageTabs, SelectField } from '../components/UI';
 import { PaymentReminderModal, PaymentReminderTarget } from '../components/PaymentReminderModal';
 import { useAuth } from '../context/AuthContext';
@@ -51,10 +51,10 @@ export const CompanyMasterPage: React.FC = () => {
   });
 
   const handleLogoUpload = async (companyId: string, file: File) => {
-    const fd = new FormData();
-    fd.append('logo', file);
-    await api.post(`/companies/${companyId}/logo`, fd);
-    qc.invalidateQueries({ queryKey: ['companies'] });
+    const pngDataUrl = await resizeImageFileToDataUrl(file, 260);
+    await api.put(`/companies/${companyId}`, { logoUrl: pngDataUrl });
+    await qc.invalidateQueries({ queryKey: ['companies'] });
+    await refreshSession();
   };
 
   return (

@@ -1813,172 +1813,173 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
         }}
         title={previewTemplateOpen ? `Preview & Customize ${singleTitle}` : `Preview ${singleTitle}`}
         maxWidth={previewTemplateOpen ? 'max-w-7xl' : 'max-w-5xl'}
-      >
-        <div className="space-y-3">
-          <div className="flex items-center justify-end pb-2 border-b border-slate-200">
-            <button
-              type="button"
-              onClick={() => setPreviewTemplateOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${previewTemplateOpen
-                ? 'bg-[#0f2942] text-white border-[#0f2942]'
-                : 'bg-white text-[#0f2942] border-slate-300 hover:bg-slate-50'
-                }`}
-            >
-              <Palette className="w-3.5 h-3.5" />
-              {previewTemplateOpen ? 'Hide Template' : 'Template'}
-            </button>
+        bodyClassName="p-3 sm:p-4 flex flex-col gap-2.5 overflow-hidden"
+        footer={
+          <div className="space-y-2">
+            {errorMsg && <div className="p-2 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>}
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2">
+              <Button type="button" variant="outline" className="w-full sm:w-auto justify-center" onClick={() => setPreviewOpen(false)}>
+                Back to Edit
+              </Button>
+              <Button type="button" className="w-full sm:w-auto justify-center" disabled={saveDocMut.isPending} onClick={() => saveDocMut.mutate()}>
+                {saveDocMut.isPending ? 'Generating...' : `Generate ${singleTitle}`}
+              </Button>
+            </div>
           </div>
-
-          <div
-            className={`relative overflow-hidden ${previewTemplateOpen
-              ? 'min-h-[420px] lg:min-h-0 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-4 lg:items-start'
-              : 'block'
+        }
+      >
+        <div className="shrink-0 flex items-center justify-end pb-2 border-b border-slate-200">
+          <button
+            type="button"
+            onClick={() => setPreviewTemplateOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${previewTemplateOpen
+              ? 'bg-[#0f2942] text-white border-[#0f2942]'
+              : 'bg-white text-[#0f2942] border-slate-300 hover:bg-slate-50'
               }`}
           >
-            <div className="bg-slate-100/80 p-2 sm:p-4 rounded-xl border border-slate-200 overflow-auto max-h-[66vh]">
-              <InvoicePreviewSheet
-                inv={previewDocData}
-                company={activeCompany}
-                printCfg={previewPrintCfg}
-                docTitle={singleTitle}
-                displayCompanyName={isGstBill ? activeCompany?.name || '' : nonGstHeader.companyName}
-                displayCompanyAddress={isGstBill ? defaultGstAddress : nonGstHeader.companyAddress}
-                effectiveLogo={isGstBill ? activeCompany?.logoUrl || '' : nonGstHeader.logoUrl || ''}
-                qrDataUrl={previewQrUrl}
-                effectiveUpiId={previewUpiId}
-                qrPayableAmount={previewPayableAmt}
-                upiUri={previewUpiUri}
-              />
-            </div>
+            <Palette className="w-3.5 h-3.5" />
+            {previewTemplateOpen ? 'Hide Template' : 'Template'}
+          </button>
+        </div>
 
-            {previewTemplateOpen && (
-              <div
-                onClick={() => setPreviewTemplateOpen(false)}
-                className="lg:hidden absolute inset-0 z-20 bg-slate-900/35 rounded-xl"
-              />
-            )}
+        <div
+          className={`flex-1 min-h-0 relative overflow-hidden ${previewTemplateOpen
+            ? 'min-h-[300px] lg:min-h-0 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-4 lg:items-stretch'
+            : 'flex flex-col'
+            }`}
+        >
+          <div className="h-full bg-slate-100/80 p-2 sm:p-4 rounded-xl border border-slate-200 overflow-auto">
+            <InvoicePreviewSheet
+              inv={previewDocData}
+              company={activeCompany}
+              printCfg={previewPrintCfg}
+              docTitle={singleTitle}
+              displayCompanyName={isGstBill ? activeCompany?.name || '' : nonGstHeader.companyName}
+              displayCompanyAddress={isGstBill ? defaultGstAddress : nonGstHeader.companyAddress}
+              effectiveLogo={isGstBill ? activeCompany?.logoUrl || '' : nonGstHeader.logoUrl || ''}
+              qrDataUrl={previewQrUrl}
+              effectiveUpiId={previewUpiId}
+              qrPayableAmount={previewPayableAmt}
+              upiUri={previewUpiUri}
+            />
+          </div>
 
-            {previewTemplateOpen && (
-              <div className="absolute inset-y-0 right-0 z-30 w-[86%] max-w-[330px] overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl shadow-2xl space-y-3 lg:static lg:z-auto lg:w-auto lg:max-w-none lg:max-h-[66vh] lg:shadow-none">
-                <div className="flex items-center justify-between lg:hidden pb-2 border-b border-slate-200">
-                  <span className="text-xs font-bold text-[#0f2942] uppercase tracking-wider">Choose Template</span>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTemplateOpen(false)}
-                    className="p-1 rounded-md text-slate-500 hover:bg-slate-200"
-                    aria-label="Close templates"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <BillStyleSelector
-                  templateStyle={templateStyle}
-                  themeColor={themeColor}
-                  onChangeStyle={(style) => {
-                    setTemplateStyle(style);
-                    localStorage.setItem('erp_bill_style', style);
-                    if (window.innerWidth < 1024) setPreviewTemplateOpen(false);
-                  }}
-                  onChangeColor={(color) => {
-                    setThemeColor(color);
-                    localStorage.setItem('erp_bill_color', color);
-                  }}
-                  compact
-                  sidebar
-                />
-                <div className="pt-2.5 border-t border-slate-200 space-y-2.5 text-xs">
-                  <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">
-                    Show in {singleTitle}:
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(header.showGstInPrint)}
-                        onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
-                      />
-                      GST (CGST + SGST)
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={previewToggles.showHsn}
-                        onChange={(e) => setPreviewToggles((t) => ({ ...t, showHsn: e.target.checked }))}
-                      />
-                      HSN
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={previewToggles.showSize}
-                        onChange={(e) => setPreviewToggles((t) => ({ ...t, showSize: e.target.checked }))}
-                      />
-                      Size / Sq.Mtr
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={previewToggles.showBank}
-                        onChange={(e) => setPreviewToggles((t) => ({ ...t, showBank: e.target.checked }))}
-                      />
-                      Bank Details
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={previewToggles.showCompany}
-                        onChange={(e) => setPreviewToggles((t) => ({ ...t, showCompany: e.target.checked }))}
-                      />
-                      Company Header
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-[#0f2942]">
-                      <input
-                        type="checkbox"
-                        checked={previewToggles.showQr}
-                        onChange={(e) => setPreviewToggles((t) => ({ ...t, showQr: e.target.checked }))}
-                      />
-                      UPI Payment QR
-                    </label>
-                  </div>
-                  <div className="space-y-2 p-2.5 rounded-lg bg-white border border-slate-200">
-                    <div className="flex items-center gap-1.5 font-semibold text-slate-700">
-                      <QrCode className="w-4 h-4 text-emerald-600" />
-                      <span>UPI ID:</span>
-                    </div>
-                    <input
-                      type="text"
-                      placeholder="e.g. yourshop@okaxis"
-                      value={previewUpiDraft.upiId}
-                      onChange={(e) => setPreviewUpiDraft((d) => ({ ...d, upiId: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="w-full justify-center"
-                      disabled={previewUpiSaving}
-                      onClick={handleSavePreviewUpi}
-                    >
-                      {previewUpiSaving ? 'Saving...' : 'Save UPI ID'}
-                    </Button>
-                  </div>
-                  {previewUpiErr && <p className="text-xs text-red-600">{previewUpiErr}</p>}
-                </div>
+          {previewTemplateOpen && (
+            <div
+              onClick={() => setPreviewTemplateOpen(false)}
+              className="lg:hidden absolute inset-0 z-20 bg-slate-900/35 rounded-xl"
+            />
+          )}
+
+          {previewTemplateOpen && (
+            <div className="absolute inset-y-0 right-0 z-30 w-[86%] max-w-[330px] overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl shadow-2xl space-y-3 lg:static lg:z-auto lg:w-auto lg:max-w-none lg:h-full lg:shadow-none">
+              <div className="flex items-center justify-between lg:hidden pb-2 border-b border-slate-200">
+                <span className="text-xs font-bold text-[#0f2942] uppercase tracking-wider">Choose Template</span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplateOpen(false)}
+                  className="p-1 rounded-md text-slate-500 hover:bg-slate-200"
+                  aria-label="Close templates"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-            )}
-          </div>
-
-          {errorMsg && <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>}
-
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2 pt-2 border-t border-slate-200">
-            <Button type="button" variant="outline" onClick={() => setPreviewOpen(false)}>
-              Back to Edit
-            </Button>
-            <Button type="button" disabled={saveDocMut.isPending} onClick={() => saveDocMut.mutate()}>
-              {saveDocMut.isPending ? 'Generating...' : `Generate ${singleTitle}`}
-            </Button>
-          </div>
+              <BillStyleSelector
+                templateStyle={templateStyle}
+                themeColor={themeColor}
+                onChangeStyle={(style) => {
+                  setTemplateStyle(style);
+                  localStorage.setItem('erp_bill_style', style);
+                  if (window.innerWidth < 1024) setPreviewTemplateOpen(false);
+                }}
+                onChangeColor={(color) => {
+                  setThemeColor(color);
+                  localStorage.setItem('erp_bill_color', color);
+                }}
+                compact
+                sidebar
+              />
+              <div className="pt-2.5 border-t border-slate-200 space-y-2.5 text-xs">
+                <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">
+                  Show in {singleTitle}:
+                </div>
+                <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(header.showGstInPrint)}
+                      onChange={(e) => setHeader((h: any) => ({ ...h, showGstInPrint: e.target.checked }))}
+                    />
+                    GST (CGST + SGST)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={previewToggles.showHsn}
+                      onChange={(e) => setPreviewToggles((t) => ({ ...t, showHsn: e.target.checked }))}
+                    />
+                    HSN
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={previewToggles.showSize}
+                      onChange={(e) => setPreviewToggles((t) => ({ ...t, showSize: e.target.checked }))}
+                    />
+                    Size / Sq.Mtr
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={previewToggles.showBank}
+                      onChange={(e) => setPreviewToggles((t) => ({ ...t, showBank: e.target.checked }))}
+                    />
+                    Bank Details
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={previewToggles.showCompany}
+                      onChange={(e) => setPreviewToggles((t) => ({ ...t, showCompany: e.target.checked }))}
+                    />
+                    Company Header
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-[#0f2942]">
+                    <input
+                      type="checkbox"
+                      checked={previewToggles.showQr}
+                      onChange={(e) => setPreviewToggles((t) => ({ ...t, showQr: e.target.checked }))}
+                    />
+                    UPI Payment QR
+                  </label>
+                </div>
+                <div className="space-y-2 p-2.5 rounded-lg bg-white border border-slate-200">
+                  <div className="flex items-center gap-1.5 font-semibold text-slate-700">
+                    <QrCode className="w-4 h-4 text-emerald-600" />
+                    <span>UPI ID:</span>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="e.g. yourshop@okaxis"
+                    value={previewUpiDraft.upiId}
+                    onChange={(e) => setPreviewUpiDraft((d) => ({ ...d, upiId: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="w-full justify-center"
+                    disabled={previewUpiSaving}
+                    onClick={handleSavePreviewUpi}
+                  >
+                    {previewUpiSaving ? 'Saving...' : 'Save UPI ID'}
+                  </Button>
+                </div>
+                {previewUpiErr && <p className="text-xs text-red-600">{previewUpiErr}</p>}
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
 

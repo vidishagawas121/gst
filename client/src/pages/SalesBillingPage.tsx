@@ -192,19 +192,24 @@ export const SalesInvoiceFormPage: React.FC = () => {
     queryFn: async () => (await api.get('/products?limit=5000&activeOnly=true')).data.data,
   });
 
-  const productOptions: SearchableOption[] = useMemo(
-    () =>
-      (productsData || []).map((p: any) => {
-        const dims = p.sizeA > 0 && p.sizeB > 0 ? ` (${p.sizeA}x${p.sizeB})` : '';
-        return {
-          value: p._id,
-          label: `${p.brand ? `${p.brand} ` : ''}${p.name}${dims}`,
-          subLabel: `₹${p.salesRate || 0}`,
-          searchText: [p.productCode, p.barcode, p.brand, p.name, p.hsnCode, p.dimensionsText].filter(Boolean).join(' '),
-        };
-      }),
-    [productsData],
-  );
+  const productOptions: SearchableOption[] = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: SearchableOption[] = [];
+    for (const p of productsData || []) {
+      const dims = p.sizeA > 0 && p.sizeB > 0 ? ` (${p.sizeA}x${p.sizeB})` : '';
+      const label = `${p.brand ? `${p.brand} ` : ''}${p.name}${dims}`.replace(/\s+/g, ' ').trim();
+      const dedupeKey = label.toLowerCase();
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      opts.push({
+        value: p._id,
+        label,
+        subLabel: `₹${p.salesRate || 0}`,
+        searchText: [p.productCode, p.barcode, p.brand, p.name, p.hsnCode, p.dimensionsText].filter(Boolean).join(' '),
+      });
+    }
+    return opts;
+  }, [productsData]);
 
   // Load source document if editing, duplicating, or converting
   useEffect(() => {
@@ -384,7 +389,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
             sizeC: p.sizeC || 0,
             rate: p.salesRate || 0,
             purchaseRate: p.purchaseRate || 0,
-            gstPercent: p.gstPercent ?? 18,
+            gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
             discountPercent: p.discountPercent || 0,
           }
           : row,

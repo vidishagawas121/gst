@@ -119,11 +119,22 @@ const printConfigZod = z.object({
   showCompany: z.boolean(),
   showQr: z.boolean().optional(),
   templateStyle: z
-    .enum(['CLASSIC', 'MODERN', 'MINIMAL', 'BOLD', 'COMPACT', 'ELEGANT'])
+    .enum([
+      'CLASSIC',
+      'MODERN',
+      'MINIMAL',
+      'BOLD',
+      'COMPACT',
+      'ELEGANT',
+      'FREIGHT_GRID',
+      'DUAL_RIBBON',
+      'TRADITIONAL_SLIP',
+      'ANGULAR_PRO',
+    ])
     .optional()
     .default('CLASSIC'),
   themeColor: z
-    .enum(['NAVY', 'TEAL', 'INDIGO', 'BURGUNDY', 'AMBER', 'CHARCOAL'])
+    .enum(['NAVY', 'TEAL', 'INDIGO', 'BURGUNDY', 'AMBER', 'CHARCOAL', 'LEAF_GREEN', 'SAFFRON_DUAL'])
     .optional()
     .default('NAVY'),
   customCompanyName: z.string().nullable().optional().default(null),

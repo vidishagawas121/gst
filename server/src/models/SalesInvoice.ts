@@ -25,8 +25,18 @@ export interface ISalesInvoice extends Document {
     showBank?: boolean;
     showCompany?: boolean;
     showQr?: boolean;
-    templateStyle?: 'CLASSIC' | 'MODERN' | 'MINIMAL' | 'BOLD' | 'COMPACT' | 'ELEGANT';
-    themeColor?: 'NAVY' | 'TEAL' | 'INDIGO' | 'BURGUNDY' | 'AMBER' | 'CHARCOAL';
+    templateStyle?:
+      | 'CLASSIC'
+      | 'MODERN'
+      | 'MINIMAL'
+      | 'BOLD'
+      | 'COMPACT'
+      | 'ELEGANT'
+      | 'FREIGHT_GRID'
+      | 'DUAL_RIBBON'
+      | 'TRADITIONAL_SLIP'
+      | 'ANGULAR_PRO';
+    themeColor?: 'NAVY' | 'TEAL' | 'INDIGO' | 'BURGUNDY' | 'AMBER' | 'CHARCOAL' | 'LEAF_GREEN' | 'SAFFRON_DUAL';
     customCompanyName?: string | null;
     customCompanyAddress?: string | null;
     customLogo?: string | null;
@@ -124,12 +134,23 @@ const SalesInvoiceSchema = new Schema<ISalesInvoice>(
       showQr: { type: Boolean },
       templateStyle: {
         type: String,
-        enum: ['CLASSIC', 'MODERN', 'MINIMAL', 'BOLD', 'COMPACT', 'ELEGANT'],
+        enum: [
+          'CLASSIC',
+          'MODERN',
+          'MINIMAL',
+          'BOLD',
+          'COMPACT',
+          'ELEGANT',
+          'FREIGHT_GRID',
+          'DUAL_RIBBON',
+          'TRADITIONAL_SLIP',
+          'ANGULAR_PRO',
+        ],
         default: 'CLASSIC',
       },
       themeColor: {
         type: String,
-        enum: ['NAVY', 'TEAL', 'INDIGO', 'BURGUNDY', 'AMBER', 'CHARCOAL'],
+        enum: ['NAVY', 'TEAL', 'INDIGO', 'BURGUNDY', 'AMBER', 'CHARCOAL', 'LEAF_GREEN', 'SAFFRON_DUAL'],
         default: 'NAVY',
       },
       customCompanyName: { type: String, default: null },

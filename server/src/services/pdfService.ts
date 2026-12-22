@@ -8,19 +8,39 @@ import { IDocumentLineItem } from '../models/DocumentLineItem.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export type BillTemplateStyle = 'CLASSIC' | 'MODERN' | 'MINIMAL' | 'BOLD' | 'COMPACT' | 'ELEGANT';
-export type BillThemeColor = 'NAVY' | 'TEAL' | 'INDIGO' | 'BURGUNDY' | 'AMBER' | 'CHARCOAL';
+export type BillTemplateStyle =
+  | 'CLASSIC'
+  | 'MODERN'
+  | 'MINIMAL'
+  | 'BOLD'
+  | 'COMPACT'
+  | 'ELEGANT'
+  | 'FREIGHT_GRID'
+  | 'DUAL_RIBBON'
+  | 'TRADITIONAL_SLIP'
+  | 'ANGULAR_PRO';
+export type BillThemeColor =
+  | 'NAVY'
+  | 'TEAL'
+  | 'INDIGO'
+  | 'BURGUNDY'
+  | 'AMBER'
+  | 'CHARCOAL'
+  | 'LEAF_GREEN'
+  | 'SAFFRON_DUAL';
 
 const PDF_COLOR_THEMES: Record<
   BillThemeColor,
-  { primary: string; dark: string; tint: string; soft: string; border: string }
+  { primary: string; dark: string; accent: string; tint: string; soft: string; border: string }
 > = {
-  NAVY: { primary: '#0f2942', dark: '#091c2f', tint: '#dbeafe', soft: '#f8fafc', border: '#bfdbfe' },
-  TEAL: { primary: '#0d6e66', dark: '#09544e', tint: '#ccfbf1', soft: '#f0fdfa', border: '#99f6e4' },
-  INDIGO: { primary: '#3730a3', dark: '#312e81', tint: '#e0e7ff', soft: '#eef2ff', border: '#c7d2fe' },
-  BURGUNDY: { primary: '#9f1239', dark: '#881337', tint: '#ffe4e6', soft: '#fff1f2', border: '#fecdd3' },
-  AMBER: { primary: '#b45309', dark: '#92400e', tint: '#fef3c7', soft: '#fffbeb', border: '#fde68a' },
-  CHARCOAL: { primary: '#1e293b', dark: '#0f172a', tint: '#e2e8f0', soft: '#f8fafc', border: '#cbd5e1' },
+  NAVY: { primary: '#0f2942', dark: '#091c2f', accent: '#0284c7', tint: '#dbeafe', soft: '#f8fafc', border: '#bfdbfe' },
+  TEAL: { primary: '#0d6e66', dark: '#09544e', accent: '#14b8a6', tint: '#ccfbf1', soft: '#f0fdfa', border: '#99f6e4' },
+  INDIGO: { primary: '#3730a3', dark: '#312e81', accent: '#6366f1', tint: '#e0e7ff', soft: '#eef2ff', border: '#c7d2fe' },
+  BURGUNDY: { primary: '#b91c1c', dark: '#881337', accent: '#1e293b', tint: '#ffe4e6', soft: '#fff1f2', border: '#fecdd3' },
+  AMBER: { primary: '#b45309', dark: '#92400e', accent: '#0f2942', tint: '#fef3c7', soft: '#fffbeb', border: '#fde68a' },
+  CHARCOAL: { primary: '#1e293b', dark: '#0f172a', accent: '#475569', tint: '#e2e8f0', soft: '#f8fafc', border: '#cbd5e1' },
+  LEAF_GREEN: { primary: '#4d7c0f', dark: '#365314', accent: '#1e293b', tint: '#ecfccb', soft: '#f7fee7', border: '#bef264' },
+  SAFFRON_DUAL: { primary: '#0c3b52', dark: '#082736', accent: '#f59e0b', tint: '#ffedd5', soft: '#fff7ed', border: '#fed7aa' },
 };
 
 export interface PdfPrintOptions {
@@ -287,6 +307,27 @@ export async function generateDocumentPdfBuffer(
 
     if (styleKey === 'MODERN' || styleKey === 'ELEGANT') {
       doc.rect(0, 0, doc.page.width, styleKey === 'ELEGANT' ? 6 : 8).fill(palette.primary);
+    } else if (styleKey === 'DUAL_RIBBON') {
+      const splitX = doc.page.width * 0.64;
+      doc.polygon([0, 0], [splitX, 0], [splitX - 24, 14], [0, 14]).fill(palette.primary);
+      doc.polygon([splitX + 8, 0], [doc.page.width, 0], [doc.page.width, 14], [splitX - 16, 14]).fill(palette.accent);
+    } else if (styleKey === 'ANGULAR_PRO') {
+      doc.polygon([0, 0], [doc.page.width * 0.62, 0], [doc.page.width * 0.45, 58], [0, 58]).fill(palette.dark);
+      doc.polygon([doc.page.width * 0.56, 0], [doc.page.width, 0], [doc.page.width, 52], [doc.page.width * 0.46, 52]).fill(palette.primary);
+      doc.y = Math.max(doc.y, 18);
+    } else if (styleKey === 'TRADITIONAL_SLIP') {
+      doc.rect(left, 14, pageW, 18).fill(palette.primary);
+      doc
+        .fillColor('#ffffff')
+        .font('Helvetica-Bold')
+        .fontSize(7.5)
+        .text(
+          `${showGst && company?.gstin ? `GSTIN: ${company.gstin}` : 'CASH / CREDIT BILL'}   |   ${company?.state || 'Maharashtra'} (${company?.stateCode || '27'})`,
+          left + 8,
+          19,
+          { width: pageW - 16, align: 'center' },
+        );
+      doc.y = 38;
     }
 
     // Header
@@ -304,6 +345,7 @@ export async function generateDocumentPdfBuffer(
       const hasLogo = useCustomLogo || useDefaultLogo;
       const logoSize = isSmall ? 38 : 50;
       const headerTopY = doc.y;
+      const useWhiteHeaderText = styleKey === 'BOLD' || styleKey === 'ANGULAR_PRO';
 
       if (styleKey === 'BOLD') {
         const bannerH = isSmall ? 58 : 72;
@@ -312,48 +354,66 @@ export async function generateDocumentPdfBuffer(
 
       if (useCustomLogo && customLogoBuf) {
         try {
-          doc.image(customLogoBuf, left + (styleKey === 'BOLD' ? 8 : 0), headerTopY, { fit: [logoSize, logoSize] });
+          doc.image(customLogoBuf, left + (useWhiteHeaderText ? 8 : 0), headerTopY, { fit: [logoSize, logoSize] });
         } catch {
           // ignore invalid image
         }
       } else if (useDefaultLogo && logoPath) {
         try {
-          doc.image(logoPath, left + (styleKey === 'BOLD' ? 8 : 0), headerTopY, { width: isSmall ? 36 : 48 });
+          doc.image(logoPath, left + (useWhiteHeaderText ? 8 : 0), headerTopY, { width: isSmall ? 36 : 48 });
         } catch {
           // ignore invalid image
         }
       }
 
-      const textX = hasLogo ? left + (isSmall ? 52 : 66) : left + (styleKey === 'BOLD' ? 10 : 0);
-      const textW = hasLogo ? pageW - (isSmall ? 58 : 74) : pageW - (styleKey === 'BOLD' ? 20 : 0);
+      const textX = hasLogo ? left + (isSmall ? 52 : 66) : left + (useWhiteHeaderText ? 10 : 0);
+      const textW = hasLogo ? pageW - (isSmall ? 58 : 74) : pageW - (useWhiteHeaderText ? 20 : 0);
 
       if (effectiveCompanyName) {
         doc
           .font('Helvetica-Bold')
           .fontSize(isSmall ? 12 : 16)
-          .fillColor(styleKey === 'BOLD' ? '#ffffff' : palette.primary)
-          .text(effectiveCompanyName, textX, doc.y, { width: textW });
+          .fillColor(useWhiteHeaderText ? '#ffffff' : palette.primary)
+          .text(effectiveCompanyName, textX, doc.y, {
+            width: textW,
+            align: styleKey === 'DUAL_RIBBON' || styleKey === 'TRADITIONAL_SLIP' ? 'center' : 'left',
+          });
       }
-      if (effectiveCompanyAddress) {
+      if (styleKey === 'FREIGHT_GRID' && effectiveCompanyAddress) {
+        doc.rect(textX, doc.y + 2, textW, 15).fill(palette.primary);
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(isSmall ? 7 : 8)
+          .fillColor('#ffffff')
+          .text(effectiveCompanyAddress, textX + 6, doc.y + 5, { width: textW - 12 });
+        doc.y += 6;
+      } else if (effectiveCompanyAddress) {
         doc
           .font('Helvetica')
           .fontSize(isSmall ? 7 : 8.5)
-          .fillColor(styleKey === 'BOLD' ? '#e2e8f0' : '#334155')
-          .text(effectiveCompanyAddress, textX, doc.y + 2, { width: textW });
+          .fillColor(useWhiteHeaderText ? '#e2e8f0' : '#334155')
+          .text(effectiveCompanyAddress, textX, doc.y + 2, {
+            width: textW,
+            align: styleKey === 'DUAL_RIBBON' || styleKey === 'TRADITIONAL_SLIP' ? 'center' : 'left',
+          });
       }
-      if (showGst) {
+      if (showGst && styleKey !== 'TRADITIONAL_SLIP') {
         doc
           .font('Helvetica')
           .fontSize(isSmall ? 7 : 8.5)
-          .fillColor(styleKey === 'BOLD' ? '#f1f5f9' : '#334155')
+          .fillColor(useWhiteHeaderText ? '#f1f5f9' : '#334155')
           .text(
             `GSTIN: ${company?.gstin || 'N/A'} | State: ${company?.state || 'Maharashtra'} (${company?.stateCode || '27'})`,
             textX,
             doc.y + 1,
+            {
+              width: textW,
+              align: styleKey === 'DUAL_RIBBON' ? 'center' : 'left',
+            },
           );
       }
-      if (hasLogo || styleKey === 'BOLD') {
-        doc.y = Math.max(doc.y, headerTopY + (styleKey === 'BOLD' ? (isSmall ? 60 : 74) : logoSize + 4));
+      if (hasLogo || useWhiteHeaderText) {
+        doc.y = Math.max(doc.y, headerTopY + (useWhiteHeaderText ? (isSmall ? 54 : 66) : logoSize + 4));
       }
       doc.moveDown(0.5);
     }
@@ -460,9 +520,21 @@ export async function generateDocumentPdfBuffer(
 
     const drawTableHeader = () => {
       const y = doc.y;
-      const headerBg = styleKey === 'MODERN' || styleKey === 'BOLD' ? palette.primary : styleKey === 'MINIMAL' ? palette.soft : palette.tint;
-      const headerTxt = styleKey === 'MODERN' || styleKey === 'BOLD' ? '#ffffff' : palette.dark;
+      const darkHdr =
+        styleKey === 'MODERN' ||
+        styleKey === 'BOLD' ||
+        styleKey === 'DUAL_RIBBON' ||
+        styleKey === 'ANGULAR_PRO';
+      const headerBg = darkHdr
+        ? palette.primary
+        : styleKey === 'MINIMAL' || styleKey === 'FREIGHT_GRID'
+          ? palette.soft
+          : palette.tint;
+      const headerTxt = darkHdr ? '#ffffff' : palette.dark;
       doc.rect(left, y, pageW, 16).fill(headerBg);
+      if (styleKey === 'FREIGHT_GRID' || styleKey === 'TRADITIONAL_SLIP') {
+        doc.rect(left, y, pageW, 16).strokeColor(palette.dark).lineWidth(0.75).stroke();
+      }
       doc.fillColor(headerTxt).font('Helvetica-Bold').fontSize(isSmall ? 6.5 : 8);
       let x = left + 2;
       baseCols.forEach((c) => {

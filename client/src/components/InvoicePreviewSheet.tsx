@@ -2,8 +2,26 @@ import React from 'react';
 import { ImagePlus, Palette, QrCode, Sparkles, X } from 'lucide-react';
 import { formatDateIN, formatINR } from '../lib/format';
 
-export type BillTemplateStyle = 'CLASSIC' | 'MODERN' | 'MINIMAL' | 'BOLD' | 'COMPACT' | 'ELEGANT';
-export type BillThemeColor = 'NAVY' | 'TEAL' | 'INDIGO' | 'BURGUNDY' | 'AMBER' | 'CHARCOAL';
+export type BillTemplateStyle =
+  | 'CLASSIC'
+  | 'MODERN'
+  | 'MINIMAL'
+  | 'BOLD'
+  | 'COMPACT'
+  | 'ELEGANT'
+  | 'FREIGHT_GRID'
+  | 'DUAL_RIBBON'
+  | 'TRADITIONAL_SLIP'
+  | 'ANGULAR_PRO';
+export type BillThemeColor =
+  | 'NAVY'
+  | 'TEAL'
+  | 'INDIGO'
+  | 'BURGUNDY'
+  | 'AMBER'
+  | 'CHARCOAL'
+  | 'LEAF_GREEN'
+  | 'SAFFRON_DUAL';
 
 export const BILL_STYLES: Array<{
   id: BillTemplateStyle;
@@ -16,12 +34,17 @@ export const BILL_STYLES: Array<{
   { id: 'MINIMAL', label: 'Clean Minimal', desc: 'Light studio lines & open spacing' },
   { id: 'COMPACT', label: 'Compact Ledger', desc: 'Striped rows for dense item lists' },
   { id: 'ELEGANT', label: 'Executive Frame', desc: 'Framed border & tinted summary card' },
+  { id: 'FREIGHT_GRID', label: 'Industrial Grid', desc: 'Full boxed GST grid & bank/QR box' },
+  { id: 'DUAL_RIBBON', label: 'Dual Ribbon', desc: 'Top & bottom diagonal dual-color bars' },
+  { id: 'TRADITIONAL_SLIP', label: 'Bill Book Slip', desc: 'Classic Indian supplier challan bill' },
+  { id: 'ANGULAR_PRO', label: 'Angular Modern', desc: 'Geometric slanted header & dark party box' },
 ];
 
 export const BILL_COLORS: Array<{
   id: BillThemeColor;
   label: string;
   primary: string;
+  accent: string;
   tint: string;
   soft: string;
   border: string;
@@ -31,6 +54,7 @@ export const BILL_COLORS: Array<{
     id: 'NAVY',
     label: 'Classic Navy',
     primary: '#0f2942',
+    accent: '#0284c7',
     tint: '#dbeafe',
     soft: '#f8fafc',
     border: '#bfdbfe',
@@ -40,6 +64,7 @@ export const BILL_COLORS: Array<{
     id: 'TEAL',
     label: 'Emerald Teal',
     primary: '#0d6e66',
+    accent: '#14b8a6',
     tint: '#ccfbf1',
     soft: '#f0fdfa',
     border: '#99f6e4',
@@ -49,6 +74,7 @@ export const BILL_COLORS: Array<{
     id: 'INDIGO',
     label: 'Royal Indigo',
     primary: '#4338ca',
+    accent: '#6366f1',
     tint: '#e0e7ff',
     soft: '#eef2ff',
     border: '#c7d2fe',
@@ -56,8 +82,9 @@ export const BILL_COLORS: Array<{
   },
   {
     id: 'BURGUNDY',
-    label: 'Crimson Ruby',
-    primary: '#9f1239',
+    label: 'Crimson Red',
+    primary: '#b91c1c',
+    accent: '#1e293b',
     tint: '#ffe4e6',
     soft: '#fff1f2',
     border: '#fecdd3',
@@ -67,15 +94,37 @@ export const BILL_COLORS: Array<{
     id: 'AMBER',
     label: 'Saffron Gold',
     primary: '#b45309',
+    accent: '#0f2942',
     tint: '#fef3c7',
     soft: '#fffbeb',
     border: '#fde68a',
     textOnPrimary: '#ffffff',
   },
   {
+    id: 'LEAF_GREEN',
+    label: 'Leaf Green',
+    primary: '#4d7c0f',
+    accent: '#1e293b',
+    tint: '#ecfccb',
+    soft: '#f7fee7',
+    border: '#bef264',
+    textOnPrimary: '#ffffff',
+  },
+  {
+    id: 'SAFFRON_DUAL',
+    label: 'Navy + Orange',
+    primary: '#0c3b52',
+    accent: '#f59e0b',
+    tint: '#ffedd5',
+    soft: '#fff7ed',
+    border: '#fed7aa',
+    textOnPrimary: '#ffffff',
+  },
+  {
     id: 'CHARCOAL',
     label: 'Charcoal Ink',
     primary: '#1e293b',
+    accent: '#475569',
     tint: '#e2e8f0',
     soft: '#f8fafc',
     border: '#cbd5e1',
@@ -115,7 +164,7 @@ export const BillStyleSelector: React.FC<{
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div className="flex items-center gap-1.5 font-bold text-slate-700 uppercase tracking-wider text-[11px]">
           <Sparkles className="w-3.5 h-3.5" style={{ color: palette.primary }} />
-          Bill Style (6 Designs)
+          Bill Style ({BILL_STYLES.length} Designs)
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <span className="inline-flex items-center gap-1 font-bold text-slate-700 uppercase tracking-wider text-[11px]">
@@ -143,7 +192,7 @@ export const BillStyleSelector: React.FC<{
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {BILL_STYLES.map((st) => {
           const active = st.id === templateStyle;
           return (
@@ -203,6 +252,46 @@ export const BillStyleSelector: React.FC<{
                     <div className="h-1 w-full rounded-xs" style={{ backgroundColor: palette.tint }} />
                   </div>
                 )}
+                {st.id === 'FREIGHT_GRID' && (
+                  <>
+                    <div className="h-1.5 w-full rounded-xs" style={{ backgroundColor: palette.primary }} />
+                    <div className="h-2.5 w-full border border-slate-400 bg-white" />
+                  </>
+                )}
+                {st.id === 'DUAL_RIBBON' && (
+                  <div className="h-full flex flex-col justify-between">
+                    <div
+                      className="h-1.5 w-full"
+                      style={{
+                        background: `linear-gradient(125deg, ${palette.primary} 60%, #fff 60%, #fff 65%, ${palette.accent} 65%)`,
+                      }}
+                    />
+                    <div
+                      className="h-1 w-full"
+                      style={{
+                        background: `linear-gradient(125deg, ${palette.accent} 35%, #fff 35%, #fff 40%, ${palette.primary} 40%)`,
+                      }}
+                    />
+                  </div>
+                )}
+                {st.id === 'TRADITIONAL_SLIP' && (
+                  <>
+                    <div className="h-1.5 w-full rounded-xs" style={{ backgroundColor: palette.primary }} />
+                    <div className="h-px w-full border-b border-dotted border-slate-500" />
+                    <div className="h-1.5 w-full border border-slate-300 bg-white" />
+                  </>
+                )}
+                {st.id === 'ANGULAR_PRO' && (
+                  <>
+                    <div
+                      className="h-2 w-full"
+                      style={{
+                        background: `linear-gradient(135deg, #1e293b 52%, #fff 52%, #fff 56%, ${palette.primary} 56%)`,
+                      }}
+                    />
+                    <div className="h-1 w-1/2 rounded-xs bg-slate-800" />
+                  </>
+                )}
               </div>
               <div className="font-bold text-[11px] text-slate-900 truncate">{st.label}</div>
               <div className="text-[10px] text-slate-500 truncate">{st.desc}</div>
@@ -259,6 +348,10 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
   const isMinimal = styleKey === 'MINIMAL';
   const isCompact = styleKey === 'COMPACT';
   const isElegant = styleKey === 'ELEGANT';
+  const isFreight = styleKey === 'FREIGHT_GRID';
+  const isDualRibbon = styleKey === 'DUAL_RIBBON';
+  const isTraditional = styleKey === 'TRADITIONAL_SLIP';
+  const isAngular = styleKey === 'ANGULAR_PRO';
   const isThermal = paperSize === '80MM' || paperSize === '58MM';
 
   const containerWidth = isThermal
@@ -273,24 +366,92 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
     ? { borderTop: `5px solid ${palette.primary}`, borderColor: palette.border }
     : isModern
       ? { borderTop: `6px solid ${palette.primary}` }
-      : isBold
-        ? { borderColor: palette.primary }
+      : isBold || isFreight || isTraditional
+        ? { borderColor: isFreight || isTraditional ? '#334155' : palette.primary }
         : {};
 
   const tableHeaderStyle: React.CSSProperties =
-    isModern || isBold
+    isModern || isBold || isDualRibbon || isAngular
       ? { backgroundColor: palette.primary, color: '#ffffff' }
       : isMinimal
         ? { backgroundColor: '#ffffff', color: palette.primary, borderBottom: `2px solid ${palette.primary}` }
-        : { backgroundColor: palette.tint, color: palette.primary };
+        : isFreight || isTraditional
+          ? { backgroundColor: palette.soft, color: '#0f172a', borderColor: '#334155' }
+          : { backgroundColor: palette.tint, color: palette.primary };
 
   return (
     <div
-      className={`print-container bg-white rounded-xl border shadow-xs mx-auto overflow-hidden ${containerWidth} ${
-        isElegant ? 'border-2' : 'border-slate-200/90'
-      }`}
+      className={`print-container bg-white border shadow-xs mx-auto overflow-hidden ${
+        isFreight || isTraditional ? 'rounded-sm border-2' : 'rounded-xl'
+      } ${containerWidth} ${isElegant ? 'border-2' : 'border-slate-200/90'}`}
       style={containerFrameStyle}
     >
+      {/* DUAL RIBBON Top Diagonal Bar (Image 2) */}
+      {isDualRibbon && (
+        <div
+          className="h-3.5 w-full"
+          style={{
+            background: `linear-gradient(125deg, ${palette.primary} 62%, #ffffff 62%, #ffffff 64.5%, ${palette.accent} 64.5%)`,
+          }}
+        />
+      )}
+
+      {/* ANGULAR PRO Geometric Slanted Header (Image 4) */}
+      {isAngular && (
+        <div className="relative overflow-hidden text-white" style={{ backgroundColor: '#1e293b' }}>
+          <div
+            className="absolute inset-y-0 right-0 w-3/5 pointer-events-none"
+            style={{
+              backgroundColor: palette.primary,
+              clipPath: 'polygon(22% 0, 100% 0, 100% 100%, 0% 100%)',
+            }}
+          />
+          <div className="relative z-10 px-4 sm:px-6 py-4 flex flex-col sm:flex-row print:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              {printCfg.showCompany && effectiveLogo && (
+                <div className="bg-white rounded-lg p-1 shrink-0">
+                  <img src={effectiveLogo} alt="Business logo" className="w-12 h-12 object-contain rounded" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                {printCfg.showCompany && displayCompanyName.trim() && (
+                  <div className="text-base sm:text-lg font-extrabold tracking-wide leading-tight">{displayCompanyName}</div>
+                )}
+                {printCfg.showCompany && displayCompanyAddress.trim() && (
+                  <div className="text-[11px] text-white/85 mt-0.5">{displayCompanyAddress}</div>
+                )}
+                {printCfg.showCompany && printCfg.showGst && (
+                  <div className="text-[11px] text-white/90 mt-0.5">
+                    GSTIN: <strong>{company?.gstin || 'N/A'}</strong> · {company?.state || 'Maharashtra'} ({company?.stateCode || '27'})
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="text-left sm:text-right print:text-right shrink-0">
+              <div className="text-xl sm:text-2xl font-black tracking-wider uppercase">
+                {printCfg.showGst ? 'TAX INVOICE' : 'INVOICE'}
+              </div>
+              <div className="text-xs font-semibold text-white/95">
+                {inv.invoiceNumber || 'PREVIEW'} · {formatDateIN(inv.invoiceDate)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TRADITIONAL SLIP Top Dark Info Strip (Image 3) */}
+      {isTraditional && (
+        <div
+          className="px-4 py-1.5 text-[11px] font-semibold text-white flex flex-wrap items-center justify-between gap-2"
+          style={{ backgroundColor: palette.primary }}
+        >
+          <span>{printCfg.showGst ? `GSTIN : ${company?.gstin || 'N/A'}` : 'CASH / CREDIT BILL'}</span>
+          <span>
+            {company?.phone ? `Mob: ${company.phone}` : `${company?.state || 'Maharashtra'} (${company?.stateCode || '27'})`}
+          </span>
+        </div>
+      )}
+
       {/* BOLD full-bleed header banner */}
       {isBold && (
         <div
@@ -354,8 +515,112 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
       )}
 
       <div className={isCompact ? 'p-3 sm:p-4' : 'p-3.5 sm:p-6'}>
-        {/* Non-BOLD Header */}
-        {!isBold && (
+        {/* Non-BOLD & Non-ANGULAR Header */}
+        {!isBold && !isAngular && (
+          isFreight ? (
+            /* FREIGHT GRID Header (Image 1) */
+            <div className="mb-3 space-y-2.5">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex-1 min-w-0 space-y-1">
+                  {printCfg.showCompany && (
+                    <>
+                      <div className="text-xl sm:text-2xl font-black tracking-tight uppercase" style={{ color: '#1e293b' }}>
+                        {displayCompanyName || company?.name || 'Business Name'}
+                      </div>
+                      <div
+                        className="px-3 py-1 text-xs font-semibold text-white rounded-xs"
+                        style={{ backgroundColor: palette.primary }}
+                      >
+                        {displayCompanyAddress || [company?.state, company?.phone].filter(Boolean).join(' · ') || 'GST Billing & Supply'}
+                      </div>
+                    </>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 pt-0.5">
+                    {printCfg.showGst && (
+                      <span>
+                        GSTIN: <strong>{company?.gstin || 'N/A'}</strong> · State: {company?.state || 'Maharashtra'} ({company?.stateCode || '27'})
+                      </span>
+                    )}
+                    {company?.phone && <span>Tel: {company.phone}</span>}
+                  </div>
+                </div>
+                {printCfg.showCompany && effectiveLogo && (
+                  <div className="shrink-0">
+                    <img src={effectiveLogo} alt="Logo" className="w-16 h-16 object-contain border border-slate-200 rounded p-1" />
+                  </div>
+                )}
+              </div>
+              <div className="border-y-2 border-slate-800 py-1 px-2 flex items-center justify-between text-xs">
+                <span className="font-mono font-semibold text-slate-700">
+                  {printCfg.showGst && company?.gstin ? `PAN: ${company.gstin.slice(2, 12)}` : `Mode: ${inv.paymentMode}`}
+                </span>
+                <span className="font-black text-sm uppercase tracking-wider text-slate-900">
+                  {printCfg.showGst ? 'TAX INVOICE' : 'BILL / CASH MEMO'}
+                </span>
+                <span className="text-[10px] font-bold uppercase text-slate-600">ORIGINAL FOR RECIPIENT</span>
+              </div>
+            </div>
+          ) : isTraditional ? (
+            /* TRADITIONAL SLIP Centered Header (Image 3) */
+            <div className="text-center pb-3 mb-3 border-b-2 border-dotted border-slate-700 space-y-1.5">
+              {printCfg.showCompany && displayCompanyName.trim() && (
+                <div className="text-xl sm:text-2xl font-black uppercase tracking-wide text-slate-900">
+                  {displayCompanyName}
+                </div>
+              )}
+              <div
+                className="inline-block px-4 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider text-white"
+                style={{ backgroundColor: palette.primary }}
+              >
+                {printCfg.showGst ? 'Tax Invoice' : 'Cash / Credit Bill'}
+              </div>
+              {printCfg.showCompany && displayCompanyAddress.trim() && (
+                <div className="text-xs text-slate-700">{displayCompanyAddress}</div>
+              )}
+              <div className="flex flex-wrap justify-between items-center text-xs font-semibold text-slate-800 pt-1">
+                <span>Bill No. : {inv.invoiceNumber || 'PREVIEW'}</span>
+                <span>Date : {formatDateIN(inv.invoiceDate)}</span>
+              </div>
+            </div>
+          ) : isDualRibbon ? (
+            /* DUAL RIBBON Centered Header (Image 2) */
+            <div className="pb-3 mb-4 border-b border-slate-200">
+              <div className="flex items-center justify-center gap-3 text-center relative">
+                {printCfg.showCompany && effectiveLogo && (
+                  <img src={effectiveLogo} alt="Logo" className="w-12 h-12 object-contain shrink-0" />
+                )}
+                <div>
+                  {printCfg.showCompany && displayCompanyName.trim() && (
+                    <div className="text-lg sm:text-xl font-black uppercase tracking-wide" style={{ color: palette.primary }}>
+                      {displayCompanyName}
+                    </div>
+                  )}
+                  {printCfg.showCompany && displayCompanyAddress.trim() && (
+                    <div className="text-xs text-slate-600">{displayCompanyAddress}</div>
+                  )}
+                  {printCfg.showCompany && printCfg.showGst && (
+                    <div className="text-[11px] text-slate-600">
+                      GSTIN: <strong>{company?.gstin || 'N/A'}</strong> · {company?.state || 'Maharashtra'} ({company?.stateCode || '27'})
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>
+                  SL No: <strong>{inv.invoiceNumber || 'PREVIEW'}</strong>
+                </span>
+                <span
+                  className="px-4 py-0.5 rounded-full text-white text-[11px] font-bold uppercase tracking-wider"
+                  style={{ backgroundColor: palette.primary }}
+                >
+                  {printCfg.showGst ? 'Tax Invoice' : 'Invoice / Bill'}
+                </span>
+                <span>
+                  Date: <strong>{formatDateIN(inv.invoiceDate)}</strong>
+                </span>
+              </div>
+            </div>
+          ) : (
           <div
             className={`flex flex-col sm:flex-row print:flex-row justify-between items-start pb-4 mb-4 gap-3 sm:gap-4 ${
               isMinimal ? 'border-b' : 'border-b-2'
@@ -476,22 +741,34 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
               </div>
             </div>
           </div>
+          )
         )}
 
         {/* Party & Dispatch Meta Boxes */}
         <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 sm:gap-4 mb-4 text-xs">
           <div
-            className={`p-3 rounded border ${isMinimal ? 'bg-white' : ''}`}
-            style={{
-              backgroundColor: isMinimal ? '#ffffff' : palette.soft,
-              borderColor: palette.border,
-            }}
+            className={`p-3 ${isFreight || isTraditional ? 'rounded-xs border-slate-700' : 'rounded'} border ${isMinimal ? 'bg-white' : ''}`}
+            style={
+              isAngular
+                ? { backgroundColor: '#1e293b', color: '#ffffff', borderColor: '#1e293b' }
+                : {
+                    backgroundColor: isMinimal ? '#ffffff' : palette.soft,
+                    borderColor: isFreight || isTraditional ? '#334155' : palette.border,
+                  }
+            }
           >
-            <div className="font-bold uppercase text-[10px]" style={{ color: palette.primary }}>
-              Bill To
+            <div
+              className="font-bold uppercase text-[10px]"
+              style={{ color: isAngular ? '#cbd5e1' : palette.primary }}
+            >
+              {isAngular ? 'Invoice To :' : isFreight ? 'Customer Detail' : 'Bill To'}
             </div>
-            <div className="font-bold text-slate-900 text-sm">{inv.customerName || 'Walk-in / Customer'}</div>
-            {inv.billingAddress && <div className="text-slate-600">{inv.billingAddress}</div>}
+            <div className={`font-bold text-sm ${isAngular ? 'text-white' : 'text-slate-900'}`}>
+              {inv.customerName || 'Walk-in / Customer'}
+            </div>
+            {inv.billingAddress && (
+              <div className={isAngular ? 'text-slate-200' : 'text-slate-600'}>{inv.billingAddress}</div>
+            )}
             {printCfg.showGst && inv.customerGstin && <div>GSTIN: {inv.customerGstin}</div>}
             {printCfg.showGst && (
               <div>
@@ -500,10 +777,10 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
             )}
           </div>
           <div
-            className={`p-3 rounded border ${isMinimal ? 'bg-white' : ''}`}
+            className={`p-3 ${isFreight || isTraditional ? 'rounded-xs border-slate-700' : 'rounded'} border ${isMinimal ? 'bg-white' : ''}`}
             style={{
               backgroundColor: isMinimal ? '#ffffff' : palette.soft,
-              borderColor: palette.border,
+              borderColor: isFreight || isTraditional ? '#334155' : palette.border,
             }}
           >
             <div className="font-bold uppercase text-[10px]" style={{ color: palette.primary }}>
@@ -844,8 +1121,8 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
           )}
 
           <div
-            className={`text-right ml-auto ${isElegant ? 'px-4 py-2 rounded-lg border' : ''}`}
-            style={isElegant ? { borderColor: palette.border, backgroundColor: palette.soft } : undefined}
+            className={`text-right ml-auto ${isElegant || isFreight ? 'px-4 py-2 rounded-lg border' : ''}`}
+            style={isElegant || isFreight ? { borderColor: isFreight ? '#334155' : palette.border, backgroundColor: palette.soft } : undefined}
           >
             {printCfg.showCompany && displayCompanyName.trim() && (
               <div className="font-bold" style={{ color: palette.primary }}>
@@ -858,6 +1135,31 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Bottom accent footers for DUAL_RIBBON & ANGULAR_PRO */}
+      {isDualRibbon && (
+        <div
+          className="h-3.5 w-full"
+          style={{
+            background: `linear-gradient(125deg, ${palette.accent} 34%, #ffffff 34%, #ffffff 36.5%, ${palette.primary} 36.5%)`,
+          }}
+        />
+      )}
+      {isAngular && (
+        <div className="relative overflow-hidden text-white px-4 py-2 text-[11px] flex items-center justify-between" style={{ backgroundColor: palette.primary }}>
+          <div
+            className="absolute inset-y-0 right-0 w-1/3 pointer-events-none"
+            style={{
+              backgroundColor: '#1e293b',
+              clipPath: 'polygon(18% 0, 100% 0, 100% 100%, 0% 100%)',
+            }}
+          />
+          <span className="relative z-10 font-medium truncate">
+            {displayCompanyAddress || company?.state || 'Thank you for your business!'}
+          </span>
+          <span className="relative z-10 font-bold">Thank You!</span>
+        </div>
+      )}
     </div>
   );
 };

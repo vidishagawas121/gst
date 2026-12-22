@@ -2325,7 +2325,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
               <p className="text-xs text-slate-600">
-                Choose from <strong>6 bill designs</strong> &amp; <strong>6 color themes</strong> before generating your bill.
+                Choose from <strong>10 bill designs</strong> &amp; <strong>8 color themes</strong> before generating your bill.
               </p>
               <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-xs">
                 <button

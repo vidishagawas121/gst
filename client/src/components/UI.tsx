@@ -259,24 +259,34 @@ export const SearchableSelect: React.FC<{
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vpTop = vv ? vv.offsetTop : 0;
+    const vpHeight = vv ? vv.height : window.innerHeight;
+    const vpBottom = vpTop + vpHeight;
+    const vpLeft = vv ? vv.offsetLeft : 0;
+    const vpWidth = vv ? vv.width : window.innerWidth;
+
     const minW = dropdownMinWidth ? Math.max(rect.width, dropdownMinWidth) : rect.width;
-    const maxAllowedW = window.innerWidth - 16;
+    const maxAllowedW = vpWidth - 16;
     const width = Math.min(minW, maxAllowedW);
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const spaceBelow = window.innerHeight - rect.bottom - 8;
-    const spaceAbove = rect.top - 8;
-    const openUpward = spaceBelow < 180 && spaceAbove > spaceBelow;
-    const maxHeight = Math.min(260, Math.max(120, openUpward ? spaceAbove : spaceBelow));
+    const left = Math.max(vpLeft + 8, Math.min(rect.left, vpLeft + vpWidth - width - 8));
+
+    const spaceBelow = vpBottom - rect.bottom - 8;
+    const spaceAbove = rect.top - vpTop - 8;
+    const openUpward = spaceBelow < 150 && spaceAbove > spaceBelow;
+    const availSpace = openUpward ? spaceAbove : spaceBelow;
+    const maxHeight = Math.min(260, Math.max(96, availSpace));
+    const topPos = openUpward
+      ? Math.max(vpTop + 8, rect.top - maxHeight - 4)
+      : rect.bottom + 4;
 
     setMenuStyle({
       position: 'fixed',
       left,
+      top: topPos,
       width,
       maxHeight,
       zIndex: 70,
-      ...(openUpward
-        ? { bottom: window.innerHeight - rect.top + 4 }
-        : { top: rect.bottom + 4 }),
     });
   };
 
@@ -286,9 +296,18 @@ export const SearchableSelect: React.FC<{
     const onScrollOrResize = () => updateMenuPosition();
     window.addEventListener('scroll', onScrollOrResize, true);
     window.addEventListener('resize', onScrollOrResize);
+    window.visualViewport?.addEventListener('resize', onScrollOrResize);
+    window.visualViewport?.addEventListener('scroll', onScrollOrResize);
+    // Catch Android/iOS virtual keyboard slide-up animation
+    const t1 = setTimeout(updateMenuPosition, 120);
+    const t2 = setTimeout(updateMenuPosition, 320);
     return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
+      window.visualViewport?.removeEventListener('resize', onScrollOrResize);
+      window.visualViewport?.removeEventListener('scroll', onScrollOrResize);
     };
   }, [open, dropdownMinWidth]);
 

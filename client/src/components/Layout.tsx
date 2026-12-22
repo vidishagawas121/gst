@@ -214,6 +214,57 @@ export const Layout: React.FC = () => {
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const isEditableTarget = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file'].includes(type);
+      }
+      return el.isContentEditable;
+    };
+
+    const baseHeightRef = { current: window.innerHeight };
+    const updateKeyboardState = () => {
+      if (window.innerWidth >= 1024) {
+        setKeyboardOpen(false);
+        return;
+      }
+      const vvHeight = window.visualViewport?.height ?? window.innerHeight;
+      if (vvHeight > baseHeightRef.current) baseHeightRef.current = vvHeight;
+      const heightDropped = baseHeightRef.current - vvHeight > 120;
+      const activeIsInput = isEditableTarget(document.activeElement);
+      setKeyboardOpen(heightDropped || activeIsInput);
+    };
+
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    const onFocusIn = (e: FocusEvent) => {
+      if (blurTimer) clearTimeout(blurTimer);
+      if (window.innerWidth < 1024 && isEditableTarget(e.target)) {
+        setKeyboardOpen(true);
+      }
+    };
+    const onFocusOut = () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      blurTimer = setTimeout(updateKeyboardState, 120);
+    };
+
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    window.visualViewport?.addEventListener('resize', updateKeyboardState);
+    window.addEventListener('resize', updateKeyboardState);
+    return () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      window.visualViewport?.removeEventListener('resize', updateKeyboardState);
+      window.removeEventListener('resize', updateKeyboardState);
+    };
+  }, []);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     'FOURISE PLATFORM': true,
     DASHBOARD: true,
@@ -764,12 +815,13 @@ export const Layout: React.FC = () => {
         )}
 
         {/* Page Content */}
-        <main className="flex-1 p-3 sm:p-4 md:p-6 pb-24 lg:pb-6 max-w-[1600px] w-full mx-auto min-w-0">
+        <main className={`flex-1 p-3 sm:p-4 md:p-6 ${keyboardOpen ? 'pb-4' : 'pb-24'} lg:pb-6 max-w-[1600px] w-full mx-auto min-w-0`}>
           <Outlet />
         </main>
       </div>
 
-      {/* Mobile Bottom Action Bar (Vyapar-style one-thumb navigation) */}
+      {/* Mobile Bottom Action Bar (hidden while typing/keyboard is open so it never overlaps inputs or dropdowns) */}
+      {!keyboardOpen && (
       <nav
         aria-label="Mobile quick navigation"
         className="no-print lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,41,66,0.08)]"
@@ -832,6 +884,7 @@ export const Layout: React.FC = () => {
           </button>
         </div>
       </nav>
+      )}
     </div>
   );
 };

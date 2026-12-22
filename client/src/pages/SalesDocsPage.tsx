@@ -300,11 +300,16 @@ export const SalesDocsPage: React.FC<{ kind: 'quotations' | 'estimates' }> = ({ 
             <div className="py-6 text-center text-xs text-slate-500">No {titles.title.toLowerCase()} found.</div>
           ) : (
             filtered.map((d: any) => (
-              <div key={d._id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2 text-xs">
+              <div
+                key={d._id}
+                onClick={() => navigate(`/sales/${kind}/${d._id}`)}
+                className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-sky-50/60 hover:border-sky-300 space-y-2 text-xs cursor-pointer transition"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <Link
                       to={`/sales/${kind}/${d._id}`}
+                      onClick={(e) => e.stopPropagation()}
                       className="font-mono font-bold text-sm text-[#0f2942] hover:underline"
                     >
                       {d[titles.numField]}
@@ -323,7 +328,7 @@ export const SalesDocsPage: React.FC<{ kind: 'quotations' | 'estimates' }> = ({ 
                   <span className="text-slate-500">{d.site || d.vehicleNo || `${d.items?.length || 0} item(s)`}</span>
                   <span className="font-bold text-slate-900 text-sm">{formatINR(d.grandTotal)}</span>
                 </div>
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
                   <Button
                     size="sm"
                     variant="outline"
@@ -372,10 +377,15 @@ export const SalesDocsPage: React.FC<{ kind: 'quotations' | 'estimates' }> = ({ 
                 </tr>
               ) : (
                 filtered.map((d: any) => (
-                  <tr key={d._id} className="hover:bg-slate-50/70">
+                  <tr
+                    key={d._id}
+                    onClick={() => navigate(`/sales/${kind}/${d._id}`)}
+                    className="hover:bg-sky-50/60 cursor-pointer transition-colors"
+                  >
                     <td className="py-2.5 px-3">
                       <Link
                         to={`/sales/${kind}/${d._id}`}
+                        onClick={(e) => e.stopPropagation()}
                         className="font-mono font-bold text-[#0f2942] hover:underline"
                       >
                         {d[titles.numField]}
@@ -393,13 +403,13 @@ export const SalesDocsPage: React.FC<{ kind: 'quotations' | 'estimates' }> = ({ 
                     <td className="py-2.5 px-3">{formatDateIN(d[titles.dateField])}</td>
                     <td className="py-2.5 px-3 font-medium text-slate-900">{d.customerName}</td>
                     <td className="py-2.5 px-3 text-slate-600">{d.site || d.vehicleNo || '-'}</td>
-                    <td className="py-2.5 px-3 text-right">{formatINR(d.taxableTotal)}</td>
-                    <td className="py-2.5 px-3 text-right">{formatINR(d.taxTotal)}</td>
+                    <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>{formatINR(d.taxableTotal)}</td>
+                    <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>{formatINR(d.taxTotal)}</td>
                     <td className="py-2.5 px-3 text-right font-bold text-slate-900">{formatINR(d.grandTotal)}</td>
                     <td className="py-2.5 px-3">
                       <Badge tone={d.status === 'CONVERTED' ? 'green' : 'blue'}>{d.status}</Badge>
                     </td>
-                    <td className="py-2.5 px-3 text-right">
+                    <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1.5">
                         <Button
                           size="sm"

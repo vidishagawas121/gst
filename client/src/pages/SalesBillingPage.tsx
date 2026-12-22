@@ -2577,6 +2577,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
 
 // ================= SALES REGISTER =================
 export const SalesRegisterPage: React.FC = () => {
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const { industryProfile } = useAuth();
   const [search, setSearch] = useState('');
@@ -2699,7 +2700,8 @@ export const SalesRegisterPage: React.FC = () => {
             (data?.data || []).map((inv: any) => (
               <div
                 key={inv._id}
-                className={`p-3 rounded-xl border border-slate-200 border-l-4 bg-gradient-to-r from-slate-50/80 to-white space-y-2 text-xs ${inv.status === 'FINALIZED'
+                onClick={() => navigate(`/sales/${inv._id}`)}
+                className={`p-3 rounded-xl border border-slate-200 border-l-4 bg-gradient-to-r from-slate-50/80 to-white hover:from-sky-50/60 hover:border-sky-300 space-y-2 text-xs cursor-pointer transition ${inv.status === 'FINALIZED'
                   ? 'border-l-emerald-500'
                   : inv.status === 'DRAFT'
                     ? 'border-l-amber-400'
@@ -2740,7 +2742,7 @@ export const SalesRegisterPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 pt-1 border-t border-slate-200/80">
+                <div className="flex items-center gap-2 pt-1 border-t border-slate-200/80" onClick={(e) => e.stopPropagation()}>
                   <Link to={`/sales/${inv._id}`} className="flex-1">
                     <Button size="sm" variant="outline" className="w-full justify-center">
                       View / Print
@@ -2777,9 +2779,13 @@ export const SalesRegisterPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(data?.data || []).map((inv: any) => (
-                <tr key={inv._id} className="hover:bg-slate-50">
+                <tr
+                  key={inv._id}
+                  onClick={() => navigate(`/sales/${inv._id}`)}
+                  className="hover:bg-sky-50/60 cursor-pointer transition-colors"
+                >
                   <td className="py-2.5 px-3 font-mono font-semibold text-[#0f2942]">
-                    <Link to={`/sales/${inv._id}`} className="hover:underline">
+                    <Link to={`/sales/${inv._id}`} onClick={(e) => e.stopPropagation()} className="hover:underline">
                       {inv.invoiceNumber}
                     </Link>{' '}
                     <Badge tone={inv.billType === 'NON_GST' ? 'slate' : 'blue'}>
@@ -2803,7 +2809,7 @@ export const SalesRegisterPage: React.FC = () => {
                       {inv.status}
                     </Badge>
                   </td>
-                  <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <Link to={`/sales/${inv._id}`}>
                       <Button size="sm" variant="outline">
                         View / Print

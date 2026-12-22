@@ -2373,15 +2373,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
             </button>
           </div>
 
-          {/* One-View Split Layout: Bill on Left, Template Colors/Styles on Right */}
+          {/* One-View Split Layout: Bill in background/left, Template drawer from right on mobile / right column on desktop */}
           <div
-            className={
-              previewTemplateOpen
-                ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start'
-                : 'block'
-            }
+            className={`relative overflow-hidden ${previewTemplateOpen
+              ? 'min-h-[420px] lg:min-h-0 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-4 lg:items-start'
+              : 'block'
+              }`}
           >
-            {/* Left Compartment: Live Bill Preview */}
+            {/* Left / Background Compartment: Live Bill Preview */}
             <div className="bg-slate-100/80 p-2 sm:p-4 rounded-xl border border-slate-200 overflow-auto max-h-[66vh]">
               <InvoicePreviewSheet
                 inv={previewInvData}
@@ -2398,13 +2397,34 @@ export const SalesInvoiceFormPage: React.FC = () => {
               />
             </div>
 
-            {/* Right Compartment: Colors, Styles, Show in Bill & UPI Settings */}
             {previewTemplateOpen && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3 lg:max-h-[66vh] lg:overflow-y-auto">
+              <div
+                onClick={() => setPreviewTemplateOpen(false)}
+                className="lg:hidden absolute inset-0 z-20 bg-slate-900/35 rounded-xl"
+              />
+            )}
+
+            {/* Right Compartment: Slides from right over background bill on mobile; right column on desktop */}
+            {previewTemplateOpen && (
+              <div className="absolute inset-y-0 right-0 z-30 w-[86%] max-w-[330px] overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl shadow-2xl space-y-3 lg:static lg:z-auto lg:w-auto lg:max-w-none lg:max-h-[66vh] lg:shadow-none">
+                <div className="flex items-center justify-between lg:hidden pb-2 border-b border-slate-200">
+                  <span className="text-xs font-bold text-[#0f2942] uppercase tracking-wider">Choose Template</span>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewTemplateOpen(false)}
+                    className="p-1 rounded-md text-slate-500 hover:bg-slate-200"
+                    aria-label="Close templates"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
                 <BillStyleSelector
                   templateStyle={templateStyle}
                   themeColor={themeColor}
-                  onChangeStyle={selectBillStyle}
+                  onChangeStyle={(style) => {
+                    selectBillStyle(style);
+                    if (window.innerWidth < 1024) setPreviewTemplateOpen(false);
+                  }}
                   onChangeColor={selectBillColor}
                   compact
                   sidebar

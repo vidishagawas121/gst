@@ -405,10 +405,23 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
 // ================= APPLICATION SETTINGS =================
 export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | 'print' | 'notifications' }> = ({ section }) => {
   const qc = useQueryClient();
-  const { activeCompany, updateCompanyUpi } = useAuth();
+  const { activeCompany, updateCompanyUpi, updateCompanyDetails, refreshSession } = useAuth();
   const [form, setForm] = useState<any>(null);
+  const [companyForm, setCompanyForm] = useState({
+    name: activeCompany?.name || '',
+    addressLine1: activeCompany?.addressLine1 || '',
+    addressLine2: activeCompany?.addressLine2 || '',
+    gstin: activeCompany?.gstin || '',
+    state: activeCompany?.state || 'Maharashtra',
+    stateCode: activeCompany?.stateCode || '27',
+    phone: activeCompany?.phone || '',
+    email: activeCompany?.email || '',
+    bankDetails: activeCompany?.bankDetails || '',
+    signatoryLabel: activeCompany?.signatoryLabel || '',
+  });
   const [upiForm, setUpiForm] = useState({ upiId: activeCompany?.upiId || '', upiName: activeCompany?.upiName || '' });
   const [savedMsg, setSavedMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
 
   const { data } = useQuery({
     queryKey: ['active-settings'],
@@ -421,6 +434,18 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
 
   useEffect(() => {
     if (activeCompany) {
+      setCompanyForm({
+        name: activeCompany.name || '',
+        addressLine1: activeCompany.addressLine1 || '',
+        addressLine2: activeCompany.addressLine2 || '',
+        gstin: activeCompany.gstin || '',
+        state: activeCompany.state || 'Maharashtra',
+        stateCode: activeCompany.stateCode || '27',
+        phone: activeCompany.phone || '',
+        email: activeCompany.email || '',
+        bankDetails: activeCompany.bankDetails || '',
+        signatoryLabel: activeCompany.signatoryLabel || '',
+      });
       setUpiForm({
         upiId: activeCompany.upiId || '',
         upiName: activeCompany.upiName || '',
@@ -430,29 +455,49 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
 
   const saveMut = useMutation({
     mutationFn: async () => {
+      setErrMsg('');
+      setSavedMsg('');
+      if (section === 'company') {
+        if (!activeCompany?._id) throw new Error('No active company selected');
+        if (companyForm.name.trim().length < 2) {
+          throw new Error('Company name must be at least 2 characters');
+        }
+        return api.put(`/companies/${activeCompany._id}`, {
+          ...companyForm,
+          name: companyForm.name.trim(),
+          gstin: companyForm.gstin.trim().toUpperCase(),
+        });
+      }
       const settingsRes = await api.put('/companies/settings/active', form);
       if (section === 'print') {
         await api.put('/companies/active/upi', upiForm);
       }
       return settingsRes;
     },
-    onSuccess: () => {
+    onSuccess: async (res) => {
+      if (section === 'company' && activeCompany?._id) {
+        updateCompanyDetails(activeCompany._id, res.data?.data || { ...companyForm, name: companyForm.name.trim() });
+        await refreshSession();
+      }
       if (section === 'print' && activeCompany?._id) {
         updateCompanyUpi(activeCompany._id, upiForm.upiId.trim(), upiForm.upiName.trim());
       }
       setSavedMsg('Settings saved successfully.');
       qc.invalidateQueries({ queryKey: ['active-settings'] });
       qc.invalidateQueries({ queryKey: ['companies'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
+    onError: (err: any) => setErrMsg(err?.response?.data?.message || err?.message || 'Failed to save settings'),
   });
 
-  if (!form) return <div className="p-6 text-sm text-slate-500">Loading settings...</div>;
+  if (!form && section !== 'company') return <div className="p-6 text-sm text-slate-500">Loading settings...</div>;
 
   return (
     <div className="space-y-4">
-      <PageHeader title={`${section.charAt(0).toUpperCase() + section.slice(1)} Settings`} subtitle="Configure ERP rules, defaults, and integrations" />
+      <PageHeader title={`${section.charAt(0).toUpperCase() + section.slice(1)} Settings`} subtitle="Configure company profile, ERP rules, defaults, and integrations" />
       <PageTabs
         tabs={[
+          { label: 'Company Profile', to: '/settings/company' },
           { label: 'Invoice & Inventory', to: '/settings/invoice' },
           { label: 'GST Rules', to: '/settings/gst' },
           { label: 'Print Layout', to: '/settings/print' },
@@ -461,8 +506,69 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
         ]}
       />
       {savedMsg && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800">{savedMsg}</div>}
+      {errMsg && <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700">{errMsg}</div>}
       <Card className="p-5 max-w-2xl space-y-4">
-        {(section === 'invoice' || section === 'company') && (
+        {section === 'company' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <InputField
+                label="Company / Business Name *"
+                required
+                placeholder="Enter your business name"
+                value={companyForm.name}
+                onChange={(e) => setCompanyForm((p) => ({ ...p, name: e.target.value }))}
+              />
+            </div>
+            <InputField
+              label="Address Line 1"
+              value={companyForm.addressLine1}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, addressLine1: e.target.value }))}
+            />
+            <InputField
+              label="Address Line 2"
+              value={companyForm.addressLine2}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, addressLine2: e.target.value }))}
+            />
+            <InputField
+              label="GSTIN"
+              value={companyForm.gstin}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
+            />
+            <InputField
+              label="Phone"
+              value={companyForm.phone}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, phone: e.target.value }))}
+            />
+            <InputField
+              label="State"
+              value={companyForm.state}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, state: e.target.value }))}
+            />
+            <InputField
+              label="State Code"
+              value={companyForm.stateCode}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, stateCode: e.target.value }))}
+            />
+            <InputField
+              label="Email"
+              value={companyForm.email}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, email: e.target.value }))}
+            />
+            <InputField
+              label="Signatory Label"
+              value={companyForm.signatoryLabel}
+              onChange={(e) => setCompanyForm((p) => ({ ...p, signatoryLabel: e.target.value }))}
+            />
+            <div className="sm:col-span-2">
+              <InputField
+                label="Bank Details"
+                value={companyForm.bankDetails}
+                onChange={(e) => setCompanyForm((p) => ({ ...p, bankDetails: e.target.value }))}
+              />
+            </div>
+          </div>
+        )}
+        {section === 'invoice' && (
           <>
             <InputField
               label="Default Invoice Prefix"

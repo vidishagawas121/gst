@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard,
   Users,
@@ -24,6 +24,7 @@ import {
   Smartphone,
   X,
   Crown,
+  Pencil,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -129,7 +130,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         label: 'App Settings',
-        to: '/settings/invoice',
+        to: '/settings/company',
         matchPaths: ['/settings/company', '/settings/invoice', '/settings/gst', '/settings/print', '/settings/notifications'],
       },
       { label: 'Users & Roles', to: '/settings/users', matchPaths: ['/settings/users', '/settings/roles'] },
@@ -159,17 +160,52 @@ export const Layout: React.FC = () => {
     setActiveCompany,
     setActiveFy,
     updateCompanyLogo,
+    updateCompanyDetails,
     hasPermission,
     isSuperAdmin,
     logout,
   } = useAuth();
+  const qc = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [logoSaving, setLogoSaving] = useState(false);
+  const [editCompanyOpen, setEditCompanyOpen] = useState(false);
+  const [companyNameDraft, setCompanyNameDraft] = useState('');
+  const [companySaveErr, setCompanySaveErr] = useState('');
+  const [companySaving, setCompanySaving] = useState(false);
   const canEditLogo = hasPermission('settings', 'edit');
 
   const targetCompanyId = activeCompany?._id || activeCompanyId;
+
+  const openEditCompanyModal = () => {
+    setCompanyNameDraft(activeCompany?.name || '');
+    setCompanySaveErr('');
+    setEditCompanyOpen(true);
+  };
+
+  const handleSaveCompanyName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = companyNameDraft.trim();
+    if (cleaned.length < 2) {
+      setCompanySaveErr('Company name must be at least 2 characters.');
+      return;
+    }
+    if (!targetCompanyId) return;
+    setCompanySaving(true);
+    setCompanySaveErr('');
+    try {
+      const { data } = await api.put(`/companies/${targetCompanyId}`, { name: cleaned });
+      updateCompanyDetails(targetCompanyId, data?.data || { name: cleaned });
+      qc.invalidateQueries({ queryKey: ['companies'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      setEditCompanyOpen(false);
+    } catch (err: any) {
+      setCompanySaveErr(err?.response?.data?.message || 'Failed to update company name');
+    } finally {
+      setCompanySaving(false);
+    }
+  };
 
   const handleCompanyLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -441,6 +477,15 @@ export const Layout: React.FC = () => {
           <div className="flex items-center gap-1 shrink-0">
             {!collapsed && canEditLogo && (
               <>
+                <button
+                  type="button"
+                  onClick={openEditCompanyModal}
+                  title="Edit company name"
+                  aria-label="Edit company name"
+                  className="p-1.5 rounded-md hover:bg-white/10 text-sky-200 hover:text-white cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => logoInputRef.current?.click()}
@@ -728,6 +773,17 @@ export const Layout: React.FC = () => {
                   </option>
                 ))}
               </select>
+              {canEditLogo && (
+                <button
+                  type="button"
+                  onClick={openEditCompanyModal}
+                  title="Edit company name"
+                  aria-label="Edit company name"
+                  className="p-1 rounded hover:bg-slate-200 text-slate-500 hover:text-[#0f2942] cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
             </div>
 
             <div className="hidden sm:flex items-center gap-1.5 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
@@ -819,6 +875,69 @@ export const Layout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      {editCompanyOpen && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+              <h3 className="text-sm font-bold text-slate-900">Edit Company Name</h3>
+              <button
+                type="button"
+                onClick={() => setEditCompanyOpen(false)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200 cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveCompanyName} className="p-5 space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Company / Shop Name *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  autoFocus
+                  value={companyNameDraft}
+                  onChange={(e) => setCompanyNameDraft(e.target.value)}
+                  placeholder="Enter your company name"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+              </div>
+              {companySaveErr && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {companySaveErr}
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <Link
+                  to="/settings/company"
+                  onClick={() => setEditCompanyOpen(false)}
+                  className="text-xs font-medium text-[#0284c7] hover:underline"
+                >
+                  Full company details →
+                </Link>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditCompanyOpen(false)}
+                    className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={companySaving}
+                    className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#0f2942] text-white hover:bg-[#163a5c] disabled:opacity-60 cursor-pointer"
+                  >
+                    {companySaving ? 'Saving...' : 'Save Name'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Bottom Action Bar (hidden while typing/keyboard is open so it never overlaps inputs or dropdowns) */}
       {!keyboardOpen && (

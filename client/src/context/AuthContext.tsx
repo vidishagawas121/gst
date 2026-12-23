@@ -47,9 +47,12 @@ export interface CompanyInfo {
   featureOverrides?: Record<string, boolean>;
   addressLine1?: string;
   addressLine2?: string;
+  phone?: string;
+  email?: string;
   state: string;
   stateCode: string;
   gstin: string;
+  invoicePrefix?: string;
   bankDetails?: string;
   signatoryLabel?: string;
   logoUrl?: string;
@@ -95,6 +98,7 @@ interface AuthContextType {
   setActiveCompany: (companyId: string) => Promise<void>;
   setActiveFy: (fyId: string) => void;
   updateCompanyLogo: (companyId: string, logoUrl: string) => void;
+  updateCompanyDetails: (companyId: string, patch: Partial<CompanyInfo>) => void;
   updateCompanyNonGstHeader: (companyId: string, nonGstHeader: NonGstHeaderConfig) => void;
   updateCompanyUpi: (companyId: string, upiId: string, upiName: string) => void;
   refreshSession: () => Promise<void>;
@@ -295,6 +299,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const updateCompanyDetails = (companyId: string, patch: Partial<CompanyInfo>) => {
+    setCompanies((prev) => {
+      const next = prev.map((c) => (c._id === companyId ? { ...c, ...patch } : c));
+      const token = localStorage.getItem('erp_token');
+      if (token && user) writeSessionCache(token, user, next, financialYears);
+      return next;
+    });
+  };
+
   const updateCompanyNonGstHeader = (companyId: string, nonGstHeader: NonGstHeaderConfig) => {
     setCompanies((prev) => {
       const next = prev.map((c) => (c._id === companyId ? { ...c, nonGstHeader } : c));
@@ -342,6 +355,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveCompany,
         setActiveFy,
         updateCompanyLogo,
+        updateCompanyDetails,
         updateCompanyNonGstHeader,
         updateCompanyUpi,
         refreshSession,

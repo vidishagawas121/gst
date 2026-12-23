@@ -1,14 +1,48 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileDown, Plus, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileDown, Plus, Search, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
-import { Badge, Button, Card, InputField, Modal, PageHeader, SelectField } from '../components/UI';
+import {
+  Badge,
+  Button,
+  Card,
+  InputField,
+  Modal,
+  PageHeader,
+  SearchableOption,
+  SearchableSelect,
+  SelectField,
+} from '../components/UI';
+
+const toNumOrEmpty = (v: string) => (v === '' ? '' : Number(v));
+
+function isSqMtrUnitClient(unit?: string): boolean {
+  if (!unit) return false;
+  const u = unit.toLowerCase().replace(/[^a-z]/g, '');
+  return u === 'sqmtr' || u === 'sqm' || u === 'sqmt';
+}
 
 export const PurchaseFormPage: React.FC = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { industryProfile } = useAuth();
+
+  const makeBlankItem = () => ({
+    productId: '',
+    productName: '',
+    hsnCode: '',
+    unit: industryProfile.defaultUnit || 'Sq.Mtr.',
+    sizeA: '',
+    sizeB: '',
+    quantity: '',
+    rate: '',
+    discountPercent: '',
+    gstPercent: 18,
+  });
+
   const [form, setForm] = useState<any>({
     supplierInvoiceNo: '',
     purchaseDate: toInputDate(),
@@ -20,13 +54,44 @@ export const PurchaseFormPage: React.FC = () => {
     stateCode: '27',
     paymentMode: 'CREDIT',
     transport: '',
-    cartage: 0,
+    cartage: '',
     note: '',
   });
-  const [items, setItems] = useState<any[]>([
-    { productId: '', productName: '', hsnCode: '', unit: 'Sq.Mtr.', sizeA: '', sizeB: '', quantity: '', rate: '', gstPercent: 18 },
-  ]);
+  const [items, setItems] = useState<any[]>([makeBlankItem()]);
+  const [expandedItemIdx, setExpandedItemIdx] = useState<number>(0);
   const [err, setErr] = useState('');
+
+  // Quick Add Supplier Modal
+  const [quickSuppOpen, setQuickSuppOpen] = useState(false);
+  const [quickSuppErr, setQuickSuppErr] = useState('');
+  const [quickSuppForm, setQuickSuppForm] = useState({
+    code: '',
+    name: '',
+    phone: '',
+    gstin: '',
+    state: 'Maharashtra',
+    stateCode: '27',
+    addressLine1: '',
+    addressLine2: '',
+  });
+
+  // Quick Add Product Modal
+  const [quickProdOpen, setQuickProdOpen] = useState(false);
+  const [quickProdTargetIdx, setQuickProdTargetIdx] = useState(0);
+  const [quickProdErr, setQuickProdErr] = useState('');
+  const [quickProdForm, setQuickProdForm] = useState({
+    productCode: '',
+    name: '',
+    brand: '',
+    hsnCode: '',
+    unit: industryProfile.defaultUnit || 'Sq.Mtr.',
+    purchaseRate: '0',
+    salesRate: '0',
+    gstPercent: '18',
+    sizeA: '0',
+    sizeB: '0',
+    openingQty: '0',
+  });
 
   const { data: suppliers = [] } = useQuery({
     queryKey: ['suppliers-dropdown'],
@@ -39,156 +104,1087 @@ export const PurchaseFormPage: React.FC = () => {
     staleTime: 5 * 60_000,
   });
 
-  const saveMut = useMutation({
+  const supplierOptions: SearchableOption[] = useMemo(
+    () =>
+      (suppliers || []).map((s: any) => ({
+        value: s._id,
+        label: s.name,
+        subLabel: s.gstin || s.phone || s.code || '',
+        searchText: [s.name, s.code, s.gstin, s.phone, s.state].filter(Boolean).join(' '),
+      })),
+    [suppliers],
+  );
+
+  const productOptions: SearchableOption[] = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: SearchableOption[] = [];
+    for (const p of products || []) {
+      const dims = p.sizeA > 0 && p.sizeB > 0 ? ` (${p.sizeA}x${p.sizeB})` : '';
+      const label = `${p.brand ? `${p.brand} ` : ''}${p.name}${dims}`.replace(/\s+/g, ' ').trim();
+      const dedupeKey = label.toLowerCase();
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      opts.push({
+        value: p._id,
+        label,
+        subLabel: `₹${p.purchaseRate || p.salesRate || 0}`,
+        searchText: [p.productCode, p.brand, p.name, p.hsnCode, p.dimensionsText].filter(Boolean).join(' '),
+      });
+    }
+    return opts;
+  }, [products]);
+
+  const applySupplier = (s: any) => {
+    setForm((f: any) => ({
+      ...f,
+      supplierId: s._id,
+      supplierName: s.name,
+      supplierGstin: s.gstin || '',
+      supplierAddress: [s.addressLine1, s.addressLine2].filter(Boolean).join(', '),
+      state: s.state || 'Maharashtra',
+      stateCode: s.stateCode || '27',
+    }));
+  };
+
+  const handleSupplierSelect = (supplierId: string) => {
+    if (!supplierId) {
+      setForm((f: any) => ({ ...f, supplierId: '' }));
+      return;
+    }
+    const s = suppliers.find((x: any) => x._id === supplierId);
+    if (s) applySupplier(s);
+  };
+
+  const openQuickSupplierModal = (prefillName = '') => {
+    setQuickSuppErr('');
+    setQuickSuppForm({
+      code: `S-${Date.now().toString().slice(-5)}`,
+      name: prefillName || form.supplierName || '',
+      phone: '',
+      gstin: form.supplierGstin || '',
+      state: form.state || 'Maharashtra',
+      stateCode: form.stateCode || '27',
+      addressLine1: form.supplierAddress || '',
+      addressLine2: '',
+    });
+    setQuickSuppOpen(true);
+  };
+
+  const createSupplierMut = useMutation({
+    mutationFn: async () => api.post('/suppliers', { ...quickSuppForm, isActive: true }),
+    onSuccess: (res) => {
+      const created = res.data.data;
+      qc.setQueryData(['suppliers-dropdown'], (old: any) => (Array.isArray(old) ? [created, ...old] : [created]));
+      qc.invalidateQueries({ queryKey: ['suppliers-dropdown'] });
+      qc.invalidateQueries({ queryKey: ['suppliers'] });
+      applySupplier(created);
+      setQuickSuppOpen(false);
+    },
+    onError: (e: any) => setQuickSuppErr(e?.response?.data?.message || 'Failed to create supplier'),
+  });
+
+  const applyProduct = (idx: number, p: any) => {
+    setItems((prev) =>
+      prev.map((row, i) =>
+        i === idx
+          ? {
+              ...row,
+              productId: p._id,
+              productName: `${p.brand ? `${p.brand} ` : ''}${p.name}`.trim(),
+              hsnCode: p.hsnCode || '',
+              unit: p.unit || industryProfile.defaultUnit || 'Sq.Mtr.',
+              sizeA: p.sizeA || '',
+              sizeB: p.sizeB || '',
+              quantity: Number(row.quantity) > 0 ? row.quantity : 1,
+              rate: p.purchaseRate || p.salesRate || '',
+              gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
+            }
+          : row,
+      ),
+    );
+  };
+
+  const handleProductSelect = (idx: number, productId: string) => {
+    if (!productId) {
+      setItems((prev) => prev.map((row, i) => (i === idx ? { ...row, productId: '' } : row)));
+      return;
+    }
+    const p = products.find((x: any) => x._id === productId);
+    if (p) applyProduct(idx, p);
+  };
+
+  const openQuickProductModal = (idx: number, prefillName = '') => {
+    setQuickProdTargetIdx(idx);
+    setQuickProdErr('');
+    const row = items[idx];
+    setQuickProdForm({
+      productCode: `P-${Date.now().toString().slice(-5)}`,
+      name: prefillName || row?.productName || '',
+      brand: '',
+      hsnCode: row?.hsnCode || '',
+      unit: row?.unit || industryProfile.defaultUnit || 'Sq.Mtr.',
+      purchaseRate: String(row?.rate || 0),
+      salesRate: String(row?.rate || 0),
+      gstPercent: String(row?.gstPercent ?? 18),
+      sizeA: String(row?.sizeA || 0),
+      sizeB: String(row?.sizeB || 0),
+      openingQty: '0',
+    });
+    setQuickProdOpen(true);
+  };
+
+  const createProductMut = useMutation({
     mutationFn: async () =>
-      api.post('/purchases', {
-        ...form,
-        items: items
-          .filter((it) => it.productName.trim() && Number(it.quantity) > 0)
-          .map((it) => ({
-            ...it,
-            productId: it.productId || undefined,
-            sizeA: Number(it.sizeA) || 0,
-            sizeB: Number(it.sizeB) || 0,
-            quantity: Number(it.quantity) || 0,
-            rate: Number(it.rate) || 0,
-            gstPercent: Number(it.gstPercent || 0),
-          })),
+      api.post('/products', {
+        productCode: quickProdForm.productCode.trim(),
+        name: quickProdForm.name.trim(),
+        brand: quickProdForm.brand.trim(),
+        hsnCode: quickProdForm.hsnCode.trim(),
+        unit: quickProdForm.unit || industryProfile.defaultUnit || 'Sq.Mtr.',
+        purchaseRate: Number(quickProdForm.purchaseRate) || 0,
+        salesRate: Number(quickProdForm.salesRate) || 0,
+        gstPercent: Number(quickProdForm.gstPercent) || 18,
+        sizeA: Number(quickProdForm.sizeA) || 0,
+        sizeB: Number(quickProdForm.sizeB) || 0,
+        openingQty: Number(quickProdForm.openingQty) || 0,
+        isService: !industryProfile.trackInventory,
+        isActive: true,
       }),
+    onSuccess: (res) => {
+      const created = res.data.data;
+      qc.setQueryData(['products-dropdown'], (old: any) => (Array.isArray(old) ? [created, ...old] : [created]));
+      qc.invalidateQueries({ queryKey: ['products-dropdown'] });
+      qc.invalidateQueries({ queryKey: ['products'] });
+      applyProduct(quickProdTargetIdx, created);
+      setQuickProdOpen(false);
+    },
+    onError: (e: any) => setQuickProdErr(e?.response?.data?.message || 'Failed to create product'),
+  });
+
+  const updateItem = (idx: number, field: string, value: any) => {
+    setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
+  };
+
+  const handleAddItemRow = () => {
+    const newIndex = items.length;
+    setItems((prev) => [...prev, makeBlankItem()]);
+    setExpandedItemIdx(newIndex);
+  };
+
+  const handleRemoveItem = (idx: number) => {
+    if (items.length <= 1) return;
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+    setExpandedItemIdx((prevIdx) => {
+      if (prevIdx === idx) return Math.max(0, items.length - 2);
+      if (prevIdx > idx) return prevIdx - 1;
+      return prevIdx;
+    });
+  };
+
+  // Instant integer-paise calculation preview matching backend GST calculator
+  const calc = useMemo(() => {
+    let taxablePaise = 0;
+    let cgstPaise = 0;
+    let sgstPaise = 0;
+    const slabMap = new Map<number, { taxablePaise: number; cgstPaise: number; sgstPaise: number }>();
+
+    const byRowIdx = items.map((row) => {
+      const qty = Number(row.quantity) || 0;
+      const sizeA = Number(row.sizeA) || 0;
+      const sizeB = Number(row.sizeB) || 0;
+      const sqMtr = sizeA > 0 && sizeB > 0 && qty > 0 ? Math.round(sizeA * sizeB * qty * 1000) / 1000 : 0;
+      const billableQty = isSqMtrUnitClient(row.unit) && sqMtr > 0 ? sqMtr : qty;
+      const ratePaise = Math.round((Number(row.rate) || 0) * 100);
+      const grossPaise = Math.round(billableQty * ratePaise);
+      const discPaise = Math.round((grossPaise * (Number(row.discountPercent) || 0)) / 100);
+      const lineTaxablePaise = Math.max(0, grossPaise - discPaise);
+      const gstPct = Number(row.gstPercent) || 0;
+      const lineTaxPaise = Math.round((lineTaxablePaise * gstPct) / 100);
+      const lineCgstPaise = Math.floor(lineTaxPaise / 2);
+      const lineSgstPaise = lineTaxPaise - lineCgstPaise;
+      const lineTotalPaise = lineTaxablePaise + lineTaxPaise;
+
+      if (qty > 0 && (row.productName?.trim() || ratePaise > 0)) {
+        taxablePaise += lineTaxablePaise;
+        cgstPaise += lineCgstPaise;
+        sgstPaise += lineSgstPaise;
+        const slab = slabMap.get(gstPct) || { taxablePaise: 0, cgstPaise: 0, sgstPaise: 0 };
+        slab.taxablePaise += lineTaxablePaise;
+        slab.cgstPaise += lineCgstPaise;
+        slab.sgstPaise += lineSgstPaise;
+        slabMap.set(gstPct, slab);
+      }
+
+      return {
+        sqMtr,
+        taxable: lineTaxablePaise / 100,
+        cgst: lineCgstPaise / 100,
+        sgst: lineSgstPaise / 100,
+        total: lineTotalPaise / 100,
+      };
+    });
+
+    const cartagePaise = Math.round((Number(form.cartage) || 0) * 100);
+    const totalGstPaise = cgstPaise + sgstPaise;
+    const grandTotalPaise = taxablePaise + totalGstPaise + cartagePaise;
+
+    return {
+      byRowIdx,
+      taxableTotal: taxablePaise / 100,
+      cgstTotal: cgstPaise / 100,
+      sgstTotal: sgstPaise / 100,
+      taxTotal: totalGstPaise / 100,
+      cartage: cartagePaise / 100,
+      grandTotal: grandTotalPaise / 100,
+      slabs: Array.from(slabMap.entries())
+        .sort(([a], [b]) => a - b)
+        .map(([gstPercent, s]) => ({
+          gstPercent,
+          taxableValue: s.taxablePaise / 100,
+          cgstAmount: s.cgstPaise / 100,
+          sgstAmount: s.sgstPaise / 100,
+          taxAmount: (s.cgstPaise + s.sgstPaise) / 100,
+        })),
+    };
+  }, [items, form.cartage]);
+
+  const formTaxRates = Array.from(new Set(items.map((it) => Number(it.gstPercent || 0)).filter((r) => r > 0)));
+  const halfPct = formTaxRates.length === 1 ? formTaxRates[0] / 2 : 9;
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      setErr('');
+      if (!form.supplierName.trim()) {
+        throw new Error('Please select or enter a supplier name.');
+      }
+      const normalizedItems = items
+        .filter((it) => it.productName.trim() && Number(it.quantity) > 0)
+        .map((it) => ({
+          ...it,
+          productId: it.productId || undefined,
+          productName: it.productName.trim(),
+          sizeA: Number(it.sizeA) || 0,
+          sizeB: Number(it.sizeB) || 0,
+          quantity: Number(it.quantity) || 0,
+          rate: Number(it.rate) || 0,
+          discountPercent: Number(it.discountPercent) || 0,
+          gstPercent: Number(it.gstPercent || 0),
+        }));
+      if (normalizedItems.length === 0) {
+        throw new Error('Please add at least one item with quantity greater than 0.');
+      }
+      return api.post('/purchases', {
+        ...form,
+        supplierId: form.supplierId || undefined,
+        supplierName: form.supplierName.trim(),
+        cartage: Number(form.cartage) || 0,
+        items: normalizedItems,
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['purchases'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       navigate('/purchases');
     },
-    onError: (e: any) => setErr(e.response?.data?.message || 'Failed to save purchase'),
+    onError: (e: any) => setErr(e?.response?.data?.message || e?.message || 'Failed to save purchase'),
   });
 
   return (
     <div className="space-y-4">
-      <PageHeader title="New Purchase Invoice" subtitle="Record supplier purchase bills, update godown stock inward, and post ITC/ledger" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg sm:text-xl font-bold text-[#0f2942]">Purchases · Purchase Invoice</h1>
+          <p className="text-xs text-slate-500">
+            Record supplier purchase bills, calculate Input GST (ITC), and update supplier ledger
+          </p>
+        </div>
+        <Link to="/purchases">
+          <Button size="sm" variant="outline">
+            Purchase History
+          </Button>
+        </Link>
+      </div>
+
       {err && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{err}</div>}
-      <Card className="p-4 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <SelectField
-            label="Select Supplier"
-            value={form.supplierId}
-            onChange={(e) => {
-              const s = suppliers.find((x: any) => x._id === e.target.value);
-              if (s) {
-                setForm({
-                  ...form,
-                  supplierId: s._id,
-                  supplierName: s.name,
-                  supplierGstin: s.gstin || '',
-                  supplierAddress: [s.addressLine1, s.addressLine2].filter(Boolean).join(', '),
-                  state: s.state || 'Maharashtra',
-                  stateCode: s.stateCode || '27',
-                });
-              }
-            }}
-          >
-            <option value="">-- Choose Supplier --</option>
-            {suppliers.map((s: any) => (
-              <option key={s._id} value={s._id}>
-                {s.name}
-              </option>
-            ))}
-          </SelectField>
-          <InputField label="Supplier Name *" required value={form.supplierName} onChange={(e) => setForm({ ...form, supplierName: e.target.value })} />
-          <InputField label="Supplier Bill No" value={form.supplierInvoiceNo} onChange={(e) => setForm({ ...form, supplierInvoiceNo: e.target.value })} />
-          <InputField label="Purchase Date" type="date" value={form.purchaseDate} onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })} />
-          <InputField label="Supplier GSTIN" value={form.supplierGstin} onChange={(e) => setForm({ ...form, supplierGstin: e.target.value.toUpperCase() })} />
-          <InputField label="State Code" value={form.stateCode} onChange={(e) => setForm({ ...form, stateCode: e.target.value })} />
-          <SelectField label="Payment Mode" value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })}>
-            <option value="CREDIT">CREDIT</option>
-            <option value="CASH">CASH</option>
-          </SelectField>
-          <InputField label="Cartage (₹)" type="number" step="0.01" value={form.cartage} onChange={(e) => setForm({ ...form, cartage: e.target.value })} />
+
+      {/* Live Purchase Receipt Sheet */}
+      <div className="bg-white border-2 border-[#0f2942] rounded-2xl shadow-md overflow-hidden">
+        {/* Masthead Bar */}
+        <div className="bg-[#0f2942] text-white px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="px-2.5 py-0.5 rounded bg-white text-[#0f2942] text-xs font-extrabold uppercase tracking-wider">
+              Purchase Bill
+            </span>
+            <span className="text-xs text-sky-200 hidden sm:inline">ITC &amp; Supplier Ledger Entry</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex items-center gap-1.5 bg-white/10 rounded-lg px-2 py-1 border border-white/15">
+              <span className="text-[11px] text-sky-200">SUPP BILL #:</span>
+              <input
+                placeholder="Optional"
+                value={form.supplierInvoiceNo}
+                onChange={(e) => setForm({ ...form, supplierInvoiceNo: e.target.value })}
+                className="bg-transparent text-white placeholder:text-sky-200/50 text-xs font-semibold w-24 focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 bg-white/10 rounded-lg px-2 py-1 border border-white/15">
+              <span className="text-[11px] text-sky-200">DATE:</span>
+              <input
+                type="date"
+                value={form.purchaseDate}
+                onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })}
+                className="bg-transparent text-white text-xs font-semibold focus:outline-none [color-scheme:dark]"
+              />
+            </div>
+          </div>
         </div>
 
-        <div className="space-y-2 pt-3 border-t border-slate-200">
-          <div className="flex justify-between items-center">
-            <h3 className="text-sm font-semibold">Purchase Items</h3>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                setItems((prev) => [
-                  ...prev,
-                  { productId: '', productName: '', hsnCode: '', unit: 'Sq.Mtr.', sizeA: '', sizeB: '', quantity: '', rate: '', gstPercent: 18 },
-                ])
-              }
-            >
-              + Add Row
-            </Button>
-          </div>
-          {items.map((it, idx) => (
-            <div
-              key={idx}
-              className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs p-2.5 sm:p-0 bg-slate-50 sm:bg-transparent rounded-lg sm:rounded-none border sm:border-0 border-slate-200"
-            >
-              <select
-                className="sm:col-span-3 px-2 py-1.5 border border-slate-300 rounded bg-white"
-                value={it.productId}
-                onChange={(e) => {
-                  const p = products.find((x: any) => x._id === e.target.value);
-                  if (p) {
-                    setItems((prev) =>
-                      prev.map((r, i) =>
-                        i === idx
-                          ? {
-                              ...r,
-                              productId: p._id,
-                              productName: p.name,
-                              hsnCode: p.hsnCode || '',
-                              unit: p.unit,
-                              sizeA: p.sizeA || '',
-                              sizeB: p.sizeB || '',
-                              quantity: Number(r.quantity) > 0 ? r.quantity : 1,
-                              rate: p.purchaseRate || p.salesRate || '',
-                              gstPercent: p.gstPercent,
-                            }
-                          : r,
-                      ),
-                    );
-                  }
-                }}
+        {/* Supplier & Logistics Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 p-3.5 sm:p-5 bg-slate-50/70 border-b border-slate-200">
+          <div className="lg:col-span-7 p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Purchase From (Supplier)
+              </span>
+              <button
+                type="button"
+                onClick={() => openQuickSupplierModal()}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284c7] hover:underline cursor-pointer"
               >
-                <option value="">Select Product...</option>
-                {products.map((p: any) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <input className="sm:col-span-3 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Description" value={it.productName} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, productName: e.target.value } : r)))} />
-              <div className="grid grid-cols-3 gap-2 sm:contents">
-                <input type="number" step="0.01" className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Qty" value={it.quantity} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value === '' ? '' : Number(e.target.value) } : r)))} />
-                <input type="number" step="0.01" className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Rate" value={it.rate} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, rate: e.target.value === '' ? '' : Number(e.target.value) } : r)))} />
-                <select className="sm:col-span-1 px-1.5 py-1.5 border border-slate-300 rounded bg-white" value={it.gstPercent} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, gstPercent: Number(e.target.value) } : r)))}>
-                  <option value={0}>0%</option>
-                  <option value={5}>5%</option>
-                  <option value={12}>12%</option>
-                  <option value={18}>18%</option>
-                  <option value={28}>28%</option>
-                </select>
-              </div>
-              <button type="button" className="sm:col-span-1 text-red-500 justify-self-end sm:justify-self-center p-1" onClick={() => items.length > 1 && setItems((prev) => prev.filter((_, i) => i !== idx))}>
-                <Trash2 className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5" /> Add New Supplier
               </button>
             </div>
-          ))}
+            <SearchableSelect
+              placeholder="Search supplier by name, GSTIN, code or phone..."
+              value={form.supplierId}
+              onChange={handleSupplierSelect}
+              onAddNew={(typed) => openQuickSupplierModal(typed)}
+              addNewLabel="Add New Supplier"
+              emptyText="No matching suppliers found"
+              options={supplierOptions}
+            />
+            <input
+              placeholder="Supplier / Party Name *"
+              required
+              value={form.supplierName}
+              onChange={(e) => setForm({ ...form, supplierName: e.target.value })}
+              className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+            />
+            <input
+              placeholder="Supplier address / city..."
+              value={form.supplierAddress}
+              onChange={(e) => setForm({ ...form, supplierAddress: e.target.value })}
+              className="w-full px-2.5 py-1.5 text-xs text-slate-700 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+            />
+            <div className="grid grid-cols-12 gap-2">
+              <input
+                placeholder="Supplier GSTIN"
+                value={form.supplierGstin}
+                onChange={(e) => setForm({ ...form, supplierGstin: e.target.value.toUpperCase() })}
+                className="col-span-12 sm:col-span-6 px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+              />
+              <input
+                placeholder="State"
+                value={form.state}
+                onChange={(e) => setForm({ ...form, state: e.target.value })}
+                className="col-span-8 sm:col-span-4 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+              />
+              <input
+                placeholder="Code"
+                value={form.stateCode}
+                onChange={(e) => setForm({ ...form, stateCode: e.target.value })}
+                className="col-span-4 sm:col-span-2 px-2.5 py-1.5 text-xs text-center font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f2942]"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 p-3 rounded-xl bg-white border border-slate-200 space-y-2.5 text-xs">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+              Payment &amp; Logistics
+            </span>
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <span className="text-slate-600 font-medium">Payment Mode:</span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                {(['CREDIT', 'CASH'] as const).map((pm) => (
+                  <button
+                    key={pm}
+                    type="button"
+                    onClick={() => setForm({ ...form, paymentMode: pm })}
+                    className={`px-3 py-1 rounded-md font-semibold cursor-pointer transition ${
+                      form.paymentMode === pm ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-white'
+                    }`}
+                  >
+                    {pm === 'CREDIT' ? 'Credit' : 'Cash'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <InputField
+                label="Transport / L.R. No"
+                placeholder="Optional"
+                value={form.transport}
+                onChange={(e) => setForm({ ...form, transport: e.target.value })}
+              />
+              <InputField
+                label="Cartage / Freight (₹)"
+                type="number"
+                step="0.01"
+                placeholder="0"
+                value={form.cartage}
+                onChange={(e) => setForm({ ...form, cartage: toNumOrEmpty(e.target.value) })}
+              />
+            </div>
+            <InputField
+              label="Remarks / Note"
+              placeholder="Optional purchase note..."
+              value={form.note}
+              onChange={(e) => setForm({ ...form, note: e.target.value })}
+            />
+          </div>
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-slate-200">
-          <Button variant="outline" className="w-full sm:w-auto" onClick={() => navigate('/purchases')}>
-            Cancel
-          </Button>
-          <Button className="w-full sm:w-auto" disabled={saveMut.isPending} onClick={() => saveMut.mutate()}>
-            {saveMut.isPending ? 'Saving...' : 'Save Purchase Invoice'}
-          </Button>
+        {/* Purchase Line Items / Particulars */}
+        <div className="p-3.5 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">Purchase Items</span>
+              <Badge tone="blue">{items.length}</Badge>
+              <Badge tone="slate">{industryProfile.shortLabel}</Badge>
+            </div>
+            <Button size="sm" variant="outline" onClick={handleAddItemRow}>
+              <Plus className="w-3.5 h-3.5" /> Add Item
+            </Button>
+          </div>
+
+          {/* Mobile Collapsible Cards (descending newest-first) */}
+          <div className="md:hidden space-y-2.5">
+            {items
+              .map((_, i) => i)
+              .reverse()
+              .map((idx) => {
+                const row = items[idx];
+                const isExpanded = expandedItemIdx === idx;
+                const rowCalc = calc.byRowIdx[idx];
+                const sq = rowCalc?.sqMtr > 0 ? rowCalc.sqMtr.toFixed(3) : '-';
+
+                if (!isExpanded) {
+                  return (
+                    <div
+                      key={idx}
+                      onClick={() => setExpandedItemIdx(idx)}
+                      className="p-2.5 rounded-xl border border-slate-200 border-l-4 border-l-sky-500 bg-white flex items-center justify-between gap-2 text-xs cursor-pointer"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-sky-100 text-[#0f2942] font-mono font-semibold text-[11px] shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">
+                            {row.productName || 'Tap to select product...'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            Qty {row.quantity || 0} × ₹{Number(row.rate || 0).toFixed(2)} · GST {row.gstPercent}%
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-bold text-[#0f2942]">{formatINR(rowCalc?.total || 0)}</span>
+                        <ChevronDown className="w-4 h-4 text-slate-400" />
+                        {items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRemoveItem(idx);
+                            }}
+                            className="p-1 text-red-500"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div key={idx} className="p-3 rounded-xl border border-sky-200 border-t-2 border-t-[#0284c7] bg-sky-50/30 space-y-2.5 text-xs">
+                    <div onClick={() => setExpandedItemIdx(-1)} className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="px-1.5 py-0.5 rounded bg-[#0f2942] text-white font-mono font-semibold text-[11px]">
+                        Item #{idx + 1}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-[#0f2942]">{formatINR(rowCalc?.total || 0)}</span>
+                        <ChevronUp className="w-4 h-4 text-slate-500" />
+                        {items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRemoveItem(idx);
+                            }}
+                            className="p-1 text-red-500"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <SearchableSelect
+                      label="Product"
+                      placeholder="Type product name, size or code..."
+                      value={row.productId}
+                      onChange={(val) => handleProductSelect(idx, val)}
+                      onAddNew={(typed) => openQuickProductModal(idx, typed)}
+                      addNewLabel="Add New Product"
+                      emptyText="No matching products found"
+                      options={productOptions}
+                    />
+                    <input
+                      className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                      placeholder="Item description"
+                      value={row.productName}
+                      onChange={(e) => updateItem(idx, 'productName', e.target.value)}
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">HSN</label>
+                        <input
+                          placeholder="HSN"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.hsnCode}
+                          onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Unit</label>
+                        <select
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.unit}
+                          onChange={(e) => updateItem(idx, 'unit', e.target.value)}
+                        >
+                          <option value="Sq.Mtr.">Sq.Mtr.</option>
+                          <option value="nos">nos</option>
+                          <option value="PCS">PCS</option>
+                          <option value="BOX">BOX</option>
+                          <option value="HRS">HRS</option>
+                        </select>
+                      </div>
+                      {industryProfile.enableDimensions && (
+                        <>
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">Size A</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              placeholder="0"
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                              value={row.sizeA}
+                              onChange={(e) => updateItem(idx, 'sizeA', toNumOrEmpty(e.target.value))}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">Size B</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              placeholder="0"
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                              value={row.sizeB}
+                              onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
+                            />
+                          </div>
+                        </>
+                      )}
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          Qty {industryProfile.enableDimensions && sq !== '-' ? `(SqM: ${sq})` : ''}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="0"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.quantity}
+                          onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Rate (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="0"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.rate}
+                          onChange={(e) => updateItem(idx, 'rate', toNumOrEmpty(e.target.value))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">Discount %</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          placeholder="0"
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.discountPercent}
+                          onChange={(e) => updateItem(idx, 'discountPercent', toNumOrEmpty(e.target.value))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">GST %</label>
+                        <select
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                          value={row.gstPercent}
+                          onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}
+                        >
+                          <option value={0}>0%</option>
+                          <option value={5}>5%</option>
+                          <option value={12}>12%</option>
+                          <option value={18}>18%</option>
+                          <option value={28}>28%</option>
+                        </select>
+                      </div>
+                      <div className="col-span-2 grid grid-cols-2 gap-2">
+                        <div className="px-2.5 py-1.5 rounded bg-sky-50/80 border border-sky-200 flex items-center justify-between text-[11px] text-[#0f2942]">
+                          <span>CGST ({Number(row.gstPercent || 0) / 2}%)</span>
+                          <strong>{formatINR(rowCalc?.cgst || 0)}</strong>
+                        </div>
+                        <div className="px-2.5 py-1.5 rounded bg-sky-50/80 border border-sky-200 flex items-center justify-between text-[11px] text-[#0f2942]">
+                          <span>SGST ({Number(row.gstPercent || 0) / 2}%)</span>
+                          <strong>{formatINR(rowCalc?.sgst || 0)}</strong>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1.5 border-t border-sky-200/70">
+                      <Button type="button" size="sm" variant="outline" className="flex-1 justify-center" onClick={() => setExpandedItemIdx(-1)}>
+                        Minimize
+                      </Button>
+                      <Button type="button" size="sm" variant="secondary" className="flex-1 justify-center" onClick={handleAddItemRow}>
+                        <Plus className="w-3.5 h-3.5" /> Add Another
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-xs text-left min-w-[780px]">
+              <thead className="bg-slate-50 border-y border-slate-200 text-slate-600 uppercase">
+                <tr>
+                  <th className="py-2 px-2 w-56">Product</th>
+                  <th className="py-2 px-2 w-24">HSN</th>
+                  <th className="py-2 px-2 w-20">Unit</th>
+                  {industryProfile.enableDimensions && (
+                    <>
+                      <th className="py-2 px-2 w-16">SizeA</th>
+                      <th className="py-2 px-2 w-16">SizeB</th>
+                    </>
+                  )}
+                  <th className="py-2 px-2 w-16">Qty</th>
+                  {industryProfile.enableDimensions && <th className="py-2 px-2 w-20">Sq.Mtr</th>}
+                  <th className="py-2 px-2 w-24">Rate</th>
+                  <th className="py-2 px-2 w-16">Dis%</th>
+                  <th className="py-2 px-2 w-16">GST%</th>
+                  <th className="py-2 px-2 text-right w-24">CGST ({halfPct}%)</th>
+                  <th className="py-2 px-2 text-right w-24">SGST ({halfPct}%)</th>
+                  <th className="py-2 px-2 text-right w-24">Total</th>
+                  <th className="py-2 px-1"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {items.map((row, idx) => {
+                  const rowCalc = calc.byRowIdx[idx];
+                  const sq = rowCalc?.sqMtr > 0 ? rowCalc.sqMtr.toFixed(3) : '-';
+                  return (
+                    <tr key={idx}>
+                      <td className="py-2 px-1">
+                        <div className="space-y-1">
+                          <SearchableSelect
+                            compact
+                            dropdownMinWidth={320}
+                            placeholder="Search product..."
+                            value={row.productId}
+                            onChange={(val) => handleProductSelect(idx, val)}
+                            onAddNew={(typed) => openQuickProductModal(idx, typed)}
+                            addNewLabel="Add New Product"
+                            emptyText="No matching products"
+                            options={productOptions}
+                          />
+                          <input
+                            className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                            placeholder="Item description"
+                            value={row.productName}
+                            onChange={(e) => updateItem(idx, 'productName', e.target.value)}
+                          />
+                        </div>
+                      </td>
+                      <td className="py-2 px-1">
+                        <input
+                          placeholder="HSN"
+                          className="w-full px-2 py-1 border border-slate-300 rounded"
+                          value={row.hsnCode}
+                          onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
+                        />
+                      </td>
+                      <td className="py-2 px-1">
+                        <select
+                          className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                          value={row.unit}
+                          onChange={(e) => updateItem(idx, 'unit', e.target.value)}
+                        >
+                          <option value="Sq.Mtr.">Sq.Mtr.</option>
+                          <option value="nos">nos</option>
+                          <option value="PCS">PCS</option>
+                          <option value="BOX">BOX</option>
+                          <option value="HRS">HRS</option>
+                        </select>
+                      </td>
+                      {industryProfile.enableDimensions && (
+                        <>
+                          <td className="py-2 px-1">
+                            <input
+                              type="number"
+                              step="0.01"
+                              placeholder="0"
+                              className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                              value={row.sizeA}
+                              onChange={(e) => updateItem(idx, 'sizeA', toNumOrEmpty(e.target.value))}
+                            />
+                          </td>
+                          <td className="py-2 px-1">
+                            <input
+                              type="number"
+                              step="0.01"
+                              placeholder="0"
+                              className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                              value={row.sizeB}
+                              onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
+                            />
+                          </td>
+                        </>
+                      )}
+                      <td className="py-2 px-1">
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="0"
+                          className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                          value={row.quantity}
+                          onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))}
+                        />
+                      </td>
+                      {industryProfile.enableDimensions && <td className="py-2 px-1 font-mono text-slate-600">{sq}</td>}
+                      <td className="py-2 px-1">
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="0"
+                          className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                          value={row.rate}
+                          onChange={(e) => updateItem(idx, 'rate', toNumOrEmpty(e.target.value))}
+                        />
+                      </td>
+                      <td className="py-2 px-1">
+                        <input
+                          type="number"
+                          step="0.1"
+                          placeholder="0"
+                          className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                          value={row.discountPercent}
+                          onChange={(e) => updateItem(idx, 'discountPercent', toNumOrEmpty(e.target.value))}
+                        />
+                      </td>
+                      <td className="py-2 px-1">
+                        <select
+                          className="w-full px-1.5 py-1 border border-slate-300 rounded"
+                          value={row.gstPercent}
+                          onChange={(e) => updateItem(idx, 'gstPercent', Number(e.target.value))}
+                        >
+                          <option value={0}>0%</option>
+                          <option value={5}>5%</option>
+                          <option value={12}>12%</option>
+                          <option value={18}>18%</option>
+                          <option value={28}>28%</option>
+                        </select>
+                      </td>
+                      <td className="py-2 px-2 text-right text-[11px] text-slate-700 whitespace-nowrap">
+                        <div>{formatINR(rowCalc?.cgst || 0)}</div>
+                        <div className="text-[10px] text-slate-400">{Number(row.gstPercent || 0) / 2}%</div>
+                      </td>
+                      <td className="py-2 px-2 text-right text-[11px] text-slate-700 whitespace-nowrap">
+                        <div>{formatINR(rowCalc?.sgst || 0)}</div>
+                        <div className="text-[10px] text-slate-400">{Number(row.gstPercent || 0) / 2}%</div>
+                      </td>
+                      <td className="py-2 px-2 text-right font-semibold">{formatINR(rowCalc?.total || 0)}</td>
+                      <td className="py-2 px-1">
+                        {items.length > 1 && (
+                          <button type="button" onClick={() => handleRemoveItem(idx)} className="p-1 text-red-500 cursor-pointer">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </Card>
+
+        {/* Receipt Footer: ITC Slab Breakdown & Grand Total Summary */}
+        <div className="p-3.5 sm:p-5 bg-slate-50/90 border-t-2 border-slate-200">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-7">
+              {calc.slabs.length > 0 ? (
+                <div className="p-3 bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                    Input GST (ITC) Breakdown
+                  </div>
+                  <table className="w-full text-[11px] text-left">
+                    <thead className="text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="py-1 pr-2">Slab</th>
+                        <th className="py-1 px-2 text-right">Taxable</th>
+                        <th className="py-1 px-2 text-right">CGST ({halfPct}%)</th>
+                        <th className="py-1 px-2 text-right">SGST ({halfPct}%)</th>
+                        <th className="py-1 pl-2 text-right">Total GST</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {calc.slabs.map((s) => (
+                        <tr key={s.gstPercent}>
+                          <td className="py-1 pr-2 font-semibold">{s.gstPercent}%</td>
+                          <td className="py-1 px-2 text-right">{formatINR(s.taxableValue)}</td>
+                          <td className="py-1 px-2 text-right">{formatINR(s.cgstAmount)}</td>
+                          <td className="py-1 px-2 text-right">{formatINR(s.sgstAmount)}</td>
+                          <td className="py-1 pl-2 text-right font-semibold">{formatINR(s.taxAmount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="p-3 bg-white rounded-xl border border-dashed border-slate-200 text-xs text-slate-400">
+                  Add purchase items above to view live Input GST (CGST + SGST) and bill total.
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 bg-white rounded-xl border-2 border-[#0f2942]/20 overflow-hidden text-xs shadow-2xs">
+              <div className="p-3.5 space-y-1.5">
+                <div className="flex justify-between items-center pb-1.5 border-b border-slate-100">
+                  <span className="font-bold uppercase tracking-wider text-[10px] text-slate-500">Purchase Summary</span>
+                  <Badge tone="blue">{form.paymentMode}</Badge>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Taxable Value:</span>
+                  <span className="font-medium">{formatINR(calc.taxableTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">CGST ({halfPct}%):</span>
+                  <span className="font-medium">{formatINR(calc.cgstTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">SGST ({halfPct}%):</span>
+                  <span className="font-medium">{formatINR(calc.sgstTotal)}</span>
+                </div>
+                <div className="flex justify-between font-semibold text-slate-800">
+                  <span>Total Input GST:</span>
+                  <span>{formatINR(calc.taxTotal)}</span>
+                </div>
+                {calc.cartage > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Cartage / Freight:</span>
+                    <span className="font-medium">{formatINR(calc.cartage)}</span>
+                  </div>
+                )}
+              </div>
+              <div className="bg-[#0f2942] text-white px-3.5 py-2.5 flex justify-between items-center text-base font-bold">
+                <span>Grand Total</span>
+                <span>{formatINR(calc.grandTotal)}</span>
+              </div>
+              <div className="p-3 bg-slate-50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <Button variant="outline" className="w-full sm:w-auto justify-center" onClick={() => navigate('/purchases')}>
+                  Cancel
+                </Button>
+                <Button className="w-full sm:w-auto justify-center" disabled={saveMut.isPending} onClick={() => saveMut.mutate()}>
+                  {saveMut.isPending ? 'Saving...' : 'Save Purchase Invoice'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Quick Add Supplier Modal */}
+      <Modal open={quickSuppOpen} onClose={() => setQuickSuppOpen(false)} title="Add New Supplier">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createSupplierMut.mutate();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+        >
+          <InputField
+            label="Supplier Code *"
+            required
+            value={quickSuppForm.code}
+            onChange={(e) => setQuickSuppForm((f) => ({ ...f, code: e.target.value }))}
+          />
+          <InputField
+            label="Supplier Name *"
+            required
+            value={quickSuppForm.name}
+            onChange={(e) => setQuickSuppForm((f) => ({ ...f, name: e.target.value }))}
+          />
+          <InputField
+            label="Phone / Mobile"
+            value={quickSuppForm.phone}
+            onChange={(e) => setQuickSuppForm((f) => ({ ...f, phone: e.target.value }))}
+          />
+          <InputField
+            label="GSTIN (15-digit)"
+            value={quickSuppForm.gstin}
+            onChange={(e) => setQuickSuppForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))}
+          />
+          <InputField
+            label="State"
+            value={quickSuppForm.state}
+            onChange={(e) => setQuickSuppForm((f) => ({ ...f, state: e.target.value }))}
+          />
+          <InputField
+            label="State Code"
+            value={quickSuppForm.stateCode}
+            onChange={(e) => setQuickSuppForm((f) => ({ ...f, stateCode: e.target.value }))}
+          />
+          <div className="sm:col-span-2">
+            <InputField
+              label="Address"
+              value={quickSuppForm.addressLine1}
+              onChange={(e) => setQuickSuppForm((f) => ({ ...f, addressLine1: e.target.value }))}
+            />
+          </div>
+          {quickSuppErr && (
+            <div className="sm:col-span-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {quickSuppErr}
+            </div>
+          )}
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => setQuickSuppOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={createSupplierMut.isPending}>
+              {createSupplierMut.isPending ? 'Saving...' : 'Save & Select Supplier'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Quick Add Product Modal */}
+      <Modal open={quickProdOpen} onClose={() => setQuickProdOpen(false)} title="Add New Product">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createProductMut.mutate();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+        >
+          <InputField
+            label="Product Code *"
+            required
+            value={quickProdForm.productCode}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, productCode: e.target.value }))}
+          />
+          <InputField
+            label="Product Name *"
+            required
+            value={quickProdForm.name}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, name: e.target.value }))}
+          />
+          <InputField
+            label="Brand / Category"
+            value={quickProdForm.brand}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, brand: e.target.value }))}
+          />
+          <InputField
+            label="HSN Code"
+            value={quickProdForm.hsnCode}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, hsnCode: e.target.value }))}
+          />
+          <SelectField
+            label="Unit"
+            value={quickProdForm.unit}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, unit: e.target.value }))}
+          >
+            <option value="Sq.Mtr.">Sq.Mtr.</option>
+            <option value="nos">nos</option>
+            <option value="PCS">PCS</option>
+            <option value="BOX">BOX</option>
+            <option value="HRS">HRS</option>
+          </SelectField>
+          <SelectField
+            label="GST %"
+            value={quickProdForm.gstPercent}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, gstPercent: e.target.value }))}
+          >
+            <option value="0">0%</option>
+            <option value="5">5%</option>
+            <option value="12">12%</option>
+            <option value="18">18%</option>
+            <option value="28">28%</option>
+          </SelectField>
+          <InputField
+            label="Purchase Rate (₹)"
+            type="number"
+            step="0.01"
+            value={quickProdForm.purchaseRate}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, purchaseRate: e.target.value }))}
+          />
+          <InputField
+            label="Sales Rate (₹)"
+            type="number"
+            step="0.01"
+            value={quickProdForm.salesRate}
+            onChange={(e) => setQuickProdForm((f) => ({ ...f, salesRate: e.target.value }))}
+          />
+          {industryProfile.enableDimensions && (
+            <>
+              <InputField
+                label="Size A (m)"
+                type="number"
+                step="0.01"
+                value={quickProdForm.sizeA}
+                onChange={(e) => setQuickProdForm((f) => ({ ...f, sizeA: e.target.value }))}
+              />
+              <InputField
+                label="Size B (m)"
+                type="number"
+                step="0.01"
+                value={quickProdForm.sizeB}
+                onChange={(e) => setQuickProdForm((f) => ({ ...f, sizeB: e.target.value }))}
+              />
+            </>
+          )}
+          {quickProdErr && (
+            <div className="sm:col-span-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {quickProdErr}
+            </div>
+          )}
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => setQuickProdOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={createProductMut.isPending}>
+              {createProductMut.isPending ? 'Saving...' : 'Save & Add Product'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

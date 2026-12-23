@@ -377,6 +377,18 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
     },
   });
 
+  const deleteUserMut = useMutation({
+    mutationFn: async (id: string) => {
+      setUserErr('');
+      return api.delete(`/auth/users/${id}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['active-subscription'] });
+    },
+    onError: (err: any) => setUserErr(err?.response?.data?.message || 'Failed to remove user'),
+  });
+
   const visibleRoles = roles.filter((r: any) => r.name !== 'Super Admin');
   const formatRoleName = (name?: string) => (name === 'Company Admin' || name === 'Super Admin' ? 'Admin' : name || '-');
 
@@ -498,9 +510,23 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
                 </td>
                 <td className="py-2 px-3 text-right">
                   {u.username !== 'admin' && (
-                    <Button size="sm" variant="outline" onClick={() => toggleActiveMut.mutate({ id: u._id, isActive: !u.isActive })}>
-                      {u.isActive ? 'Deactivate' : 'Activate'}
-                    </Button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => toggleActiveMut.mutate({ id: u._id, isActive: !u.isActive })}>
+                        {u.isActive ? 'Deactivate' : 'Activate'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={deleteUserMut.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Remove user "${u.username}" permanently?`)) {
+                            deleteUserMut.mutate(u._id);
+                          }
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   )}
                 </td>
               </tr>

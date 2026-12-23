@@ -554,6 +554,31 @@ router.put(
   }),
 );
 
+router.delete(
+  '/users/:id',
+  authenticate,
+  requirePermission('settings', 'delete'),
+  asyncHandler(async (req, res) => {
+    const user = await User.findById(req.params.id);
+    if (!user) throw new AppError('User not found', 404);
+    if (String(user._id) === String(req.user!.userId)) {
+      throw new AppError('You cannot delete your own active login account', 400);
+    }
+    const targetRole = await Role.findById(user.roleId).select('name').lean();
+    if (targetRole?.name === 'Super Admin') {
+      throw new AppError('Super Admin accounts cannot be deleted', 403);
+    }
+    const isSuperAdmin = req.user!.roleName === 'Super Admin';
+    if (!isSuperAdmin) {
+      const sharesCompany = (user.companyIds || []).some((cid) => req.user!.companyIds.includes(String(cid)));
+      if (!sharesCompany) throw new AppError('Access denied to user outside your company', 403);
+    }
+    await User.deleteOne({ _id: user._id });
+    await logAudit({ req, action: 'DELETE', module: 'users', recordId: String(user._id) });
+    res.json({ success: true, message: 'User removed' });
+  }),
+);
+
 // Role Management
 router.get(
   '/roles',

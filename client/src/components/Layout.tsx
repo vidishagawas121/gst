@@ -72,11 +72,6 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Customers', to: '/masters/customers' },
       { label: 'Suppliers', to: '/masters/suppliers' },
       { label: 'Products', to: '/masters/products' },
-      {
-        label: 'Brands, Types & Sizes',
-        to: '/masters/brands',
-        matchPaths: ['/masters/brands', '/masters/types', '/masters/sizes', '/masters/units'],
-      },
       { label: 'Companies', to: '/masters/companies' },
     ],
   },

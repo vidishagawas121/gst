@@ -6,7 +6,6 @@ import { Layout } from './components/Layout';
 
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
-const CatalogSubMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.CatalogSubMasterPage })));
 const CompanyMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.CompanyMasterPage })));
 const PartyMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.PartyMasterPage })));
 const ProductMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.ProductMasterPage })));
@@ -92,10 +91,6 @@ export function App() {
               <Route path="masters/customers" element={<PartyMasterPage mode="customers" />} />
               <Route path="masters/suppliers" element={<PartyMasterPage mode="suppliers" />} />
               <Route path="masters/products" element={<ProductMasterPage />} />
-              <Route path="masters/brands" element={<CatalogSubMasterPage kind="brands" />} />
-              <Route path="masters/types" element={<CatalogSubMasterPage kind="types" />} />
-              <Route path="masters/sizes" element={<CatalogSubMasterPage kind="sizes" />} />
-              <Route path="masters/units" element={<CatalogSubMasterPage kind="units" />} />
 
               {/* Sales */}
               <Route path="sales" element={<SalesRegisterPage />} />

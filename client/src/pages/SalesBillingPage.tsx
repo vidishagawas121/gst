@@ -192,6 +192,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
     isService: false,
   });
 
+  const { data: subInfo } = useQuery({
+    queryKey: ['active-subscription', activeCompany?._id],
+    queryFn: async () => (await api.get('/companies/active/subscription')).data.data,
+    enabled: Boolean(activeCompany?._id),
+    staleTime: 60_000,
+  });
+  const planUsage = subInfo?.usage;
+
   const { data: customersData } = useQuery({
     queryKey: ['customers-dropdown'],
     queryFn: async () => (await api.get('/customers?limit=500&activeOnly=true&slim=true')).data.data,
@@ -729,10 +737,16 @@ export const SalesInvoiceFormPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['sales-invoices'] });
       qc.invalidateQueries({ queryKey: ['sales-invoice'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['active-subscription'] });
       navigate(`/sales/${res.data.data._id}`);
     },
     onError: (err: any) => {
       const details = err?.response?.data?.details;
+      if (details?.code === 'PLAN_LIMIT_REACHED' || details?.code === 'PLAN_EXPIRED' || details?.code === 'PLAN_FEATURE_LOCKED') {
+        setPreviewOpen(false);
+        setErrorMsg(err?.response?.data?.message || 'Subscription limit reached. Please upgrade your plan.');
+        return;
+      }
       if (Array.isArray(details) && details.length > 0) {
         const msg = details
           .slice(0, 3)
@@ -969,8 +983,36 @@ export const SalesInvoiceFormPage: React.FC = () => {
         </div>
       </div>
 
+      {planUsage && (planUsage.isExpired || planUsage.isBillLimitReached || (planUsage.billsRemaining !== null && planUsage.billsRemaining <= 50)) && (
+        <div
+          className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+            planUsage.isExpired || planUsage.isBillLimitReached
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <span className="font-medium">
+            {planUsage.isExpired
+              ? `Your ${planUsage.planName} plan has expired. Upgrade or renew your plan to create new bills.`
+              : planUsage.isBillLimitReached
+                ? `Monthly bill limit reached (${planUsage.billsUsedThisMonth}/${planUsage.maxInvoicesPerMonth} bills used on ${planUsage.planName}). Upgrade your plan for unlimited bills.`
+                : `Bill Quota Alert: ${planUsage.billsUsedThisMonth}/${planUsage.maxInvoicesPerMonth} monthly bills used on ${planUsage.planName} (${planUsage.billsRemaining} remaining).`}
+          </span>
+          <Link to="/settings/subscription">
+            <Button size="sm">Upgrade Plan →</Button>
+          </Link>
+        </div>
+      )}
+
       {errorMsg && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex flex-wrap items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          {(errorMsg.toLowerCase().includes('upgrade') || errorMsg.toLowerCase().includes('limit') || errorMsg.toLowerCase().includes('expired')) && (
+            <Link to="/settings/subscription">
+              <Button size="sm">Upgrade Plan →</Button>
+            </Link>
+          )}
+        </div>
       )}
 
       {/* Live Interactive Receipt / Bill Sheet */}
@@ -1856,17 +1898,26 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       { value: 'CARD', label: 'Card' },
                       { value: 'BANK', label: 'Bank' },
                       { value: 'CHEQUE', label: 'Cheque' },
-                      { value: 'SPLIT', label: 'Split Pay' },
+                      { value: 'SPLIT', label: planUsage && !planUsage.features?.allowSplitPayment ? 'Split Pay (Growth+)' : 'Split Pay' },
                     ].map((pm) => {
                       const active = header.paymentMode === pm.value;
+                      const splitLocked = pm.value === 'SPLIT' && Boolean(planUsage && !planUsage.features?.allowSplitPayment);
                       return (
                         <button
                           key={pm.value}
                           type="button"
-                          onClick={() => setHeader({ ...header, paymentMode: pm.value })}
+                          onClick={() => {
+                            if (splitLocked) {
+                              setErrorMsg(`Split Payment requires Business Growth or Enterprise Suite plan (current: ${planUsage?.planName}). Upgrade your plan to unlock Split Pay.`);
+                              return;
+                            }
+                            setHeader({ ...header, paymentMode: pm.value });
+                          }}
                           className={`px-2.5 py-1 rounded-md font-semibold border transition cursor-pointer ${active
                             ? 'bg-[#0f2942] text-white border-[#0f2942]'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
+                            : splitLocked
+                              ? 'bg-slate-100 text-slate-400 border-slate-200'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
                             }`}
                         >
                           {pm.label}

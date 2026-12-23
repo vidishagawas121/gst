@@ -11,6 +11,7 @@ import { SalesInvoice } from '../models/SalesInvoice.js';
 import { createDatabaseBackup, restoreDatabaseBackup } from '../services/backupService.js';
 import { logAudit } from '../services/auditService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
+import { assertCanUseEnterpriseTools } from '../services/planLimitsService.js';
 import { env } from '../config/env.js';
 
 const router = Router();
@@ -47,6 +48,9 @@ router.post(
   requirePermission('settings', 'create'),
   csvUpload.single('file'),
   asyncHandler(async (req, res) => {
+    if (req.user?.roleName !== 'Super Admin' && req.companyId) {
+      await assertCanUseEnterpriseTools(req.companyId, 'CSV Bulk Data Import');
+    }
     if (!req.file) throw new AppError('CSV file is required', 400);
     const entity = String(req.params.entity);
     const raw = fs.readFileSync(req.file.path, 'utf8');
@@ -133,7 +137,10 @@ router.post(
 router.get(
   '/backups',
   requirePermission('settings', 'view'),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    if (req.user?.roleName !== 'Super Admin' && req.companyId) {
+      await assertCanUseEnterpriseTools(req.companyId, 'Database Backups & Restore');
+    }
     const list = await Backup.find({}).sort({ createdAt: -1 }).lean();
     res.json({ success: true, data: list });
   }),
@@ -143,6 +150,9 @@ router.post(
   '/backups',
   requirePermission('settings', 'create'),
   asyncHandler(async (req, res) => {
+    if (req.user?.roleName !== 'Super Admin' && req.companyId) {
+      await assertCanUseEnterpriseTools(req.companyId, 'Database Backups & Restore');
+    }
     const { notes, type } = z.object({ notes: z.string().optional(), type: z.enum(['MANUAL', 'SCHEDULED']).optional() }).parse(req.body || {});
     const backup = await createDatabaseBackup({
       type: type || 'MANUAL',
@@ -169,6 +179,9 @@ router.post(
   '/backups/:id/restore',
   requirePermission('settings', 'approve'),
   asyncHandler(async (req, res) => {
+    if (req.user?.roleName !== 'Super Admin' && req.companyId) {
+      await assertCanUseEnterpriseTools(req.companyId, 'Database Backups & Restore');
+    }
     const { confirm } = z.object({ confirm: z.literal('RESTORE') }).parse(req.body);
     if (confirm !== 'RESTORE') throw new AppError('Explicit RESTORE confirmation required', 400);
     const result = await restoreDatabaseBackup(String(req.params.id));
@@ -182,6 +195,9 @@ router.get(
   '/audit-logs',
   requirePermission('settings', 'view'),
   asyncHandler(async (req, res) => {
+    if (req.user?.roleName !== 'Super Admin' && req.companyId) {
+      await assertCanUseEnterpriseTools(req.companyId, 'Full Audit Logs & Activity History');
+    }
     const limit = Math.min(200, Number(req.query.limit) || 100);
     const logs = await AuditLog.find({}).sort({ timestamp: -1 }).limit(limit).lean();
     res.json({ success: true, data: logs });

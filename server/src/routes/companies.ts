@@ -13,6 +13,7 @@ import { Coupon } from '../models/Coupon.js';
 import { seedStarterCatalogForCompany } from '../services/starterCatalogService.js';
 import { ensurePlatformDefaults } from '../services/platformService.js';
 import { evaluateCouponForPlan } from '../services/couponService.js';
+import { assertCanCreateCompany, getCompanyPlanUsage } from '../services/planLimitsService.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { env } from '../config/env.js';
@@ -88,6 +89,12 @@ router.post(
   requirePermission('settings', 'create'),
   asyncHandler(async (req, res) => {
     const body = companySchema.parse(req.body);
+    if (req.user?.roleName !== 'Super Admin') {
+      await assertCanCreateCompany(
+        req.companyId || req.user?.defaultCompanyId || req.user?.companyIds?.[0],
+        req.user?.companyIds?.length || 0,
+      );
+    }
     const company = await Company.create(body);
     if (req.user?.roleName !== 'Super Admin' && req.user?.userId) {
       await User.findByIdAndUpdate(req.user.userId, { $addToSet: { companyIds: company._id } });
@@ -272,12 +279,13 @@ router.get(
     if (!companyId) throw new AppError('No active company selected', 400);
     assertCompanyAccess(req, String(companyId));
 
-    const [company, plans] = await Promise.all([
+    const [company, plans, usage] = await Promise.all([
       Company.findById(companyId).select('name subscription isActive').lean(),
       SubscriptionPlan.find({ isActive: true }).sort({ sortOrder: 1 }).lean(),
+      getCompanyPlanUsage(companyId),
     ]);
     if (!company) throw new AppError('Company not found', 404);
-    res.json({ success: true, data: { company, plans } });
+    res.json({ success: true, data: { company, plans, usage } });
   }),
 );
 

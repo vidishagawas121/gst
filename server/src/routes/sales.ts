@@ -20,6 +20,7 @@ import { applyStockChanges } from '../services/stockService.js';
 import { recordBalancedJournal, recordCustomerLedger } from '../services/ledgerService.js';
 import { logAudit } from '../services/auditService.js';
 import { generateDocumentPdfBuffer } from '../services/pdfService.js';
+import { assertCanCreateSalesInvoice, getCompanyPlanUsage } from '../services/planLimitsService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { calculateInvoiceTotals, round2 } from '../utils/gstCalculator.js';
 import { numberToWordsINR } from '../utils/numberToWords.js';
@@ -748,6 +749,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const template = await SalesInvoice.findOne({ _id: req.params.id, companyId: req.companyId, isRecurring: true });
     if (!template) throw new AppError('Recurring invoice template not found', 404);
+    await assertCanCreateSalesInvoice(req.companyId!, template.paymentMode);
     const company = await Company.findById(req.companyId).lean();
     const setting = await Setting.findOne({ companyId: req.companyId }).lean();
 
@@ -841,6 +843,7 @@ router.post(
   requirePermission('sales', 'create'),
   asyncHandler(async (req, res) => {
     const body = salesInvoiceZod.parse(req.body);
+    await assertCanCreateSalesInvoice(req.companyId!, body.paymentMode);
     const company = await Company.findById(req.companyId).lean();
     const setting = await Setting.findOne({ companyId: req.companyId }).lean();
 
@@ -1031,6 +1034,16 @@ router.put(
     }
 
     const body = salesInvoiceZod.parse(req.body);
+    if (body.paymentMode === 'SPLIT' && existing.paymentMode !== 'SPLIT') {
+      const usage = await getCompanyPlanUsage(req.companyId!);
+      if (!usage.features.allowSplitPayment) {
+        throw new AppError(
+          `Split Payment is included in Business Growth and Enterprise Suite plans. Upgrade from ${usage.planName} to use Split Pay.`,
+          403,
+          { code: 'PLAN_FEATURE_LOCKED', requiredPlan: 'GROWTH', planCode: usage.planCode, planName: usage.planName },
+        );
+      }
+    }
     const company = await Company.findById(req.companyId).lean();
     const setting = await Setting.findOne({ companyId: req.companyId }).lean();
     const isNonGst = body.billType === 'NON_GST';

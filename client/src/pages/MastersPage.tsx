@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Download, Edit, MessageCircle, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatINR, resizeImageFileToDataUrl } from '../lib/format';
@@ -15,6 +15,7 @@ export const CompanyMasterPage: React.FC = () => {
   const { refreshSession } = useAuth();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  const [compErr, setCompErr] = useState('');
   const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
   const [form, setForm] = useState<any>({
     name: '',
@@ -40,6 +41,7 @@ export const CompanyMasterPage: React.FC = () => {
 
   const saveMut = useMutation({
     mutationFn: async () => {
+      setCompErr('');
       if (editing) return api.put(`/companies/${editing._id}`, form);
       return api.post('/companies', form);
     },
@@ -48,6 +50,7 @@ export const CompanyMasterPage: React.FC = () => {
       await refreshSession();
       setOpen(false);
     },
+    onError: (err: any) => setCompErr(err?.response?.data?.message || 'Failed to save company'),
   });
 
   const handleLogoUpload = async (companyId: string, file: File) => {
@@ -193,6 +196,14 @@ export const CompanyMasterPage: React.FC = () => {
           <div className="sm:col-span-2">
             <InputField label="Bank Details" value={form.bankDetails} onChange={(e) => setForm({ ...form, bankDetails: e.target.value })} />
           </div>
+          {compErr && (
+            <div className="sm:col-span-2 p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex flex-wrap items-center justify-between gap-2">
+              <span>{compErr}</span>
+              <Link to="/settings/subscription" onClick={() => setOpen(false)} className="font-semibold text-[#0284c7] hover:underline">
+                Upgrade Plan →
+              </Link>
+            </div>
+          )}
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
@@ -215,6 +226,7 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  const [compErr, setCompErr] = useState('');
   const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
   const [form, setForm] = useState<any>({
     code: '',
@@ -536,6 +548,7 @@ export const ProductMasterPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  const [compErr, setCompErr] = useState('');
   const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
   const [serialText, setSerialText] = useState('');
   const [form, setForm] = useState<any>({

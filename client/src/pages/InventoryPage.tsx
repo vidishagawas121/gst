@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { api } from '../lib/api';
@@ -229,16 +230,21 @@ export const StockLedgerPage: React.FC<{ title?: string }> = ({ title = 'Stock M
 export const WarehousesPage: React.FC<{ focusType?: 'GODOWN' | 'RACK' }> = ({ focusType }) => {
   const qc = useQueryClient();
   const [form, setForm] = useState({ code: '', name: '', type: focusType || 'GODOWN', address: '' });
+  const [whErr, setWhErr] = useState('');
   const { data: warehouses = [] } = useQuery({
     queryKey: ['warehouses'],
     queryFn: async () => (await api.get('/warehouses')).data.data,
   });
   const createMut = useMutation({
-    mutationFn: async () => api.post('/warehouses', form),
+    mutationFn: async () => {
+      setWhErr('');
+      return api.post('/warehouses', form);
+    },
     onSuccess: () => {
       setForm({ code: '', name: '', type: focusType || 'GODOWN', address: '' });
       qc.invalidateQueries({ queryKey: ['warehouses'] });
     },
+    onError: (err: any) => setWhErr(err?.response?.data?.message || 'Failed to add location'),
   });
 
   return (
@@ -247,6 +253,14 @@ export const WarehousesPage: React.FC<{ focusType?: 'GODOWN' | 'RACK' }> = ({ fo
         title={focusType === 'RACK' ? 'Rack & Thappi Management' : 'Godown & Showroom Management'}
         subtitle="Configure physical storage locations for your business inventory"
       />
+      {whErr && (
+        <div className="mb-3 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex flex-wrap items-center justify-between gap-2">
+          <span>{whErr}</span>
+          <Link to="/settings/subscription">
+            <Button size="sm">Upgrade Plan →</Button>
+          </Link>
+        </div>
+      )}
       <Card className="p-4 space-y-4">
         <form
           onSubmit={(e) => {

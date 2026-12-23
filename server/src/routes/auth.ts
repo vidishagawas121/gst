@@ -12,6 +12,7 @@ import { Setting } from '../models/SystemModels.js';
 import { SubscriptionPlan } from '../models/SubscriptionPlan.js';
 import { seedStarterCatalogForCompany } from '../services/starterCatalogService.js';
 import { ensurePlatformDefaults } from '../services/platformService.js';
+import { assertCanAddActiveUser } from '../services/planLimitsService.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
@@ -472,6 +473,9 @@ router.post(
       body.defaultCompanyId && (isSuperAdmin || allowedSet.has(String(body.defaultCompanyId)))
         ? body.defaultCompanyId
         : requestedComps[0] || req.companyId;
+    if (!isSuperAdmin && defaultComp) {
+      await assertCanAddActiveUser(String(defaultComp));
+    }
     const passwordHash = await bcrypt.hash(body.password, 10);
     const created = await User.create({
       username: body.username.toLowerCase().trim(),
@@ -530,6 +534,10 @@ router.put(
         if (conflict) throw new AppError('Username is already taken', 409);
         user.username = normalized;
       }
+    }
+    if (body.isActive === true && !user.isActive && !isSuperAdmin) {
+      const targetComp = user.defaultCompanyId || user.companyIds?.[0] || req.companyId;
+      if (targetComp) await assertCanAddActiveUser(String(targetComp));
     }
     if (body.fullName !== undefined) user.fullName = body.fullName;
     if (body.email !== undefined) user.email = body.email;

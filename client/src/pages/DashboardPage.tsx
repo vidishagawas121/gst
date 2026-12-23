@@ -44,6 +44,14 @@ export const DashboardPage: React.FC = () => {
   const { activeCompanyId, activeFyId } = useAuth();
   const cacheKey = `erp_dash_${activeCompanyId || 'default'}_${activeFyId || 'default'}`;
 
+  const { data: subInfo } = useQuery({
+    queryKey: ['active-subscription', activeCompanyId],
+    queryFn: async () => (await api.get('/companies/active/subscription')).data.data,
+    enabled: Boolean(activeCompanyId),
+    staleTime: 60_000,
+  });
+  const planUsage = subInfo?.usage;
+
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ['dashboard', activeCompanyId, activeFyId],
     queryFn: async () => {
@@ -135,6 +143,30 @@ export const DashboardPage: React.FC = () => {
           </>
         }
       />
+
+      {/* Plan Quota Alert Banner (shown when near/at limit or expired) */}
+      {planUsage && (planUsage.isExpired || planUsage.isBillLimitReached || planUsage.isUserLimitReached || (planUsage.billsRemaining !== null && planUsage.maxInvoicesPerMonth > 0 && planUsage.billsUsedThisMonth / planUsage.maxInvoicesPerMonth >= 0.8)) && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+            planUsage.isExpired || planUsage.isBillLimitReached
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <span className="font-medium">
+            {planUsage.isExpired
+              ? `Your ${planUsage.planName} plan expired. Renew or upgrade your plan to keep creating bills.`
+              : planUsage.isBillLimitReached
+                ? `Monthly bill limit reached (${planUsage.billsUsedThisMonth}/${planUsage.maxInvoicesPerMonth} bills used on ${planUsage.planName}). Upgrade for unlimited bills.`
+                : planUsage.isUserLimitReached
+                  ? `Staff user limit reached (${planUsage.usersUsed}/${planUsage.maxUsers} active users on ${planUsage.planName}).`
+                  : `Monthly Bills Usage: ${planUsage.billsUsedThisMonth} / ${planUsage.maxInvoicesPerMonth} on ${planUsage.planName} (${planUsage.billsRemaining} left).`}
+          </span>
+          <Link to="/settings/subscription">
+            <Button size="sm">Upgrade Plan →</Button>
+          </Link>
+        </div>
+      )}
 
       {/* Top Section: Latest Invoice History first on mobile; 8 Summary Cards (Left) + Latest Invoice History (Right) on desktop */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">

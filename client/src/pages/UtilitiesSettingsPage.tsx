@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Crown, Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Sparkles, Tag, Upload, UserCheck } from 'lucide-react';
 import { api } from '../lib/api';
@@ -10,12 +11,19 @@ import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } fr
 export const DataImportExportPage: React.FC<{ mode: 'import' | 'export' }> = ({ mode }) => {
   const [entity, setEntity] = useState<'customers' | 'suppliers' | 'products'>('customers');
   const [result, setResult] = useState<string>('');
+  const [importErr, setImportErr] = useState<string>('');
 
   const handleUpload = async (file: File) => {
-    const fd = new FormData();
-    fd.append('file', file);
-    const { data } = await api.post(`/utilities/import/${entity}`, fd);
-    setResult(`Imported ${data.imported} records into ${entity}. Errors: ${data.errors?.length || 0}`);
+    setImportErr('');
+    setResult('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const { data } = await api.post(`/utilities/import/${entity}`, fd);
+      setResult(`Imported ${data.imported} records into ${entity}. Errors: ${data.errors?.length || 0}`);
+    } catch (err: any) {
+      setImportErr(err?.response?.data?.message || 'CSV import failed');
+    }
   };
 
   const downloadReport = (type: string, format: 'xlsx' | 'csv') => {
@@ -82,6 +90,14 @@ export const DataImportExportPage: React.FC<{ mode: 'import' | 'export' }> = ({ 
           <input type="file" accept=".csv" className="hidden" onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])} />
         </label>
         {result && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800">{result}</div>}
+        {importErr && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex flex-wrap items-center justify-between gap-2">
+            <span>{importErr}</span>
+            <Link to="/settings/subscription" className="font-semibold text-[#0284c7] hover:underline">
+              Upgrade Plan →
+            </Link>
+          </div>
+        )}
       </Card>
     </div>
   );
@@ -93,10 +109,12 @@ export const BackupsPage: React.FC<{ restoreFocus?: boolean }> = ({ restoreFocus
   const [notes, setNotes] = useState('');
   const [msg, setMsg] = useState('');
 
-  const { data: backups = [] } = useQuery({
+  const { data: backups = [], error: backupsError } = useQuery({
     queryKey: ['backups'],
     queryFn: async () => (await api.get('/utilities/backups')).data.data,
+    retry: false,
   });
+  const backupLocked = (backupsError as any)?.response?.status === 403;
 
   const createMut = useMutation({
     mutationFn: async () => api.post('/utilities/backups', { notes, type: 'MANUAL' }),
@@ -105,6 +123,7 @@ export const BackupsPage: React.FC<{ restoreFocus?: boolean }> = ({ restoreFocus
       setMsg('Full MongoDB backup created.');
       qc.invalidateQueries({ queryKey: ['backups'] });
     },
+    onError: (e: any) => setMsg(e?.response?.data?.message || 'Failed to create backup'),
   });
 
   const restoreMut = useMutation({
@@ -128,74 +147,90 @@ export const BackupsPage: React.FC<{ restoreFocus?: boolean }> = ({ restoreFocus
           { label: 'Data Export', to: '/utilities/export' },
         ]}
       />
-      {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">{msg}</div>}
+      {backupLocked ? (
+        <Card className="p-6 bg-amber-50/60 border-amber-200 space-y-2 text-xs">
+          <div className="font-bold text-sm text-amber-900 flex items-center gap-2">
+            <Crown className="w-4 h-4 text-amber-600" /> Database Backups Require Enterprise Suite
+          </div>
+          <p className="text-amber-800">{(backupsError as any)?.response?.data?.message}</p>
+          <Link to="/settings/subscription" className="inline-flex">
+            <Button size="sm">Upgrade Plan →</Button>
+          </Link>
+        </Card>
+      ) : (
+        <>
+          {msg && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">{msg}</div>}
 
-      <Card className="p-4 flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-0 w-full sm:min-w-60">
-          <InputField label="Backup Notes" placeholder="e.g. Before FY closing" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </div>
-        <Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>
-          {createMut.isPending ? 'Creating Backup...' : 'Create Manual Backup Now'}
-        </Button>
-      </Card>
+          <Card className="p-4 flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-0 w-full sm:min-w-60">
+              <InputField label="Backup Notes" placeholder="e.g. Before FY closing" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </div>
+            <Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>
+              {createMut.isPending ? 'Creating Backup...' : 'Create Manual Backup Now'}
+            </Button>
+          </Card>
 
-      <Card className="p-4 overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 border-y">
-            <tr>
-              <th className="py-2 px-3">File Name</th>
-              <th className="py-2 px-3">Created At</th>
-              <th className="py-2 px-3">By</th>
-              <th className="py-2 px-3">Size</th>
-              <th className="py-2 px-3">Status</th>
-              <th className="py-2 px-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {backups.map((b: any) => (
-              <tr key={b._id}>
-                <td className="py-2 px-3 font-mono">{b.fileName}</td>
-                <td className="py-2 px-3">{formatDateIN(b.createdAt)}</td>
-                <td className="py-2 px-3">{b.createdByName || 'system'}</td>
-                <td className="py-2 px-3">{(b.sizeBytes / 1024).toFixed(1)} KB</td>
-                <td className="py-2 px-3">
-                  <Badge tone={b.status === 'RESTORED' ? 'amber' : 'green'}>{b.status}</Badge>
-                </td>
-                <td className="py-2 px-3 text-right space-x-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => window.open(`/api/utilities/backups/${b._id}/download?token=${localStorage.getItem('erp_token')}`, '_blank')}
-                  >
-                    <Download className="w-3.5 h-3.5" /> Download
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => {
-                      if (window.confirm('Restoring this backup will replace current database records. Proceed?')) {
-                        restoreMut.mutate(b._id);
-                      }
-                    }}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Restore
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+          <Card className="p-4 overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-y">
+                <tr>
+                  <th className="py-2 px-3">File Name</th>
+                  <th className="py-2 px-3">Created At</th>
+                  <th className="py-2 px-3">By</th>
+                  <th className="py-2 px-3">Size</th>
+                  <th className="py-2 px-3">Status</th>
+                  <th className="py-2 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {backups.map((b: any) => (
+                  <tr key={b._id}>
+                    <td className="py-2 px-3 font-mono">{b.fileName}</td>
+                    <td className="py-2 px-3">{formatDateIN(b.createdAt)}</td>
+                    <td className="py-2 px-3">{b.createdByName || 'system'}</td>
+                    <td className="py-2 px-3">{(b.sizeBytes / 1024).toFixed(1)} KB</td>
+                    <td className="py-2 px-3">
+                      <Badge tone={b.status === 'RESTORED' ? 'amber' : 'green'}>{b.status}</Badge>
+                    </td>
+                    <td className="py-2 px-3 text-right space-x-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => window.open(`/api/utilities/backups/${b._id}/download?token=${localStorage.getItem('erp_token')}`, '_blank')}
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => {
+                          if (window.confirm('Restoring this backup will replace current database records. Proceed?')) {
+                            restoreMut.mutate(b._id);
+                          }
+                        }}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> Restore
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </>
+      )}
     </div>
   );
 };
 
 // ================= RECENT ACTIVITIES & AUDIT LOGS =================
 export const AuditLogsPage: React.FC = () => {
-  const { data: logs = [], isLoading } = useQuery({
+  const { data: logs = [], isLoading, error } = useQuery({
     queryKey: ['audit-logs'],
     queryFn: async () => (await api.get('/utilities/audit-logs?limit=150')).data.data,
+    retry: false,
   });
+  const isLocked = (error as any)?.response?.status === 403;
 
   return (
     <div className="space-y-4">
@@ -205,6 +240,8 @@ export const AuditLogsPage: React.FC = () => {
       />
       <PageTabs
         tabs={[
+          { label: 'Company Profile', to: '/settings/company' },
+          { label: 'Upgrade Plan', to: '/settings/subscription' },
           { label: 'Invoice & Inventory', to: '/settings/invoice' },
           { label: 'GST Rules', to: '/settings/gst' },
           { label: 'Print Layout', to: '/settings/print' },
@@ -212,12 +249,23 @@ export const AuditLogsPage: React.FC = () => {
           { label: 'Recent Activities', to: '/settings/activities' },
         ]}
       />
-      <Card className="p-3 sm:p-4">
-        {isLoading ? (
-          <div className="py-6 text-center text-xs text-slate-500">Loading activity history...</div>
-        ) : logs.length === 0 ? (
-          <div className="py-6 text-center text-xs text-slate-400">No activity recorded yet.</div>
-        ) : (
+      {isLocked ? (
+        <Card className="p-6 bg-amber-50/60 border-amber-200 space-y-2 text-xs">
+          <div className="font-bold text-sm text-amber-900 flex items-center gap-2">
+            <Crown className="w-4 h-4 text-amber-600" /> Audit Logs &amp; Activity History Require Enterprise Suite
+          </div>
+          <p className="text-amber-800">{(error as any)?.response?.data?.message}</p>
+          <Link to="/settings/subscription" className="inline-flex">
+            <Button size="sm">Upgrade Plan →</Button>
+          </Link>
+        </Card>
+      ) : (
+        <Card className="p-3 sm:p-4">
+          {isLoading ? (
+            <div className="py-6 text-center text-xs text-slate-500">Loading activity history...</div>
+          ) : logs.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">No activity recorded yet.</div>
+          ) : (
           <>
             <div className="md:hidden space-y-2">
               {logs.map((l: any) => (
@@ -265,7 +313,8 @@ export const AuditLogsPage: React.FC = () => {
             </div>
           </>
         )}
-      </Card>
+        </Card>
+      )}
     </div>
   );
 };
@@ -273,7 +322,18 @@ export const AuditLogsPage: React.FC = () => {
 // ================= USERS & ROLES MANAGEMENT =================
 export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) => {
   const qc = useQueryClient();
+  const { activeCompany } = useAuth();
   const [userForm, setUserForm] = useState({ username: '', fullName: '', password: '', roleId: '' });
+  const [userErr, setUserErr] = useState('');
+  const [limitHit, setLimitHit] = useState(false);
+
+  const { data: subInfo } = useQuery({
+    queryKey: ['active-subscription', activeCompany?._id],
+    queryFn: async () => (await api.get('/companies/active/subscription')).data.data,
+    enabled: Boolean(activeCompany?._id),
+  });
+  const planUsage = subInfo?.usage;
+
   const { data: users = [] } = useQuery({
     queryKey: ['users'],
     queryFn: async () => (await api.get('/auth/users')).data.data,
@@ -285,16 +345,36 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
   });
 
   const createUserMut = useMutation({
-    mutationFn: async () => api.post('/auth/users', userForm),
+    mutationFn: async () => {
+      setUserErr('');
+      setLimitHit(false);
+      return api.post('/auth/users', userForm);
+    },
     onSuccess: () => {
       setUserForm({ username: '', fullName: '', password: '', roleId: '' });
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['active-subscription'] });
+    },
+    onError: (err: any) => {
+      setUserErr(err?.response?.data?.message || 'Failed to create user');
+      if (err?.response?.status === 403) setLimitHit(true);
     },
   });
 
   const toggleActiveMut = useMutation({
-    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => api.put(`/auth/users/${id}`, { isActive }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
+    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
+      setUserErr('');
+      setLimitHit(false);
+      return api.put(`/auth/users/${id}`, { isActive });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['active-subscription'] });
+    },
+    onError: (err: any) => {
+      setUserErr(err?.response?.data?.message || 'Failed to update user');
+      if (err?.response?.status === 403) setLimitHit(true);
+    },
   });
 
   const visibleRoles = roles.filter((r: any) => r.name !== 'Super Admin');
@@ -336,13 +416,43 @@ export const UsersRolesPage: React.FC<{ mode: 'users' | 'roles' }> = ({ mode }) 
 
   return (
     <div className="space-y-4">
-      <PageHeader title="User Management" subtitle="Create, assign roles, and activate/deactivate ERP users" />
+      <PageHeader
+        title="User Management"
+        subtitle="Create, assign roles, and activate/deactivate ERP users"
+        actions={
+          planUsage ? (
+            <div className="inline-flex items-center gap-2 text-xs">
+              <Badge tone={planUsage.isUserLimitReached ? 'red' : 'blue'}>
+                Staff Users: {planUsage.usersUsed} / {planUsage.maxUsers > 0 ? planUsage.maxUsers : 'Unlimited'}
+              </Badge>
+              {planUsage.isUserLimitReached && (
+                <Link to="/settings/subscription" className="font-semibold text-[#0284c7] hover:underline">
+                  Upgrade Plan →
+                </Link>
+              )}
+            </div>
+          ) : undefined
+        }
+      />
       <PageTabs
         tabs={[
           { label: 'Users', to: '/settings/users' },
           { label: 'Roles & Permissions', to: '/settings/roles' },
         ]}
       />
+      {(userErr || planUsage?.isUserLimitReached) && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {userErr ||
+              `Staff user limit reached (${planUsage?.usersUsed}/${planUsage?.maxUsers} active users on ${planUsage?.planName}). Upgrade your plan to add more staff logins.`}
+          </span>
+          {(limitHit || planUsage?.isUserLimitReached) && (
+            <Link to="/settings/subscription">
+              <Button size="sm">Upgrade Plan →</Button>
+            </Link>
+          )}
+        </div>
+      )}
       <Card className="p-4">
         <form
           onSubmit={(e) => {
@@ -1118,7 +1228,7 @@ export const SubscriptionPage: React.FC = () => {
               <Crown className="w-4 h-4 text-amber-300" />
               <span className="text-xs uppercase tracking-wider text-sky-200 font-semibold">Current Plan</span>
               <span className="px-2 py-0.5 rounded-full bg-white/15 text-[11px] font-semibold">
-                {companySub?.status || 'TRIAL'}
+                {data?.usage?.isExpired ? 'EXPIRED' : companySub?.status || 'TRIAL'}
               </span>
             </div>
             <div className="text-lg font-bold">
@@ -1136,6 +1246,70 @@ export const SubscriptionPage: React.FC = () => {
           </div>
         </div>
       </Card>
+
+      {/* Live Plan Usage & Quotas */}
+      {data?.usage && (() => {
+        const u = data.usage;
+        const billPct = u.maxInvoicesPerMonth > 0 ? Math.min(100, Math.round((u.billsUsedThisMonth / u.maxInvoicesPerMonth) * 100)) : 0;
+        const userPct = u.maxUsers > 0 ? Math.min(100, Math.round((u.usersUsed / u.maxUsers) * 100)) : 0;
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Card className={`p-4 space-y-2 ${u.isBillLimitReached ? 'border-red-300 bg-red-50/40' : ''}`}>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-800 uppercase tracking-wider">Monthly Bills Quota</span>
+                <Badge tone={u.isBillLimitReached ? 'red' : u.maxInvoicesPerMonth === 0 ? 'green' : 'blue'}>
+                  {u.billsUsedThisMonth} / {u.maxInvoicesPerMonth > 0 ? u.maxInvoicesPerMonth : 'Unlimited'}
+                </Badge>
+              </div>
+              {u.maxInvoicesPerMonth > 0 ? (
+                <>
+                  <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        u.isBillLimitReached ? 'bg-red-600' : billPct >= 80 ? 'bg-amber-500' : 'bg-[#0284c7]'
+                      }`}
+                      style={{ width: `${billPct}%` }}
+                    />
+                  </div>
+                  <p className={`text-[11px] ${u.isBillLimitReached ? 'text-red-700 font-semibold' : 'text-slate-500'}`}>
+                    {u.isBillLimitReached
+                      ? `Monthly limit of ${u.maxInvoicesPerMonth} bills reached on ${u.planName}. Upgrade to Business Growth for Unlimited bills.`
+                      : `${u.billsRemaining} bills remaining this month on ${u.planName}.`}
+                  </p>
+                </>
+              ) : (
+                <p className="text-[11px] text-emerald-700 font-medium">Unlimited monthly bills active on {u.planName}.</p>
+              )}
+            </Card>
+
+            <Card className={`p-4 space-y-2 ${u.isUserLimitReached ? 'border-amber-300 bg-amber-50/40' : ''}`}>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-800 uppercase tracking-wider">Active Staff Users</span>
+                <Badge tone={u.isUserLimitReached ? 'amber' : 'blue'}>
+                  {u.usersUsed} / {u.maxUsers > 0 ? u.maxUsers : 'Unlimited'}
+                </Badge>
+              </div>
+              {u.maxUsers > 0 && (
+                <>
+                  <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        u.isUserLimitReached ? 'bg-amber-500' : 'bg-emerald-600'
+                      }`}
+                      style={{ width: `${userPct}%` }}
+                    />
+                  </div>
+                  <p className={`text-[11px] ${u.isUserLimitReached ? 'text-amber-800 font-semibold' : 'text-slate-500'}`}>
+                    {u.isUserLimitReached
+                      ? `User limit reached (${u.usersUsed}/${u.maxUsers} on ${u.planName}). Upgrade plan to add more staff logins.`
+                      : `${u.usersRemaining} staff user slots remaining on ${u.planName}.`}
+                  </p>
+                </>
+              )}
+            </Card>
+          </div>
+        );
+      })()}
 
       {successMsg && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-800 font-medium flex items-center gap-2">

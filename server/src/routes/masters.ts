@@ -11,6 +11,7 @@ import { authenticate, requireContext, requirePermission } from '../middleware/a
 import { logAudit } from '../services/auditService.js';
 import { generateExcelBuffer } from '../services/excelService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
+import { assertCanAddWarehouse } from '../services/planLimitsService.js';
 import { calculateSqMtr, round2 } from '../utils/gstCalculator.js';
 
 const router = Router();
@@ -448,6 +449,7 @@ router.get('/warehouses', asyncHandler(async (req, res) => {
   res.json({ success: true, data: await Warehouse.find({ companyId: req.companyId }).sort({ name: 1 }).lean() });
 }));
 router.post('/warehouses', requirePermission('masters', 'create'), asyncHandler(async (req, res) => {
+  await assertCanAddWarehouse(req.companyId!);
   const body = z.object({
     code: z.string().min(1),
     name: z.string().min(1),

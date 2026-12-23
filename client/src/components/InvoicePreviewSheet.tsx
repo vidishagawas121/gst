@@ -1179,3 +1179,70 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
     </div>
   );
 };
+
+export const BillTemplateToggleButton: React.FC<{
+  open: boolean;
+  onToggle: () => void;
+}> = ({ open, onToggle }) => (
+  <button
+    type="button"
+    onClick={onToggle}
+    aria-label={open ? 'Hide Template' : 'Template'}
+    title={open ? 'Hide Template' : 'Change Bill Template'}
+    className={`no-print inline-flex items-center gap-1.5 h-9 px-2.5 rounded-[9px] border text-xs font-semibold transition active:scale-95 cursor-pointer ${
+      open
+        ? 'bg-[#0f2942] text-white border-[#0f2942] shadow-xs'
+        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 shadow-xs'
+    }`}
+  >
+    <Palette className="w-4 h-4 shrink-0" />
+    <span>Template</span>
+  </button>
+);
+
+export const BillTemplateSplitView: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  templateStyle: BillTemplateStyle;
+  themeColor: BillThemeColor;
+  onChangeStyle: (style: BillTemplateStyle) => void;
+  onChangeColor: (color: BillThemeColor) => void;
+  children: React.ReactNode;
+}> = ({ open, onClose, templateStyle, themeColor, onChangeStyle, onChangeColor, children }) => (
+  <div className={open ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-4 lg:items-start' : ''}>
+    <div className="min-w-0">{children}</div>
+    {open && (
+      <>
+        <div
+          onClick={onClose}
+          className="no-print lg:hidden fixed inset-0 z-40 bg-slate-900/35"
+          aria-hidden="true"
+        />
+        <aside className="no-print fixed inset-y-0 right-0 z-50 w-[86%] max-w-[330px] overflow-y-auto p-3.5 bg-slate-50 border-l lg:border border-slate-200 lg:rounded-xl shadow-2xl lg:shadow-xs space-y-3 lg:static lg:z-auto lg:w-auto lg:max-w-none lg:max-h-[calc(100vh-110px)] lg:sticky lg:top-4">
+          <div className="flex items-center justify-between lg:hidden pb-2 border-b border-slate-200">
+            <span className="text-xs font-bold text-[#0f2942] uppercase tracking-wider">Choose Template</span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-md text-slate-500 hover:bg-slate-200 cursor-pointer"
+              aria-label="Close templates"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <BillStyleSelector
+            templateStyle={templateStyle}
+            themeColor={themeColor}
+            onChangeStyle={(style) => {
+              onChangeStyle(style);
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) onClose();
+            }}
+            onChangeColor={onChangeColor}
+            compact
+            sidebar
+          />
+        </aside>
+      </>
+    )}
+  </div>
+);

@@ -10,7 +10,9 @@ import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, S
 import {
   BillPrintConfigState,
   BillStyleSelector,
+  BillTemplateSplitView,
   BillTemplateStyle,
+  BillTemplateToggleButton,
   BillThemeColor,
   InvoicePreviewSheet,
 } from '../components/InvoicePreviewSheet';
@@ -2872,6 +2874,7 @@ export const InvoiceDetailPage: React.FC = () => {
   const [preparingPdf, setPreparingPdf] = useState(false);
   const [cancelModal, setCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [templateOpen, setTemplateOpen] = useState(false);
 
   const { data: inv } = useQuery({
     queryKey: ['sales-invoice', id],
@@ -3278,6 +3281,7 @@ export const InvoiceDetailPage: React.FC = () => {
                 </span>
               </div>
             ))}
+            <BillTemplateToggleButton open={templateOpen} onToggle={() => setTemplateOpen((v) => !v)} />
           </div>
         }
       />
@@ -3477,37 +3481,52 @@ export const InvoiceDetailPage: React.FC = () => {
         </div>
       </Card>
 
-      {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo */}
-      <InvoicePreviewSheet
-        inv={inv}
-        company={company}
-        printCfg={printCfg}
-        paperSize={paperSize}
-        displayCompanyName={displayCompanyName}
-        displayCompanyAddress={displayCompanyAddress}
-        effectiveLogo={effectiveLogo}
-        qrDataUrl={qrDataUrl}
-        effectiveUpiId={effectiveUpiId}
-        qrPayableAmount={qrPayableAmount}
-        upiUri={upiUri}
-        editableHeader={{
-          onChangeName: (val) =>
-            updatePrintCfg((c) => ({
-              ...c,
-              customCompanyName: val,
-              showCompany: val.trim() ? true : c.showCompany,
-            })),
-          onChangeAddress: (val) =>
-            updatePrintCfg((c) => ({
-              ...c,
-              customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
-              customCompanyAddress: val,
-              showCompany: val.trim() ? true : c.showCompany,
-            })),
-          onClickLogo: () => logoInputRef.current?.click(),
-          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+      {/* Print-Friendly GST Tax Invoice / Tally-style Cash Memo + Slide-out Template Panel */}
+      <BillTemplateSplitView
+        open={templateOpen}
+        onClose={() => setTemplateOpen(false)}
+        templateStyle={printCfg.templateStyle}
+        themeColor={printCfg.themeColor}
+        onChangeStyle={(style) => {
+          localStorage.setItem('erp_bill_style', style);
+          updatePrintCfg((c) => ({ ...c, templateStyle: style }));
         }}
-      />
+        onChangeColor={(color) => {
+          localStorage.setItem('erp_bill_color', color);
+          updatePrintCfg((c) => ({ ...c, themeColor: color }));
+        }}
+      >
+        <InvoicePreviewSheet
+          inv={inv}
+          company={company}
+          printCfg={printCfg}
+          paperSize={paperSize}
+          displayCompanyName={displayCompanyName}
+          displayCompanyAddress={displayCompanyAddress}
+          effectiveLogo={effectiveLogo}
+          qrDataUrl={qrDataUrl}
+          effectiveUpiId={effectiveUpiId}
+          qrPayableAmount={qrPayableAmount}
+          upiUri={upiUri}
+          editableHeader={{
+            onChangeName: (val) =>
+              updatePrintCfg((c) => ({
+                ...c,
+                customCompanyName: val,
+                showCompany: val.trim() ? true : c.showCompany,
+              })),
+            onChangeAddress: (val) =>
+              updatePrintCfg((c) => ({
+                ...c,
+                customCompanyName: c.showCompany ? c.customCompanyName : c.customCompanyName ?? '',
+                customCompanyAddress: val,
+                showCompany: val.trim() ? true : c.showCompany,
+              })),
+            onClickLogo: () => logoInputRef.current?.click(),
+            onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+          }}
+        />
+      </BillTemplateSplitView>
 
       <Modal open={upiModal} onClose={() => setUpiModal(false)} title="Configure UPI Payment QR Code" maxWidth="max-w-md">
         <form

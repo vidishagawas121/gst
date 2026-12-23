@@ -36,7 +36,9 @@ import {
 import {
   BillPrintConfigState,
   BillStyleSelector,
+  BillTemplateSplitView,
   BillTemplateStyle,
+  BillTemplateToggleButton,
   BillThemeColor,
   InvoicePreviewSheet,
 } from '../components/InvoicePreviewSheet';
@@ -2117,6 +2119,7 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
   const cachedPdfRef = useRef<{ key: string; file: File; blob: Blob } | null>(null);
   const [pdfCacheKey, setPdfCacheKey] = useState('');
   const [preparingPdf, setPreparingPdf] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
 
   const { data: docRecord } = useQuery({
     queryKey: [kind, id],
@@ -2410,6 +2413,7 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
                 Convert to Invoice <ArrowRight className="w-3.5 h-3.5" />
               </Button>
             )}
+            <BillTemplateToggleButton open={templateOpen} onToggle={() => setTemplateOpen((v) => !v)} />
           </div>
         }
       />
@@ -2493,26 +2497,41 @@ export const SalesDocDetailPage: React.FC<{ kind: 'quotations' | 'estimates' }> 
         </div>
       </Card>
 
-      {/* Document Preview Sheet */}
-      <InvoicePreviewSheet
-        inv={sheetInv}
-        company={company}
-        printCfg={printCfg}
-        docTitle={singleTitle}
-        displayCompanyName={displayCompanyName}
-        displayCompanyAddress={displayCompanyAddress}
-        effectiveLogo={effectiveLogo}
-        qrDataUrl={qrDataUrl}
-        effectiveUpiId={effectiveUpiId}
-        qrPayableAmount={qrPayableAmount}
-        upiUri={upiUri}
-        editableHeader={{
-          onChangeName: (val) => updatePrintCfg((c) => ({ ...c, customCompanyName: val, showCompany: val.trim() ? true : c.showCompany })),
-          onChangeAddress: (val) => updatePrintCfg((c) => ({ ...c, customCompanyAddress: val, showCompany: val.trim() ? true : c.showCompany })),
-          onClickLogo: () => logoInputRef.current?.click(),
-          onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+      {/* Document Preview Sheet + Slide-out Template Panel */}
+      <BillTemplateSplitView
+        open={templateOpen}
+        onClose={() => setTemplateOpen(false)}
+        templateStyle={printCfg.templateStyle}
+        themeColor={printCfg.themeColor}
+        onChangeStyle={(style) => {
+          localStorage.setItem('erp_bill_style', style);
+          updatePrintCfg((c) => ({ ...c, templateStyle: style }));
         }}
-      />
+        onChangeColor={(color) => {
+          localStorage.setItem('erp_bill_color', color);
+          updatePrintCfg((c) => ({ ...c, themeColor: color }));
+        }}
+      >
+        <InvoicePreviewSheet
+          inv={sheetInv}
+          company={company}
+          printCfg={printCfg}
+          docTitle={singleTitle}
+          displayCompanyName={displayCompanyName}
+          displayCompanyAddress={displayCompanyAddress}
+          effectiveLogo={effectiveLogo}
+          qrDataUrl={qrDataUrl}
+          effectiveUpiId={effectiveUpiId}
+          qrPayableAmount={qrPayableAmount}
+          upiUri={upiUri}
+          editableHeader={{
+            onChangeName: (val) => updatePrintCfg((c) => ({ ...c, customCompanyName: val, showCompany: val.trim() ? true : c.showCompany })),
+            onChangeAddress: (val) => updatePrintCfg((c) => ({ ...c, customCompanyAddress: val, showCompany: val.trim() ? true : c.showCompany })),
+            onClickLogo: () => logoInputRef.current?.click(),
+            onRemoveLogo: () => updatePrintCfg((c) => ({ ...c, customLogo: '' })),
+          }}
+        />
+      </BillTemplateSplitView>
 
       <Modal open={upiModal} onClose={() => setUpiModal(false)} title="Configure UPI Payment QR" maxWidth="max-w-md">
         <form

@@ -872,9 +872,13 @@ export const ProfilePage: React.FC = () => {
           <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
             <KeyRound className="w-4 h-4 text-[#0284c7]" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Change Password</h3>
-              <p className="text-[11px] text-slate-500">Choose a strong password of at least 6 characters</p>
+              <h3 className="text-sm font-bold text-slate-900">Password &amp; Change Password</h3>
+              <p className="text-[11px] text-slate-500">Passwords are encrypted — enter your current password below to set a new one</p>
             </div>
+          </div>
+          <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+            <span className="text-slate-600 font-medium">Saved Password:</span>
+            <span className="font-mono tracking-widest text-slate-800">••••••••</span>
           </div>
           {pwMsg && (
             <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{pwMsg}</div>

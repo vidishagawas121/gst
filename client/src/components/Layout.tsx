@@ -624,6 +624,25 @@ export const Layout: React.FC = () => {
               </div>
             );
           })}
+
+          <Link
+            to="/profile"
+            onClick={() => setMobileOpen(false)}
+            title={collapsed ? 'PROFILE' : undefined}
+            className={`w-full flex items-center py-2 rounded-lg text-xs font-semibold tracking-wider transition ${
+              collapsed ? 'justify-center px-2' : 'justify-between px-2.5'
+            } ${
+              location.pathname === '/profile'
+                ? 'bg-gradient-to-r from-sky-500 to-cyan-500 text-white shadow-xs'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <UserCircle className="w-4 h-4 text-sky-300" />
+              {!collapsed && <span>PROFILE</span>}
+            </span>
+            {!collapsed && <ChevronRight className="w-3.5 h-3.5" />}
+          </Link>
         </nav>
 
         {!collapsed && (

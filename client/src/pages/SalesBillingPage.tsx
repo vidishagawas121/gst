@@ -75,27 +75,29 @@ export const SalesInvoiceFormPage: React.FC = () => {
     nextBillingDate: '',
   });
 
+  const toNumOrEmpty = (v: string) => (v === '' ? '' : Number(v));
+
   const createEmptyItem = () => ({
     productId: '',
     productCode: '',
     barcode: '',
     productName: '',
-    hsnCode: industryProfile.id === 'SERVICES' ? '998314' : '44123190',
+    hsnCode: '',
     isService: !industryProfile.trackInventory,
     unit: industryProfile.defaultUnit,
-    mrp: 0,
+    mrp: '',
     batchNo: '',
     expiryDate: '',
     serialNumbers: [],
     serialInput: '',
     warrantyMonths: 0,
-    sizeA: industryProfile.enableDimensions ? 2.44 : 0,
-    sizeB: industryProfile.enableDimensions ? 1.22 : 0,
-    sizeC: 0,
-    quantity: 1,
+    sizeA: '',
+    sizeB: '',
+    sizeC: '',
+    quantity: '',
     freeQuantity: 0,
-    rate: 0,
-    discountPercent: 0,
+    rate: '',
+    discountPercent: '',
     additionalDiscountPercent: 0,
     gstPercent: 18,
   });
@@ -306,7 +308,17 @@ export const SalesInvoiceFormPage: React.FC = () => {
     const timer = setTimeout(async () => {
       try {
         const { data } = await api.post('/sales/calculate', {
-          items: validEntries.map((e) => e.item),
+          items: validEntries.map(({ item }) => ({
+            ...item,
+            mrp: Number(item.mrp) || 0,
+            sizeA: Number(item.sizeA) || 0,
+            sizeB: Number(item.sizeB) || 0,
+            sizeC: Number(item.sizeC) || 0,
+            quantity: Number(item.quantity) || 0,
+            freeQuantity: Number(item.freeQuantity) || 0,
+            rate: Number(item.rate) || 0,
+            discountPercent: Number(item.discountPercent) || 0,
+          })),
           billType: header.billType,
           stateCode: header.stateCode,
           headerDiscountPercent: Number(header.headerDiscountPercent) || 0,
@@ -393,17 +405,18 @@ export const SalesInvoiceFormPage: React.FC = () => {
             hsnCode: p.hsnCode || '',
             isService: Boolean(p.isService || !industryProfile.trackInventory),
             unit: p.unit || industryProfile.defaultUnit,
-            mrp: p.mrp || 0,
+            mrp: p.mrp || '',
             batchNo: p.batchNo || '',
             expiryDate: p.expiryDate ? String(p.expiryDate).slice(0, 10) : '',
             warrantyMonths: p.warrantyMonths || 0,
-            sizeA: p.sizeA || 0,
-            sizeB: p.sizeB || 0,
-            sizeC: p.sizeC || 0,
-            rate: p.salesRate || 0,
+            sizeA: p.sizeA || '',
+            sizeB: p.sizeB || '',
+            sizeC: p.sizeC || '',
+            quantity: Number(row.quantity) > 0 ? row.quantity : 1,
+            rate: p.salesRate || '',
             purchaseRate: p.purchaseRate || 0,
             gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
-            discountPercent: p.discountPercent || 0,
+            discountPercent: p.discountPercent || '',
           }
           : row,
       ),
@@ -428,14 +441,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
       productCode: `P-${Date.now().toString().slice(-5)}`,
       name: prefillName || currentRow?.productName || '',
       brand: '',
-      hsnCode: currentRow?.hsnCode || (industryProfile.id === 'SERVICES' ? '998314' : '44123190'),
+      hsnCode: currentRow?.hsnCode || '',
       unit: currentRow?.unit || industryProfile.defaultUnit || 'Sq.Mtr.',
       salesRate: String(currentRow?.rate || 0),
       purchaseRate: '0',
       mrp: String(currentRow?.mrp || 0),
       gstPercent: String(currentRow?.gstPercent ?? 18),
-      sizeA: String(currentRow?.sizeA ?? (industryProfile.enableDimensions ? 2.44 : 0)),
-      sizeB: String(currentRow?.sizeB ?? (industryProfile.enableDimensions ? 1.22 : 0)),
+      sizeA: String(currentRow?.sizeA || 0),
+      sizeB: String(currentRow?.sizeB || 0),
       openingQty: '0',
       minStockLevel: '0',
       barcode: currentRow?.barcode || '',
@@ -619,6 +632,16 @@ export const SalesInvoiceFormPage: React.FC = () => {
         productId: it.productId || undefined,
         warehouseId: it.warehouseId || undefined,
         productName: it.productName.trim(),
+        mrp: Number(it.mrp) || 0,
+        sizeA: Number(it.sizeA) || 0,
+        sizeB: Number(it.sizeB) || 0,
+        sizeC: Number(it.sizeC) || 0,
+        quantity: Number(it.quantity) || 0,
+        freeQuantity: Number(it.freeQuantity) || 0,
+        rate: Number(it.rate) || 0,
+        discountPercent: Number(it.discountPercent) || 0,
+        additionalDiscountPercent: Number(it.additionalDiscountPercent) || 0,
+        gstPercent: Number(it.gstPercent || 0),
         expiryDate: it.expiryDate || undefined,
         serialNumbers:
           it.serialNumbers?.length > 0
@@ -1374,7 +1397,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                             {row.productName || `Tap to select ${industryProfile.trackInventory ? 'product' : 'service'}...`}
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">
-                            Qty {row.quantity} × ₹{Number(row.rate || 0).toFixed(2)}
+                            Qty {row.quantity || 0} × ₹{Number(row.rate || 0).toFixed(2)}
                             {isGstBill
                               ? ` · CGST ${Number(row.gstPercent || 0) / 2}%${previewRow ? ` (₹${Number(previewRow.cgstAmount || 0).toFixed(2)})` : ''} + SGST ${Number(row.gstPercent || 0) / 2}%${previewRow ? ` (₹${Number(previewRow.sgstAmount || 0).toFixed(2)})` : ''}`
                               : ''}
@@ -1456,6 +1479,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           <label className="block text-[11px] text-slate-500 mb-0.5">{industryProfile.taxCodeLabel}</label>
                           <input
                             className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                            placeholder="HSN"
                             value={row.hsnCode}
                             onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
                           />
@@ -1482,9 +1506,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                             <input
                               type="number"
                               step="0.01"
+                              placeholder="0"
                               className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                               value={row.sizeA}
-                              onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))}
+                              onChange={(e) => updateItem(idx, 'sizeA', toNumOrEmpty(e.target.value))}
                             />
                           </div>
                           <div>
@@ -1492,9 +1517,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                             <input
                               type="number"
                               step="0.01"
+                              placeholder="0"
                               className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                               value={row.sizeB}
-                              onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))}
+                              onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
                             />
                           </div>
                         </>
@@ -1538,9 +1564,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="0"
                           className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                           value={row.quantity}
-                          onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))}
                         />
                       </div>
                       {industryProfile.enableMrp && (
@@ -1549,9 +1576,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           <input
                             type="number"
                             step="0.01"
+                            placeholder="0"
                             className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
-                            value={row.mrp || 0}
-                            onChange={(e) => updateItem(idx, 'mrp', Number(e.target.value))}
+                            value={row.mrp}
+                            onChange={(e) => updateItem(idx, 'mrp', toNumOrEmpty(e.target.value))}
                           />
                         </div>
                       )}
@@ -1560,9 +1588,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="0"
                           className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                           value={row.rate}
-                          onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'rate', toNumOrEmpty(e.target.value))}
                         />
                       </div>
                       <div>
@@ -1570,9 +1599,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                         <input
                           type="number"
                           step="0.1"
+                          placeholder="0"
                           className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                           value={row.discountPercent}
-                          onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'discountPercent', toNumOrEmpty(e.target.value))}
                         />
                       </div>
                       {isGstBill && (
@@ -1693,7 +1723,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       </td>
                       {isGstBill && (
                         <td className="py-2 px-1">
-                          <input className="w-full px-2 py-1 border border-slate-300 rounded" value={row.hsnCode} onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)} />
+                          <input className="w-full px-2 py-1 border border-slate-300 rounded" placeholder="HSN" value={row.hsnCode} onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)} />
                         </td>
                       )}
                       <td className="py-2 px-1">
@@ -1708,10 +1738,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       {industryProfile.enableDimensions && (
                         <>
                           <td className="py-2 px-1">
-                            <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.sizeA} onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))} />
+                            <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.sizeA} onChange={(e) => updateItem(idx, 'sizeA', toNumOrEmpty(e.target.value))} />
                           </td>
                           <td className="py-2 px-1">
-                            <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.sizeB} onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))} />
+                            <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.sizeB} onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))} />
                           </td>
                         </>
                       )}
@@ -1732,19 +1762,19 @@ export const SalesInvoiceFormPage: React.FC = () => {
                         </td>
                       )}
                       <td className="py-2 px-1">
-                        <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.quantity} onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))} />
+                        <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.quantity} onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))} />
                       </td>
                       {industryProfile.enableDimensions && <td className="py-2 px-1 font-mono text-slate-600">{sq}</td>}
                       {industryProfile.enableMrp && (
                         <td className="py-2 px-1">
-                          <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.mrp || 0} onChange={(e) => updateItem(idx, 'mrp', Number(e.target.value))} />
+                          <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.mrp} onChange={(e) => updateItem(idx, 'mrp', toNumOrEmpty(e.target.value))} />
                         </td>
                       )}
                       <td className="py-2 px-1">
-                        <input type="number" step="0.01" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.rate} onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))} />
+                        <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.rate} onChange={(e) => updateItem(idx, 'rate', toNumOrEmpty(e.target.value))} />
                       </td>
                       <td className="py-2 px-1">
-                        <input type="number" step="0.1" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.discountPercent} onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))} />
+                        <input type="number" step="0.1" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.discountPercent} onChange={(e) => updateItem(idx, 'discountPercent', toNumOrEmpty(e.target.value))} />
                       </td>
                       {isGstBill && (
                         <td className="py-2 px-1">

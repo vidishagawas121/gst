@@ -449,17 +449,19 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
   const isQuotation = kind === 'quotations';
   const singleTitle = isQuotation ? 'Quotation' : 'Estimate';
 
+  const toNumOrEmpty = (v: string) => (v === '' ? '' : Number(v));
+
   const makeBlankItem = () => ({
     productId: '',
     productCode: '',
     productName: '',
-    hsnCode: industryProfile.enableDimensions ? '44123190' : '',
+    hsnCode: '',
     unit: industryProfile.defaultUnit || 'Sq.Mtr.',
-    sizeA: industryProfile.enableDimensions ? 2.44 : 0,
-    sizeB: industryProfile.enableDimensions ? 1.22 : 0,
-    quantity: 1,
-    rate: 0,
-    discountPercent: 0,
+    sizeA: '',
+    sizeB: '',
+    quantity: '',
+    rate: '',
+    discountPercent: '',
     gstPercent: 18,
   });
 
@@ -624,6 +626,11 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
           cartage: Number(header.cartage) || 0,
           items: validItems.map((it) => ({
             ...it,
+            sizeA: Number(it.sizeA) || 0,
+            sizeB: Number(it.sizeB) || 0,
+            quantity: Number(it.quantity) || 0,
+            rate: Number(it.rate) || 0,
+            discountPercent: Number(it.discountPercent) || 0,
             gstPercent: isNonGstBill ? 0 : Number(it.gstPercent || 0),
           })),
         });
@@ -670,9 +677,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
               productName: p.brand ? `${p.brand} ${p.name}` : p.name,
               hsnCode: p.hsnCode || '',
               unit: p.unit || 'Sq.Mtr.',
-              sizeA: p.sizeA || 0,
-              sizeB: p.sizeB || 0,
-              rate: p.salesRate || 0,
+              sizeA: p.sizeA || '',
+              sizeB: p.sizeB || '',
+              quantity: Number(row.quantity) > 0 ? row.quantity : 1,
+              rate: p.salesRate || '',
               gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
             }
           : row,
@@ -791,6 +799,11 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
           ...it,
           productId: it.productId || undefined,
           productName: it.productName.trim(),
+          sizeA: Number(it.sizeA) || 0,
+          sizeB: Number(it.sizeB) || 0,
+          quantity: Number(it.quantity) || 0,
+          rate: Number(it.rate) || 0,
+          discountPercent: Number(it.discountPercent) || 0,
           gstPercent: header.billType === 'NON_GST' ? 0 : Number(it.gstPercent || 0),
         }));
       if (normalizedItems.length === 0) {
@@ -1358,7 +1371,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                             {row.productName || 'Tap to select product...'}
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">
-                            Qty {row.quantity} × ₹{Number(row.rate || 0).toFixed(2)}
+                            Qty {row.quantity || 0} × ₹{Number(row.rate || 0).toFixed(2)}
                             {isGstBill ? ` · CGST ${Number(row.gstPercent || 0) / 2}% + SGST ${Number(row.gstPercent || 0) / 2}%` : ''}
                           </div>
                         </div>
@@ -1421,6 +1434,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                           <label className="block text-[11px] text-slate-500 mb-0.5">HSN</label>
                           <input
                             className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                            placeholder="HSN"
                             value={row.hsnCode}
                             onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
                           />
@@ -1446,9 +1460,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                             <input
                               type="number"
                               step="0.01"
+                              placeholder="0"
                               className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                               value={row.sizeA}
-                              onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))}
+                              onChange={(e) => updateItem(idx, 'sizeA', toNumOrEmpty(e.target.value))}
                             />
                           </div>
                           <div>
@@ -1456,9 +1471,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                             <input
                               type="number"
                               step="0.01"
+                              placeholder="0"
                               className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                               value={row.sizeB}
-                              onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))}
+                              onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
                             />
                           </div>
                         </>
@@ -1470,9 +1486,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="0"
                           className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                           value={row.quantity}
-                          onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))}
                         />
                       </div>
                       <div>
@@ -1480,9 +1497,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="0"
                           className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                           value={row.rate}
-                          onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'rate', toNumOrEmpty(e.target.value))}
                         />
                       </div>
                       <div>
@@ -1490,9 +1508,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                         <input
                           type="number"
                           step="0.1"
+                          placeholder="0"
                           className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
                           value={row.discountPercent}
-                          onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'discountPercent', toNumOrEmpty(e.target.value))}
                         />
                       </div>
                       {isGstBill && (
@@ -1593,6 +1612,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                         <td className="py-2 px-1">
                           <input
                             className="w-full px-2 py-1 border border-slate-300 rounded"
+                            placeholder="HSN"
                             value={row.hsnCode}
                             onChange={(e) => updateItem(idx, 'hsnCode', e.target.value)}
                           />
@@ -1616,18 +1636,20 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                             <input
                               type="number"
                               step="0.01"
+                              placeholder="0"
                               className="w-full px-1.5 py-1 border border-slate-300 rounded"
                               value={row.sizeA}
-                              onChange={(e) => updateItem(idx, 'sizeA', Number(e.target.value))}
+                              onChange={(e) => updateItem(idx, 'sizeA', toNumOrEmpty(e.target.value))}
                             />
                           </td>
                           <td className="py-2 px-1">
                             <input
                               type="number"
                               step="0.01"
+                              placeholder="0"
                               className="w-full px-1.5 py-1 border border-slate-300 rounded"
                               value={row.sizeB}
-                              onChange={(e) => updateItem(idx, 'sizeB', Number(e.target.value))}
+                              onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
                             />
                           </td>
                         </>
@@ -1636,9 +1658,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="0"
                           className="w-full px-1.5 py-1 border border-slate-300 rounded"
                           value={row.quantity}
-                          onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))}
                         />
                       </td>
                       {industryProfile.enableDimensions && <td className="py-2 px-2 text-slate-600">{sq}</td>}
@@ -1646,18 +1669,20 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                         <input
                           type="number"
                           step="0.01"
+                          placeholder="0"
                           className="w-full px-1.5 py-1 border border-slate-300 rounded"
                           value={row.rate}
-                          onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'rate', toNumOrEmpty(e.target.value))}
                         />
                       </td>
                       <td className="py-2 px-1">
                         <input
                           type="number"
                           step="0.1"
+                          placeholder="0"
                           className="w-full px-1.5 py-1 border border-slate-300 rounded"
                           value={row.discountPercent}
-                          onChange={(e) => updateItem(idx, 'discountPercent', Number(e.target.value))}
+                          onChange={(e) => updateItem(idx, 'discountPercent', toNumOrEmpty(e.target.value))}
                         />
                       </td>
                       {isGstBill && (

@@ -24,7 +24,7 @@ export const PurchaseFormPage: React.FC = () => {
     note: '',
   });
   const [items, setItems] = useState<any[]>([
-    { productId: '', productName: '', hsnCode: '44123190', unit: 'Sq.Mtr.', sizeA: 2.44, sizeB: 1.22, quantity: 1, rate: 0, gstPercent: 18 },
+    { productId: '', productName: '', hsnCode: '', unit: 'Sq.Mtr.', sizeA: '', sizeB: '', quantity: '', rate: '', gstPercent: 18 },
   ]);
   const [err, setErr] = useState('');
 
@@ -40,7 +40,21 @@ export const PurchaseFormPage: React.FC = () => {
   });
 
   const saveMut = useMutation({
-    mutationFn: async () => api.post('/purchases', { ...form, items }),
+    mutationFn: async () =>
+      api.post('/purchases', {
+        ...form,
+        items: items
+          .filter((it) => it.productName.trim() && Number(it.quantity) > 0)
+          .map((it) => ({
+            ...it,
+            productId: it.productId || undefined,
+            sizeA: Number(it.sizeA) || 0,
+            sizeB: Number(it.sizeB) || 0,
+            quantity: Number(it.quantity) || 0,
+            rate: Number(it.rate) || 0,
+            gstPercent: Number(it.gstPercent || 0),
+          })),
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['purchases'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
@@ -101,7 +115,7 @@ export const PurchaseFormPage: React.FC = () => {
               onClick={() =>
                 setItems((prev) => [
                   ...prev,
-                  { productId: '', productName: '', hsnCode: '44123190', unit: 'Sq.Mtr.', sizeA: 2.44, sizeB: 1.22, quantity: 1, rate: 0, gstPercent: 18 },
+                  { productId: '', productName: '', hsnCode: '', unit: 'Sq.Mtr.', sizeA: '', sizeB: '', quantity: '', rate: '', gstPercent: 18 },
                 ])
               }
             >
@@ -128,9 +142,10 @@ export const PurchaseFormPage: React.FC = () => {
                               productName: p.name,
                               hsnCode: p.hsnCode || '',
                               unit: p.unit,
-                              sizeA: p.sizeA,
-                              sizeB: p.sizeB,
-                              rate: p.purchaseRate || p.salesRate,
+                              sizeA: p.sizeA || '',
+                              sizeB: p.sizeB || '',
+                              quantity: Number(r.quantity) > 0 ? r.quantity : 1,
+                              rate: p.purchaseRate || p.salesRate || '',
                               gstPercent: p.gstPercent,
                             }
                           : r,
@@ -148,8 +163,8 @@ export const PurchaseFormPage: React.FC = () => {
               </select>
               <input className="sm:col-span-3 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Description" value={it.productName} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, productName: e.target.value } : r)))} />
               <div className="grid grid-cols-3 gap-2 sm:contents">
-                <input type="number" step="0.01" className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Qty" value={it.quantity} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: Number(e.target.value) } : r)))} />
-                <input type="number" step="0.01" className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Rate" value={it.rate} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, rate: Number(e.target.value) } : r)))} />
+                <input type="number" step="0.01" className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Qty" value={it.quantity} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value === '' ? '' : Number(e.target.value) } : r)))} />
+                <input type="number" step="0.01" className="sm:col-span-2 px-2 py-1.5 border border-slate-300 rounded bg-white" placeholder="Rate" value={it.rate} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, rate: e.target.value === '' ? '' : Number(e.target.value) } : r)))} />
                 <select className="sm:col-span-1 px-1.5 py-1.5 border border-slate-300 rounded bg-white" value={it.gstPercent} onChange={(e) => setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, gstPercent: Number(e.target.value) } : r)))}>
                   <option value={0}>0%</option>
                   <option value={5}>5%</option>

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Upload, UserCheck } from 'lucide-react';
+import { Check, Crown, Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Sparkles, Tag, Upload, UserCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { formatDateIN } from '../lib/format';
+import { formatDateIN, formatINR } from '../lib/format';
 import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } from '../components/UI';
 
 // ================= DATA IMPORT & EXPORT =================
@@ -498,6 +498,7 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
       <PageTabs
         tabs={[
           { label: 'Company Profile', to: '/settings/company' },
+          { label: 'Upgrade Plan', to: '/settings/subscription' },
           { label: 'Invoice & Inventory', to: '/settings/invoice' },
           { label: 'GST Rules', to: '/settings/gst' },
           { label: 'Print Layout', to: '/settings/print' },
@@ -962,6 +963,415 @@ export const ProfilePage: React.FC = () => {
           </form>
         </Card>
       </div>
+    </div>
+  );
+};
+
+// ================= SUBSCRIPTION PLAN & COUPON UPGRADE (COMPANY ADMIN) =================
+export const SubscriptionPage: React.FC = () => {
+  const qc = useQueryClient();
+  const { activeCompany, updateCompanyDetails, refreshSession } = useAuth();
+  const [selectedPlanCode, setSelectedPlanCode] = useState<string>('');
+  const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    description?: string;
+    discountType: 'PERCENT' | 'FLAT';
+    discountValue: number;
+    basePriceInr: number;
+    discountAmount: number;
+    finalPriceInr: number;
+    isFree: boolean;
+  } | null>(null);
+  const [couponErr, setCouponErr] = useState('');
+  const [paymentMode, setPaymentMode] = useState<'UPI' | 'CARD' | 'BANK' | 'CASH'>('UPI');
+  const [referenceNo, setReferenceNo] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [upgradeErr, setUpgradeErr] = useState('');
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['active-subscription', activeCompany?._id],
+    queryFn: async () => (await api.get('/companies/active/subscription')).data.data,
+  });
+
+  const plans: any[] = data?.plans || [];
+  const paidPlans = plans.filter((p) => p.code !== 'TRIAL');
+  const companySub = data?.company?.subscription || activeCompany?.subscription;
+
+  useEffect(() => {
+    if (!selectedPlanCode && paidPlans.length > 0) {
+      const current = companySub?.planCode;
+      const match = paidPlans.find((p) => p.code === current);
+      setSelectedPlanCode(match ? match.code : (paidPlans.find((p) => p.isPopular)?.code || paidPlans[0].code));
+    }
+  }, [paidPlans.length, companySub?.planCode, selectedPlanCode]);
+
+  const selectedPlan = paidPlans.find((p) => p.code === selectedPlanCode) || paidPlans[0];
+  const basePriceInr = selectedPlan
+    ? billingCycle === 'YEARLY'
+      ? Number(selectedPlan.yearlyPriceInr || 0)
+      : Number(selectedPlan.monthlyPriceInr || 0)
+    : 0;
+
+  const finalPriceInr = appliedCoupon ? appliedCoupon.finalPriceInr : basePriceInr;
+  const discountAmount = appliedCoupon ? appliedCoupon.discountAmount : 0;
+  const isFreeCheckout = finalPriceInr === 0;
+
+  const handleSelectPlanOrCycle = (nextCode: string, nextCycle: 'MONTHLY' | 'YEARLY') => {
+    setSelectedPlanCode(nextCode);
+    setBillingCycle(nextCycle);
+    setAppliedCoupon(null);
+    setCouponErr('');
+    setSuccessMsg('');
+    setUpgradeErr('');
+  };
+
+  const validateCouponMut = useMutation({
+    mutationFn: async () => {
+      setCouponErr('');
+      if (!selectedPlan) throw new Error('Please choose a plan first');
+      return (
+        await api.post('/companies/active/subscription/validate-coupon', {
+          code: couponInput.trim().toUpperCase(),
+          planCode: selectedPlan.code,
+          billingCycle,
+        })
+      ).data.data;
+    },
+    onSuccess: (res) => {
+      setAppliedCoupon(res);
+      setCouponInput(res.code);
+      setCouponErr('');
+    },
+    onError: (err: any) => {
+      setAppliedCoupon(null);
+      setCouponErr(err?.response?.data?.message || err?.message || 'Invalid coupon code');
+    },
+  });
+
+  const upgradeMut = useMutation({
+    mutationFn: async () => {
+      setUpgradeErr('');
+      setSuccessMsg('');
+      if (!selectedPlan) throw new Error('Please select a plan');
+      return (
+        await api.post('/companies/active/subscription/upgrade', {
+          planCode: selectedPlan.code,
+          billingCycle,
+          couponCode: appliedCoupon?.code || '',
+          paymentMode: isFreeCheckout ? 'COUPON' : paymentMode,
+          referenceNo: referenceNo.trim(),
+        })
+      ).data;
+    },
+    onSuccess: async (res) => {
+      if (activeCompany?._id && res?.data) {
+        updateCompanyDetails(activeCompany._id, { subscription: res.data.subscription });
+      }
+      await refreshSession();
+      await qc.invalidateQueries({ queryKey: ['active-subscription'] });
+      await qc.invalidateQueries({ queryKey: ['companies'] });
+      setSuccessMsg(
+        res?.appliedCoupon?.isFree
+          ? `Upgraded to ${selectedPlan?.name} (${billingCycle}) for ₹0 Free using coupon ${res.appliedCoupon.code}!`
+          : `Successfully upgraded to ${selectedPlan?.name} (${billingCycle})!`,
+      );
+      setAppliedCoupon(null);
+      setCouponInput('');
+      setReferenceNo('');
+    },
+    onError: (err: any) => {
+      setUpgradeErr(err?.response?.data?.message || err?.message || 'Failed to upgrade plan');
+    },
+  });
+
+  if (isLoading && !data) return <div className="p-6 text-sm text-slate-500">Loading subscription plans...</div>;
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Subscription & Upgrade Plan"
+        subtitle="Choose a subscription plan, apply a coupon code (e.g. ₹0 Free promo), and upgrade your business account"
+      />
+      <PageTabs
+        tabs={[
+          { label: 'Company Profile', to: '/settings/company' },
+          { label: 'Upgrade Plan', to: '/settings/subscription' },
+          { label: 'Invoice & Inventory', to: '/settings/invoice' },
+          { label: 'GST Rules', to: '/settings/gst' },
+          { label: 'Print Layout', to: '/settings/print' },
+          { label: 'WhatsApp', to: '/settings/notifications' },
+          { label: 'Recent Activities', to: '/settings/activities' },
+        ]}
+      />
+
+      {/* Current Subscription Summary Banner */}
+      <Card className="p-4 sm:p-5 bg-gradient-to-r from-[#0f2942] to-[#163d61] text-white border-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Crown className="w-4 h-4 text-amber-300" />
+              <span className="text-xs uppercase tracking-wider text-sky-200 font-semibold">Current Plan</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/15 text-[11px] font-semibold">
+                {companySub?.status || 'TRIAL'}
+              </span>
+            </div>
+            <div className="text-lg font-bold">
+              {companySub?.planName || '14-Day Free Trial'}{' '}
+              <span className="text-xs font-normal text-sky-200">
+                ({companySub?.billingCycle || 'TRIAL'} · {companySub?.priceInr === 0 ? '₹0 / Free' : formatINR(companySub?.priceInr || 0)})
+              </span>
+            </div>
+          </div>
+          <div className="text-xs text-sky-100 sm:text-right">
+            <div>Company: <strong>{activeCompany?.name}</strong></div>
+            <div>
+              Valid Until: <strong>{companySub?.expiresAt ? formatDateIN(companySub.expiresAt) : 'Active'}</strong>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {successMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-800 font-medium flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+          {successMsg}
+        </div>
+      )}
+      {upgradeErr && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{upgradeErr}</div>
+      )}
+
+      {/* Billing Cycle Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm font-bold text-slate-900">Choose Your Plan</div>
+        <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1 text-xs shadow-2xs">
+          <button
+            type="button"
+            onClick={() => selectedPlan && handleSelectPlanOrCycle(selectedPlan.code, 'MONTHLY')}
+            className={`px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer transition ${
+              billingCycle === 'MONTHLY' ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Monthly
+          </button>
+          <button
+            type="button"
+            onClick={() => selectedPlan && handleSelectPlanOrCycle(selectedPlan.code, 'YEARLY')}
+            className={`px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer transition ${
+              billingCycle === 'YEARLY' ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Yearly (Save More)
+          </button>
+        </div>
+      </div>
+
+      {/* Choose Plan Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {paidPlans.map((plan) => {
+          const isSelected = selectedPlan?.code === plan.code;
+          const isCurrent = companySub?.planCode === plan.code && companySub?.status === 'ACTIVE';
+          const price = billingCycle === 'YEARLY' ? plan.yearlyPriceInr : plan.monthlyPriceInr;
+          return (
+            <div
+              key={plan.code}
+              onClick={() => handleSelectPlanOrCycle(plan.code, billingCycle)}
+              className={`rounded-2xl border-2 p-5 bg-white cursor-pointer transition flex flex-col justify-between ${
+                isSelected
+                  ? 'border-[#0f2942] ring-2 ring-[#0284c7]/20 shadow-md'
+                  : 'border-slate-200 hover:border-sky-300'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">{plan.name}</h3>
+                    {plan.tagline && <p className="text-xs text-slate-500 mt-0.5">{plan.tagline}</p>}
+                  </div>
+                  {(plan.badge || isCurrent) && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        isCurrent
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : plan.isPopular
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {isCurrent ? 'CURRENT' : plan.badge}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-baseline gap-1">
+                  <span className="text-2xl font-extrabold text-[#0f2942]">{formatINR(price)}</span>
+                  <span className="text-xs text-slate-500">/{billingCycle === 'YEARLY' ? 'year' : 'month'}</span>
+                </div>
+
+                <div className="text-[11px] text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                  Up to <strong>{plan.maxUsers}</strong> users ·{' '}
+                  <strong>{plan.maxInvoicesPerMonth === 0 ? 'Unlimited' : plan.maxInvoicesPerMonth}</strong> bills/mo
+                </div>
+
+                <ul className="space-y-1.5 text-xs text-slate-700 pt-1">
+                  {(plan.features || []).map((f: string, idx: number) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSelectPlanOrCycle(plan.code, billingCycle);
+                }}
+                className={`mt-4 w-full py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#0f2942] text-white'
+                    : 'bg-slate-100 hover:bg-sky-50 text-slate-800 border border-slate-200'
+                }`}
+              >
+                {isSelected ? 'Selected Plan' : 'Choose Plan'}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Checkout & Coupon Section */}
+      {selectedPlan && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <Card className="lg:col-span-7 p-5 space-y-4">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+              <Tag className="w-4 h-4 text-[#0284c7]" />
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Apply Promo / Free Coupon</h3>
+                <p className="text-[11px] text-slate-500">
+                  Enter a coupon code provided by Fourise Admin to unlock free or discounted activation
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                placeholder="Enter coupon code (e.g. FREE100)"
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                className="flex-1 px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+              />
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!couponInput.trim() || validateCouponMut.isPending}
+                  onClick={() => validateCouponMut.mutate()}
+                >
+                  {validateCouponMut.isPending ? 'Checking...' : 'Apply Coupon'}
+                </Button>
+                {appliedCoupon && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput('');
+                      setCouponErr('');
+                    }}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {couponErr && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{couponErr}</div>
+            )}
+            {appliedCoupon && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-0.5">
+                <div className="font-bold flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-emerald-600" />
+                  Coupon {appliedCoupon.code} applied!{' '}
+                  {appliedCoupon.isFree ? '100% Free — ₹0 Payable!' : `Saved ${formatINR(appliedCoupon.discountAmount)}`}
+                </div>
+                {appliedCoupon.description && <div className="text-emerald-700">{appliedCoupon.description}</div>}
+              </div>
+            )}
+
+            {!isFreeCheckout && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                <SelectField
+                  label="Payment Mode"
+                  value={paymentMode}
+                  onChange={(e) => setPaymentMode(e.target.value as 'UPI' | 'CARD' | 'BANK' | 'CASH')}
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="CARD">Card</option>
+                  <option value="BANK">Bank Transfer / NEFT</option>
+                  <option value="CASH">Cash</option>
+                </SelectField>
+                <InputField
+                  label="Transaction / Reference No (Optional)"
+                  placeholder="UTR / Txn ID"
+                  value={referenceNo}
+                  onChange={(e) => setReferenceNo(e.target.value)}
+                />
+              </div>
+            )}
+          </Card>
+
+          <Card className="lg:col-span-5 p-5 space-y-3 border-2 border-[#0f2942]/15">
+            <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">Order Summary</h3>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Selected Plan:</span>
+                <strong className="text-slate-900">{selectedPlan.name}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Billing Cycle:</span>
+                <span className="font-medium">{billingCycle}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Plan Price:</span>
+                <span className="font-medium">{formatINR(basePriceInr)}</span>
+              </div>
+              {appliedCoupon && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Coupon ({appliedCoupon.code}):</span>
+                  <span>- {formatINR(discountAmount)}</span>
+                </div>
+              )}
+            </div>
+            <div
+              className={`px-3.5 py-2.5 rounded-xl flex items-center justify-between text-sm font-bold ${
+                isFreeCheckout ? 'bg-emerald-600 text-white' : 'bg-[#0f2942] text-white'
+              }`}
+            >
+              <span>Total Payable</span>
+              <span>{isFreeCheckout ? '₹0 (FREE)' : formatINR(finalPriceInr)}</span>
+            </div>
+            <Button
+              type="button"
+              className="w-full justify-center"
+              disabled={upgradeMut.isPending}
+              onClick={() => upgradeMut.mutate()}
+            >
+              {upgradeMut.isPending
+                ? 'Activating Plan...'
+                : isFreeCheckout
+                  ? 'Activate Plan Free (₹0)'
+                  : 'Upgrade & Activate Plan'}
+            </Button>
+          </Card>
+        </div>
+      )}
     </div>
   );
 };

@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Company } from '../models/Company.js';
 import { SubscriptionPlan } from '../models/SubscriptionPlan.js';
+import { Coupon } from '../models/Coupon.js';
 import { User } from '../models/User.js';
 import { Role } from '../models/Role.js';
 import { SalesInvoice } from '../models/SalesInvoice.js';
@@ -88,10 +89,11 @@ router.get(
 
     const superRole = await Role.findOne({ name: 'Super Admin' }).select('_id').lean();
 
-    const [companies, plans, userStats, allNonSuperUsersCount, salesStats, purchaseStats, customerStats, productStats] =
+    const [companies, plans, coupons, userStats, allNonSuperUsersCount, salesStats, purchaseStats, customerStats, productStats] =
       await Promise.all([
         Company.find({}).sort({ createdAt: -1 }).lean(),
         SubscriptionPlan.find({}).sort({ sortOrder: 1 }).lean(),
+        Coupon.find({}).sort({ createdAt: -1 }).lean(),
         User.aggregate([
           ...(superRole ? [{ $match: { roleId: { $ne: superRole._id } } }] : []),
           { $unwind: '$companyIds' },
@@ -398,6 +400,7 @@ router.get(
           totalProducts,
         },
         plans,
+        coupons,
         industryBreakdown: Array.from(industryMap.values()).sort((a, b) => b.count - a.count),
         planBreakdown: Array.from(planMap.values()),
         enrollmentTrend: trendBuckets,
@@ -672,6 +675,86 @@ router.post(
     });
 
     res.status(201).json({ success: true, data: company });
+  }),
+);
+
+// ================= COUPON MANAGEMENT =================
+const couponCreateSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(2, 'Coupon code must be at least 2 characters')
+    .max(40)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Coupon code can only use letters, numbers, underscores, or hyphens')
+    .transform((v) => v.toUpperCase()),
+  description: z.string().trim().optional().default(''),
+  discountType: z.enum(['PERCENT', 'FLAT']).default('PERCENT'),
+  discountValue: z.coerce.number().min(0),
+  applicablePlans: z.array(z.string().trim().toUpperCase()).optional().default([]),
+  applicableCycle: z.enum(['ALL', 'MONTHLY', 'YEARLY']).optional().default('ALL'),
+  maxUses: z.coerce.number().int().min(0).optional().default(0),
+  expiresAt: z.string().nullish().transform((v) => (v ? new Date(v) : null)),
+  isActive: z.boolean().optional().default(true),
+});
+
+router.get(
+  '/coupons',
+  asyncHandler(async (_req, res) => {
+    const coupons = await Coupon.find({}).sort({ createdAt: -1 }).lean();
+    res.json({ success: true, data: coupons });
+  }),
+);
+
+router.post(
+  '/coupons',
+  asyncHandler(async (req, res) => {
+    const body = couponCreateSchema.parse(req.body);
+    if (body.discountType === 'PERCENT' && body.discountValue > 100) {
+      throw new AppError('Percentage discount cannot exceed 100%', 400);
+    }
+    const existing = await Coupon.findOne({ code: body.code }).lean();
+    if (existing) {
+      throw new AppError(`Coupon code "${body.code}" already exists`, 409);
+    }
+    const created = await Coupon.create({
+      ...body,
+      createdBy: req.user?.userId,
+    });
+    await logAudit({
+      req,
+      action: 'CREATE',
+      module: 'superadmin_coupons',
+      recordId: String(created._id),
+      updatedValues: { code: created.code, discountType: created.discountType, discountValue: created.discountValue },
+    });
+    res.status(201).json({ success: true, data: created });
+  }),
+);
+
+router.patch(
+  '/coupons/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      isActive: z.boolean().optional(),
+      maxUses: z.coerce.number().int().min(0).optional(),
+      description: z.string().trim().optional(),
+      expiresAt: z.string().nullish().transform((v) => (v === undefined ? undefined : v ? new Date(v) : null)),
+    });
+    const body = schema.parse(req.body);
+    const updated = await Coupon.findByIdAndUpdate(req.params.id, { $set: body }, { new: true }).lean();
+    if (!updated) throw new AppError('Coupon not found', 404);
+    await logAudit({ req, action: 'UPDATE', module: 'superadmin_coupons', recordId: String(updated._id), updatedValues: body });
+    res.json({ success: true, data: updated });
+  }),
+);
+
+router.delete(
+  '/coupons/:id',
+  asyncHandler(async (req, res) => {
+    const deleted = await Coupon.findByIdAndDelete(req.params.id).lean();
+    if (!deleted) throw new AppError('Coupon not found', 404);
+    await logAudit({ req, action: 'DELETE', module: 'superadmin_coupons', recordId: String(req.params.id) });
+    res.json({ success: true, message: 'Coupon deleted' });
   }),
 );
 

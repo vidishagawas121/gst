@@ -13,7 +13,9 @@ import {
 import {
   Award,
   Briefcase,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Crown,
   ExternalLink,
@@ -25,8 +27,11 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Sparkles,
   Star,
   Tag,
+  Ticket,
+  Trash2,
   User as UserIcon,
   UserPlus,
   Users,
@@ -113,6 +118,21 @@ interface PlanRecord {
   isActive: boolean;
 }
 
+interface CouponRecord {
+  _id: string;
+  code: string;
+  description?: string;
+  discountType: 'PERCENT' | 'FLAT';
+  discountValue: number;
+  applicablePlans: string[];
+  applicableCycle: 'ALL' | 'MONTHLY' | 'YEARLY';
+  maxUses: number;
+  usedCount: number;
+  expiresAt?: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
 interface SuperAdminOverview {
   summary: {
     totalTenants: number;
@@ -136,6 +156,7 @@ interface SuperAdminOverview {
     totalProducts: number;
   };
   plans: PlanRecord[];
+  coupons: CouponRecord[];
   industryBreakdown: Array<{ businessType: string; count: number; gmv: number }>;
   planBreakdown: Array<{
     planCode: string;
@@ -394,11 +415,25 @@ export const SuperAdminPage: React.FC = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<'dashboard' | 'shopkeepers' | 'plans' | 'payments'>('dashboard');
+  const [tab, setTab] = useState<'dashboard' | 'shopkeepers' | 'plans' | 'coupons' | 'payments'>('dashboard');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [actionMsg, setActionMsg] = useState('');
   const [lastUpdated, setLastUpdated] = useState<Date>(() => new Date());
+
+  // Coupon creation state
+  const [couponForm, setCouponForm] = useState({
+    code: '',
+    description: '',
+    discountType: 'PERCENT' as 'PERCENT' | 'FLAT',
+    discountValue: '100',
+    applicableCycle: 'ALL' as 'ALL' | 'MONTHLY' | 'YEARLY',
+    applicablePlans: [] as string[],
+    maxUses: '0',
+    expiresAt: '',
+  });
+  const [couponErr, setCouponErr] = useState('');
+  const [copiedCode, setCopiedCode] = useState('');
 
   // Manage Membership Modal (Screenshot 4 pattern)
   const [managingTenant, setManagingTenant] = useState<TenantRecord | null>(null);
@@ -497,6 +532,58 @@ export const SuperAdminPage: React.FC = () => {
     },
     onError: (err: any) => {
       setEnrollError(err?.response?.data?.message || 'Failed to enroll shopkeeper');
+    },
+  });
+
+  const createCouponMutation = useMutation({
+    mutationFn: async () => {
+      setCouponErr('');
+      return (
+        await api.post('/superadmin/coupons', {
+          code: couponForm.code.trim().toUpperCase(),
+          description: couponForm.description.trim(),
+          discountType: couponForm.discountType,
+          discountValue: Number(couponForm.discountValue) || 0,
+          applicableCycle: couponForm.applicableCycle,
+          applicablePlans: couponForm.applicablePlans,
+          maxUses: Number(couponForm.maxUses) || 0,
+          expiresAt: couponForm.expiresAt || null,
+          isActive: true,
+        })
+      ).data;
+    },
+    onSuccess: async (res) => {
+      setCouponForm({
+        code: '',
+        description: '',
+        discountType: 'PERCENT',
+        discountValue: '100',
+        applicableCycle: 'ALL',
+        applicablePlans: [],
+        maxUses: '0',
+        expiresAt: '',
+      });
+      setActionMsg(`Coupon ${res?.data?.code || ''} created successfully.`);
+      await qc.invalidateQueries({ queryKey: ['superadmin-overview'] });
+    },
+    onError: (err: any) => {
+      setCouponErr(err?.response?.data?.message || err?.message || 'Failed to create coupon');
+    },
+  });
+
+  const toggleCouponMutation = useMutation({
+    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) =>
+      (await api.patch(`/superadmin/coupons/${id}`, { isActive })).data,
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['superadmin-overview'] });
+    },
+  });
+
+  const deleteCouponMutation = useMutation({
+    mutationFn: async (id: string) => (await api.delete(`/superadmin/coupons/${id}`)).data,
+    onSuccess: async () => {
+      setActionMsg('Coupon deleted.');
+      await qc.invalidateQueries({ queryKey: ['superadmin-overview'] });
     },
   });
 
@@ -634,6 +721,7 @@ export const SuperAdminPage: React.FC = () => {
               { id: 'dashboard' as const, label: 'Dashboard', icon: Gauge },
               { id: 'shopkeepers' as const, label: 'Shopkeepers', icon: Users },
               { id: 'plans' as const, label: 'Plans', icon: CreditCard },
+              { id: 'coupons' as const, label: 'Coupons', icon: Ticket },
               { id: 'payments' as const, label: 'Payments', icon: ReceiptIndianRupee },
             ].map((item) => {
               const Icon = item.icon;
@@ -1132,7 +1220,254 @@ export const SuperAdminPage: React.FC = () => {
               </div>
             )}
 
-            {/* TAB 4: PAYMENTS LEDGER */}
+            {/* TAB 4: COUPONS */}
+            {tab === 'coupons' && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Promo &amp; Free Upgrade Coupons</h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Create 100% Free (₹0) or discount coupon codes that shopkeepers can apply while upgrading plans.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Create Coupon Form */}
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)] p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Ticket className="w-4 h-4 text-[#0d6e66]" />
+                      <h2 className="text-sm font-bold text-slate-900">Create New Coupon</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCouponForm((f) => ({
+                          ...f,
+                          code: f.code || 'FREE100',
+                          description: f.description || '100% Free Upgrade (₹0)',
+                          discountType: 'PERCENT',
+                          discountValue: '100',
+                        }))
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold cursor-pointer transition"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> 100% Free (₹0) Preset
+                    </button>
+                  </div>
+
+                  {couponErr && (
+                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{couponErr}</div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      createCouponMutation.mutate();
+                    }}
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+                  >
+                    <InputField
+                      label="Coupon Code *"
+                      required
+                      placeholder="e.g. FREE100"
+                      value={couponForm.code}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+                    />
+                    <SelectField
+                      label="Discount Type"
+                      value={couponForm.discountType}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, discountType: e.target.value as 'PERCENT' | 'FLAT' }))}
+                    >
+                      <option value="PERCENT">Percentage Off (%)</option>
+                      <option value="FLAT">Flat Discount (₹)</option>
+                    </SelectField>
+                    <InputField
+                      label={couponForm.discountType === 'PERCENT' ? 'Discount % (100 = ₹0 Free) *' : 'Discount Amount (₹) *'}
+                      type="number"
+                      min={0}
+                      max={couponForm.discountType === 'PERCENT' ? 100 : undefined}
+                      required
+                      value={couponForm.discountValue}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, discountValue: e.target.value }))}
+                    />
+                    <SelectField
+                      label="Billing Cycle Scope"
+                      value={couponForm.applicableCycle}
+                      onChange={(e) =>
+                        setCouponForm((f) => ({ ...f, applicableCycle: e.target.value as 'ALL' | 'MONTHLY' | 'YEARLY' }))
+                      }
+                    >
+                      <option value="ALL">All Cycles (Monthly &amp; Yearly)</option>
+                      <option value="MONTHLY">Monthly Only</option>
+                      <option value="YEARLY">Yearly Only</option>
+                    </SelectField>
+
+                    <InputField
+                      label="Max Uses (0 = Unlimited)"
+                      type="number"
+                      min={0}
+                      value={couponForm.maxUses}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, maxUses: e.target.value }))}
+                    />
+                    <InputField
+                      label="Expiry Date (Optional)"
+                      type="date"
+                      value={couponForm.expiresAt}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, expiresAt: e.target.value }))}
+                    />
+                    <div className="sm:col-span-2">
+                      <InputField
+                        label="Description / Note"
+                        placeholder="e.g. Zero rupee free upgrade for launch partners"
+                        value={couponForm.description}
+                        onChange={(e) => setCouponForm((f) => ({ ...f, description: e.target.value }))}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-3 text-xs pt-1">
+                      <span className="font-semibold text-slate-600">Applicable Plans:</span>
+                      {data.plans
+                        .filter((p) => p.code !== 'TRIAL')
+                        .map((p) => {
+                          const checked = couponForm.applicablePlans.includes(p.code);
+                          return (
+                            <label key={p.code} className="inline-flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setCouponForm((f) => ({
+                                    ...f,
+                                    applicablePlans: e.target.checked
+                                      ? [...f.applicablePlans, p.code]
+                                      : f.applicablePlans.filter((x) => x !== p.code),
+                                  }))
+                                }
+                              />
+                              <span>{p.name}</span>
+                            </label>
+                          );
+                        })}
+                      <span className="text-[11px] text-slate-400">(Leave unchecked for all plans)</span>
+                    </div>
+
+                    <div className="lg:col-span-1 flex justify-end">
+                      <Button type="submit" className="w-full sm:w-auto justify-center" disabled={createCouponMutation.isPending}>
+                        <Plus className="w-4 h-4" />
+                        {createCouponMutation.isPending ? 'Creating...' : 'Create Coupon'}
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Coupons Table */}
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)] overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="text-left px-5 py-3.5 font-semibold">Coupon Code</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Discount</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Plans &amp; Cycle</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Uses</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Expiry</th>
+                          <th className="text-left px-4 py-3.5 font-semibold">Status</th>
+                          <th className="text-right px-5 py-3.5 font-semibold">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(!data.coupons || data.coupons.length === 0) ? (
+                          <tr>
+                            <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
+                              No coupons created yet. Use the form above to create a 100% Free (₹0) or discount coupon.
+                            </td>
+                          </tr>
+                        ) : (
+                          data.coupons.map((c) => {
+                            const isZeroFree = c.discountType === 'PERCENT' && c.discountValue >= 100;
+                            return (
+                              <tr key={c._id} className="hover:bg-slate-50/70">
+                                <td className="px-5 py-3.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono font-bold text-[#0f2942] bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                                      {c.code}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(c.code);
+                                        setCopiedCode(c.code);
+                                        setTimeout(() => setCopiedCode(''), 1500);
+                                      }}
+                                      title="Copy coupon code"
+                                      className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer"
+                                    >
+                                      {copiedCode === c.code ? (
+                                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  </div>
+                                  {c.description && <div className="text-[11px] text-slate-500 mt-0.5">{c.description}</div>}
+                                </td>
+                                <td className="px-4 py-3.5">
+                                  <span
+                                    className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                      isZeroFree ? 'bg-emerald-50 text-emerald-700' : 'bg-teal-50 text-[#0d6e66]'
+                                    }`}
+                                  >
+                                    {c.discountType === 'PERCENT'
+                                      ? isZeroFree
+                                        ? '100% OFF (₹0 Free)'
+                                        : `${c.discountValue}% OFF`
+                                      : `${formatINR(c.discountValue)} OFF`}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3.5 text-xs text-slate-600">
+                                  <div>{c.applicablePlans?.length ? c.applicablePlans.join(', ') : 'All Plans'}</div>
+                                  <div className="text-[11px] text-slate-400">{c.applicableCycle}</div>
+                                </td>
+                                <td className="px-4 py-3.5 text-xs font-medium text-slate-700">
+                                  {c.usedCount} / {c.maxUses > 0 ? c.maxUses : 'Unlimited'}
+                                </td>
+                                <td className="px-4 py-3.5 text-xs text-slate-600">
+                                  {c.expiresAt ? formatDateIN(c.expiresAt) : 'No Expiry'}
+                                </td>
+                                <td className="px-4 py-3.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleCouponMutation.mutate({ id: c._id, isActive: !c.isActive })}
+                                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold cursor-pointer ${
+                                      c.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {c.isActive ? 'Active' : 'Disabled'}
+                                  </button>
+                                </td>
+                                <td className="px-5 py-3.5 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteCouponMutation.mutate(c._id)}
+                                    title="Delete coupon"
+                                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: PAYMENTS LEDGER */}
             {tab === 'payments' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">

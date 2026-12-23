@@ -41,6 +41,7 @@ const DataImportExportPage = lazy(() => import('./pages/UtilitiesSettingsPage').
 const SettingsPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.SettingsPage })));
 const UsersRolesPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.UsersRolesPage })));
 const ProfilePage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.ProfilePage })));
+const SubscriptionPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.SubscriptionPage })));
 
 const PageLoader = () => (
   <div className="min-h-[40vh] flex items-center justify-center text-sm text-slate-500">Loading...</div>
@@ -172,6 +173,7 @@ export function App() {
               <Route path="settings/users" element={<UsersRolesPage mode="users" />} />
               <Route path="settings/roles" element={<UsersRolesPage mode="roles" />} />
               <Route path="settings/company" element={<SettingsPage section="company" />} />
+              <Route path="settings/subscription" element={<SubscriptionPage />} />
               <Route path="settings/invoice" element={<SettingsPage section="invoice" />} />
               <Route path="settings/gst" element={<SettingsPage section="gst" />} />
               <Route path="settings/print" element={<SettingsPage section="print" />} />

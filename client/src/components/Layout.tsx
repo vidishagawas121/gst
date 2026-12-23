@@ -132,8 +132,9 @@ const NAV_GROUPS: NavGroup[] = [
       {
         label: 'App Settings',
         to: '/settings/company',
-        matchPaths: ['/settings/company', '/settings/invoice', '/settings/gst', '/settings/print', '/settings/notifications'],
+        matchPaths: ['/settings/company', '/settings/subscription', '/settings/invoice', '/settings/gst', '/settings/print', '/settings/notifications'],
       },
+      { label: 'Upgrade Plan', to: '/settings/subscription' },
       { label: 'My Profile', to: '/profile' },
       { label: 'Users & Roles', to: '/settings/users', matchPaths: ['/settings/users', '/settings/roles'] },
       {
@@ -638,6 +639,21 @@ export const Layout: React.FC = () => {
               >
                 <Smartphone className="w-3.5 h-3.5" /> Install App on Phone
               </button>
+            )}
+            {!isSuperAdmin && (
+              <Link
+                to="/settings/subscription"
+                onClick={() => setMobileOpen(false)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/30 text-[11px] text-amber-100 flex items-center justify-between gap-2 transition"
+              >
+                <span className="inline-flex items-center gap-1.5 truncate font-medium">
+                  <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">{activeCompany?.subscription?.planName || 'Free Trial'}</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-300 text-[#0f2942] text-[10px] font-bold shrink-0">
+                  Upgrade
+                </span>
+              </Link>
             )}
             <Link
               to="/profile"

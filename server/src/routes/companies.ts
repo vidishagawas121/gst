@@ -8,12 +8,17 @@ import { FinancialYear } from '../models/FinancialYear.js';
 import { Warehouse } from '../models/CatalogMasters.js';
 import { Setting } from '../models/SystemModels.js';
 import { User } from '../models/User.js';
+import { SubscriptionPlan } from '../models/SubscriptionPlan.js';
+import { Coupon } from '../models/Coupon.js';
 import { seedStarterCatalogForCompany } from '../services/starterCatalogService.js';
+import { ensurePlatformDefaults } from '../services/platformService.js';
+import { evaluateCouponForPlan } from '../services/couponService.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { env } from '../config/env.js';
 import { INDUSTRY_PROFILES } from '../config/industryProfiles.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
+import { round2 } from '../utils/gstCalculator.js';
 
 const router = Router();
 router.use(authenticate);
@@ -255,6 +260,183 @@ router.put(
     if (!updated) throw new AppError('Company not found', 404);
     await logAudit({ req, action: 'UPDATE', module: 'companies', recordId: String(updated._id) });
     res.json({ success: true, data: updated });
+  }),
+);
+
+// Tenant Self-Service Subscription & Coupon Upgrade
+router.get(
+  '/active/subscription',
+  asyncHandler(async (req, res) => {
+    await ensurePlatformDefaults();
+    const companyId = req.companyId || req.user?.defaultCompanyId || req.user?.companyIds?.[0];
+    if (!companyId) throw new AppError('No active company selected', 400);
+    assertCompanyAccess(req, String(companyId));
+
+    const [company, plans] = await Promise.all([
+      Company.findById(companyId).select('name subscription isActive').lean(),
+      SubscriptionPlan.find({ isActive: true }).sort({ sortOrder: 1 }).lean(),
+    ]);
+    if (!company) throw new AppError('Company not found', 404);
+    res.json({ success: true, data: { company, plans } });
+  }),
+);
+
+router.post(
+  '/active/subscription/validate-coupon',
+  asyncHandler(async (req, res) => {
+    await ensurePlatformDefaults();
+    const companyId = req.companyId || req.user?.defaultCompanyId || req.user?.companyIds?.[0];
+    if (!companyId) throw new AppError('No active company selected', 400);
+    assertCompanyAccess(req, String(companyId));
+
+    const schema = z.object({
+      code: z.string().trim().min(1, 'Please enter a coupon code'),
+      planCode: z.string().trim().min(1).toUpperCase(),
+      billingCycle: z.enum(['MONTHLY', 'YEARLY']),
+    });
+    const body = schema.parse(req.body);
+    const plan = await SubscriptionPlan.findOne({ code: body.planCode, isActive: true }).lean();
+    if (!plan) throw new AppError('Selected subscription plan not found or inactive', 404);
+
+    const basePriceInr = body.billingCycle === 'YEARLY' ? plan.yearlyPriceInr : plan.monthlyPriceInr;
+    const evalRes = await evaluateCouponForPlan({
+      code: body.code,
+      planCode: plan.code,
+      billingCycle: body.billingCycle,
+      basePriceInr,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        code: evalRes.coupon.code,
+        description: evalRes.coupon.description || '',
+        discountType: evalRes.coupon.discountType,
+        discountValue: evalRes.coupon.discountValue,
+        basePriceInr: evalRes.basePriceInr,
+        discountAmount: evalRes.discountAmount,
+        finalPriceInr: evalRes.finalPriceInr,
+        isFree: evalRes.isFree,
+      },
+    });
+  }),
+);
+
+router.post(
+  '/active/subscription/upgrade',
+  requirePermission('settings', 'edit'),
+  asyncHandler(async (req, res) => {
+    await ensurePlatformDefaults();
+    const companyId = req.companyId || req.user?.defaultCompanyId || req.user?.companyIds?.[0];
+    if (!companyId) throw new AppError('No active company selected', 400);
+    assertCompanyAccess(req, String(companyId));
+
+    const schema = z.object({
+      planCode: z.string().trim().min(1).toUpperCase(),
+      billingCycle: z.enum(['MONTHLY', 'YEARLY']),
+      couponCode: z.string().trim().optional().default(''),
+      paymentMode: z.enum(['UPI', 'CARD', 'BANK', 'CASH', 'COUPON']).optional().default('UPI'),
+      referenceNo: z.string().trim().optional().default(''),
+    });
+    const body = schema.parse(req.body);
+
+    const [company, plan] = await Promise.all([
+      Company.findById(companyId),
+      SubscriptionPlan.findOne({ code: body.planCode, isActive: true }).lean(),
+    ]);
+    if (!company) throw new AppError('Company not found', 404);
+    if (!plan) throw new AppError('Selected subscription plan not found or inactive', 404);
+    if (plan.code === 'TRIAL') {
+      throw new AppError('Please choose a paid subscription plan to upgrade', 400);
+    }
+
+    const basePriceInr = round2(body.billingCycle === 'YEARLY' ? plan.yearlyPriceInr : plan.monthlyPriceInr);
+    let finalPriceInr = basePriceInr;
+    let discountAmount = 0;
+    let redeemedCouponCode = '';
+
+    if (body.couponCode.trim()) {
+      const evalRes = await evaluateCouponForPlan({
+        code: body.couponCode,
+        planCode: plan.code,
+        billingCycle: body.billingCycle,
+        basePriceInr,
+      });
+      const usageFilter: Record<string, any> = {
+        _id: evalRes.coupon._id,
+        isActive: true,
+      };
+      if (evalRes.coupon.maxUses > 0) {
+        usageFilter.usedCount = { $lt: evalRes.coupon.maxUses };
+      }
+      const incremented = await Coupon.findOneAndUpdate(usageFilter, { $inc: { usedCount: 1 } }, { new: true });
+      if (!incremented) {
+        throw new AppError('This coupon has reached its maximum usage limit', 409);
+      }
+      finalPriceInr = evalRes.finalPriceInr;
+      discountAmount = evalRes.discountAmount;
+      redeemedCouponCode = incremented.code;
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now);
+    if (body.billingCycle === 'YEARLY') {
+      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+    } else {
+      expiresAt.setMonth(expiresAt.getMonth() + 1);
+    }
+
+    const existingHistory = company.subscription?.paymentHistory || [];
+    const paymentEntry = {
+      paidAt: now,
+      amountInr: finalPriceInr,
+      billingCycle: body.billingCycle,
+      planCode: plan.code,
+      planName: plan.name,
+      paymentMode: finalPriceInr === 0 ? 'COUPON' : body.paymentMode || 'UPI',
+      referenceNo: redeemedCouponCode || body.referenceNo || '',
+      notes: redeemedCouponCode
+        ? `Self-service upgrade (${redeemedCouponCode}: -₹${discountAmount}, Payable ₹${finalPriceInr})`
+        : 'Self-service plan upgrade',
+    };
+
+    company.subscription = {
+      planCode: plan.code,
+      planName: plan.name,
+      billingCycle: body.billingCycle,
+      status: 'ACTIVE',
+      priceInr: finalPriceInr,
+      startedAt: now,
+      expiresAt,
+      autoRenew: true,
+      notes: paymentEntry.notes,
+      lastPaymentAt: now,
+      paymentHistory: [...existingHistory, paymentEntry],
+    };
+    company.isActive = true;
+    await company.save();
+
+    await logAudit({
+      req,
+      companyId: company._id as any,
+      action: 'UPGRADE_SUBSCRIPTION',
+      module: 'companies',
+      recordId: String(company._id),
+      updatedValues: {
+        planCode: plan.code,
+        billingCycle: body.billingCycle,
+        couponCode: redeemedCouponCode || undefined,
+        finalPriceInr,
+      },
+    });
+
+    res.json({
+      success: true,
+      data: company,
+      appliedCoupon: redeemedCouponCode
+        ? { code: redeemedCouponCode, basePriceInr, discountAmount, finalPriceInr, isFree: finalPriceInr === 0 }
+        : null,
+    });
   }),
 );
 

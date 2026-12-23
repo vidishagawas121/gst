@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Crown, Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Sparkles, Tag, Upload, UserCheck } from 'lucide-react';
+import { Building2, Check, Crown, Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Sparkles, Tag, Upload, UserCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatDateIN, formatINR } from '../lib/format';
@@ -795,7 +795,13 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
 
 // ================= MY PROFILE (USERNAME, PERSONAL DETAILS & PASSWORD) =================
 export const ProfilePage: React.FC = () => {
-  const { user, activeCompany, updateCurrentUser, refreshSession } = useAuth();
+  const qc = useQueryClient();
+  const { user, activeCompany, updateCurrentUser, updateCompanyDetails, refreshSession, hasPermission } = useAuth();
+  const canEditCompany = hasPermission('settings', 'edit');
+  const [companyName, setCompanyName] = useState(activeCompany?.name || '');
+  const [companyMsg, setCompanyMsg] = useState('');
+  const [companyErr, setCompanyErr] = useState('');
+
   const [profileForm, setProfileForm] = useState({
     username: user?.username || '',
     fullName: user?.fullName || '',
@@ -813,6 +819,33 @@ export const ProfilePage: React.FC = () => {
   const [showPw, setShowPw] = useState({ current: false, next: false, confirm: false });
   const [pwMsg, setPwMsg] = useState('');
   const [pwErr, setPwErr] = useState('');
+
+  useEffect(() => {
+    if (activeCompany) {
+      setCompanyName(activeCompany.name || '');
+    }
+  }, [activeCompany]);
+
+  const companyNameMut = useMutation({
+    mutationFn: async () => {
+      setCompanyMsg('');
+      setCompanyErr('');
+      const cleaned = companyName.trim();
+      if (!activeCompany?._id) throw new Error('No active company selected.');
+      if (cleaned.length < 2) throw new Error('Company name must be at least 2 characters.');
+      return api.put(`/companies/${activeCompany._id}`, { name: cleaned });
+    },
+    onSuccess: async (res) => {
+      if (activeCompany?._id) {
+        updateCompanyDetails(activeCompany._id, res.data?.data || { name: companyName.trim() });
+      }
+      await refreshSession();
+      qc.invalidateQueries({ queryKey: ['companies'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      setCompanyMsg('Company name updated successfully.');
+    },
+    onError: (err: any) => setCompanyErr(err?.response?.data?.message || err?.message || 'Failed to update company name'),
+  });
 
   useEffect(() => {
     if (user) {
@@ -1077,6 +1110,50 @@ export const ProfilePage: React.FC = () => {
           </form>
         </Card>
       </div>
+
+      {canEditCompany && activeCompany && (
+        <Card className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#0284c7]" />
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Change Company / Business Name</h3>
+                <p className="text-[11px] text-slate-500">Updates your company name across the sidebar, header, and invoices</p>
+              </div>
+            </div>
+            <Link to="/settings/company" className="text-xs font-semibold text-[#0284c7] hover:underline">
+              Full Company Profile (GSTIN, Address, Bank) →
+            </Link>
+          </div>
+          {companyMsg && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{companyMsg}</div>
+          )}
+          {companyErr && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{companyErr}</div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              companyNameMut.mutate();
+            }}
+            className="flex flex-col sm:flex-row sm:items-end gap-3"
+          >
+            <div className="flex-1">
+              <InputField
+                label="Company / Business Name *"
+                required
+                minLength={2}
+                placeholder="Enter your company name"
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+              />
+            </div>
+            <Button type="submit" disabled={companyNameMut.isPending}>
+              {companyNameMut.isPending ? 'Saving...' : 'Save Company Name'}
+            </Button>
+          </form>
+        </Card>
+      )}
     </div>
   );
 };

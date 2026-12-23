@@ -135,7 +135,6 @@ const NAV_GROUPS: NavGroup[] = [
         matchPaths: ['/settings/company', '/settings/invoice', '/settings/gst', '/settings/print', '/settings/notifications'],
       },
       { label: 'Upgrade Plan', to: '/settings/subscription' },
-      { label: 'My Profile', to: '/profile' },
       { label: 'Users & Roles', to: '/settings/users', matchPaths: ['/settings/users', '/settings/roles'] },
       {
         label: 'Backup & Import/Export',

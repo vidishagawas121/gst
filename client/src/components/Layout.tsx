@@ -7,7 +7,6 @@ import {
   Package,
   FileText,
   ShoppingCart,
-  Warehouse,
   BookOpen,
   ReceiptIndianRupee,
   Settings,
@@ -79,16 +78,6 @@ const NAV_GROUPS: NavGroup[] = [
         matchPaths: ['/masters/brands', '/masters/types', '/masters/sizes', '/masters/units'],
       },
       { label: 'Companies', to: '/masters/companies' },
-    ],
-  },
-  {
-    label: 'INVENTORY',
-    icon: <Warehouse className="w-4 h-4 text-cyan-300" />,
-    items: [
-      { label: 'Stock Overview', to: '/inventory', matchPaths: ['/inventory', '/inventory/alerts'] },
-      { label: 'Stock Ledger', to: '/inventory/ledger', matchPaths: ['/inventory/ledger', '/inventory/movements'] },
-      { label: 'Godowns & Racks', to: '/inventory/godowns', matchPaths: ['/inventory/godowns', '/inventory/racks'] },
-      { label: 'Stock Adjustment', to: '/inventory/adjustments' },
     ],
   },
   {
@@ -309,7 +298,6 @@ export const Layout: React.FC = () => {
     SALES: true,
     PURCHASES: false,
     MASTERS: false,
-    INVENTORY: false,
     ACCOUNTS: false,
     'GST & REPORTS': false,
     SETTINGS: false,
@@ -1029,7 +1017,7 @@ export const Layout: React.FC = () => {
           <Link
             to="/masters/products"
             className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition ${
-              location.pathname.startsWith('/masters/products') || location.pathname.startsWith('/inventory')
+              location.pathname.startsWith('/masters/products')
                 ? 'text-[#0f2942] font-bold'
                 : 'text-slate-500'
             }`}

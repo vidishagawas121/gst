@@ -407,7 +407,7 @@ export const DashboardPage: React.FC = () => {
             <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-amber-600" /> Low Stock Products
             </h3>
-            <Link to="/inventory/alerts" className="text-xs text-[#0f2942] hover:underline">
+            <Link to="/masters/products" className="text-xs text-[#0f2942] hover:underline">
               View all
             </Link>
           </div>

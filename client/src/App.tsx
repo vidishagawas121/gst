@@ -20,10 +20,6 @@ const SalesReturnsPage = lazy(() => import('./pages/SalesDocsPage').then((m) => 
 const PurchaseFormPage = lazy(() => import('./pages/PurchasesPage').then((m) => ({ default: m.PurchaseFormPage })));
 const PurchaseRegisterPage = lazy(() => import('./pages/PurchasesPage').then((m) => ({ default: m.PurchaseRegisterPage })));
 const PurchaseReturnsPage = lazy(() => import('./pages/PurchasesPage').then((m) => ({ default: m.PurchaseReturnsPage })));
-const InventoryOverviewPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.InventoryOverviewPage })));
-const StockAdjustmentPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.StockAdjustmentPage })));
-const StockLedgerPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.StockLedgerPage })));
-const WarehousesPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.WarehousesPage })));
 const ExpensesPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.ExpensesPage })));
 const FinancialStatementsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.FinancialStatementsPage })));
 const OutstandingBillsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.OutstandingBillsPage })));
@@ -117,15 +113,6 @@ export function App() {
               <Route path="purchases" element={<PurchaseRegisterPage />} />
               <Route path="purchases/new" element={<PurchaseFormPage />} />
               <Route path="purchases/returns" element={<PurchaseReturnsPage />} />
-
-              {/* Inventory */}
-              <Route path="inventory" element={<InventoryOverviewPage />} />
-              <Route path="inventory/ledger" element={<StockLedgerPage title="Stock Ledger" />} />
-              <Route path="inventory/movements" element={<StockLedgerPage title="Stock Movements" />} />
-              <Route path="inventory/godowns" element={<WarehousesPage focusType="GODOWN" />} />
-              <Route path="inventory/racks" element={<WarehousesPage focusType="RACK" />} />
-              <Route path="inventory/alerts" element={<InventoryOverviewPage alertsOnly />} />
-              <Route path="inventory/adjustments" element={<StockAdjustmentPage />} />
 
               {/* Accounts */}
               <Route path="accounts/customer-ledger" element={<PartyLedgerPage kind="customer" />} />

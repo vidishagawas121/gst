@@ -313,6 +313,67 @@ router.get(
   }),
 );
 
+router.put(
+  '/me',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      username: z
+        .string()
+        .trim()
+        .min(3, 'Username must be at least 3 characters')
+        .max(40, 'Username must be 40 characters or fewer')
+        .regex(/^[a-zA-Z0-9._-]+$/, 'Username can only use letters, numbers, dots, underscores, or hyphens')
+        .optional(),
+      fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').optional(),
+      email: z.string().trim().optional(),
+      phone: z.string().trim().optional(),
+    });
+    const body = schema.parse(req.body);
+    const user = await User.findById(req.user!.userId);
+    if (!user) throw new AppError('User not found', 404);
+
+    if (body.username !== undefined) {
+      const normalized = body.username.toLowerCase().trim();
+      if (normalized !== user.username) {
+        const conflict = await User.findOne({ username: normalized, _id: { $ne: user._id } }).lean();
+        if (conflict) {
+          throw new AppError('Username is already taken. Please choose another.', 409);
+        }
+        user.username = normalized;
+      }
+    }
+    if (body.fullName !== undefined) user.fullName = body.fullName;
+    if (body.email !== undefined) user.email = body.email;
+    if (body.phone !== undefined) user.phone = body.phone;
+
+    await user.save();
+
+    await logAudit({
+      req,
+      userId: user._id,
+      username: user.username,
+      action: 'UPDATE_PROFILE',
+      module: 'auth',
+      recordId: String(user._id),
+    });
+
+    res.json({
+      success: true,
+      message: 'Profile updated successfully',
+      user: {
+        id: user._id,
+        username: user.username,
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        mustChangePassword: user.mustChangePassword,
+        role: { name: req.user!.roleName, permissions: req.user!.permissions },
+      },
+    });
+  }),
+);
+
 router.post(
   '/change-password',
   authenticate,
@@ -434,6 +495,13 @@ router.put(
   requirePermission('settings', 'edit'),
   asyncHandler(async (req, res) => {
     const schema = z.object({
+      username: z
+        .string()
+        .trim()
+        .min(3)
+        .max(40)
+        .regex(/^[a-zA-Z0-9._-]+$/)
+        .optional(),
       fullName: z.string().optional(),
       email: z.string().optional(),
       phone: z.string().optional(),
@@ -453,6 +521,14 @@ router.put(
         if (targetRole?.name === 'Super Admin') {
           throw new AppError('Only Super Admin can assign Super Admin role', 403);
         }
+      }
+    }
+    if (body.username !== undefined) {
+      const normalized = body.username.toLowerCase().trim();
+      if (normalized !== user.username) {
+        const conflict = await User.findOne({ username: normalized, _id: { $ne: user._id } }).lean();
+        if (conflict) throw new AppError('Username is already taken', 409);
+        user.username = normalized;
       }
     }
     if (body.fullName !== undefined) user.fullName = body.fullName;

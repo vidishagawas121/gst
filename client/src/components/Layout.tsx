@@ -25,6 +25,7 @@ import {
   X,
   Crown,
   Pencil,
+  UserCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -133,6 +134,7 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/settings/company',
         matchPaths: ['/settings/company', '/settings/invoice', '/settings/gst', '/settings/print', '/settings/notifications'],
       },
+      { label: 'My Profile', to: '/profile' },
       { label: 'Users & Roles', to: '/settings/users', matchPaths: ['/settings/users', '/settings/roles'] },
       {
         label: 'Backup & Import/Export',
@@ -637,14 +639,25 @@ export const Layout: React.FC = () => {
                 <Smartphone className="w-3.5 h-3.5" /> Install App on Phone
               </button>
             )}
-            <div className="text-[11px] text-slate-300 flex items-center justify-between">
-              <span className="truncate">
-                {user?.fullName === 'System Administrator' ? activeCompany?.name || 'Business Owner' : user?.fullName}
+            <Link
+              to="/profile"
+              onClick={() => setMobileOpen(false)}
+              title="Open My Profile (Change Username & Password)"
+              className="w-full px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] text-slate-200 flex items-center justify-between gap-2 transition"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <UserCircle className="w-4 h-4 text-sky-300 shrink-0" />
+                <span className="truncate">
+                  <span className="block font-medium text-white truncate">
+                    {user?.fullName === 'System Administrator' ? activeCompany?.name || 'Business Owner' : user?.fullName}
+                  </span>
+                  <span className="block text-[10px] text-sky-200/70 truncate">@{user?.username} · My Profile</span>
+                </span>
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">
+              <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] shrink-0">
                 {isSuperAdmin ? 'Fourise SaaS' : user?.role?.name === 'Company Admin' ? 'Admin' : user?.role?.name}
               </span>
-            </div>
+            </Link>
           </div>
         )}
       </aside>

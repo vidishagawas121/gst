@@ -40,6 +40,7 @@ const BackupsPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) 
 const DataImportExportPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.DataImportExportPage })));
 const SettingsPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.SettingsPage })));
 const UsersRolesPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.UsersRolesPage })));
+const ProfilePage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.ProfilePage })));
 
 const PageLoader = () => (
   <div className="min-h-[40vh] flex items-center justify-center text-sm text-slate-500">Loading...</div>
@@ -176,6 +177,7 @@ export function App() {
               <Route path="settings/print" element={<SettingsPage section="print" />} />
               <Route path="settings/notifications" element={<SettingsPage section="notifications" />} />
               <Route path="settings/activities" element={<AuditLogsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

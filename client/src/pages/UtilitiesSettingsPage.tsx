@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, RotateCcw, Shield, Upload } from 'lucide-react';
+import { Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Upload, UserCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatDateIN } from '../lib/format';
@@ -678,6 +678,290 @@ export const SettingsPage: React.FC<{ section: 'company' | 'invoice' | 'gst' | '
           {saveMut.isPending ? 'Saving...' : 'Save Settings'}
         </Button>
       </Card>
+    </div>
+  );
+};
+
+// ================= MY PROFILE (USERNAME, PERSONAL DETAILS & PASSWORD) =================
+export const ProfilePage: React.FC = () => {
+  const { user, activeCompany, updateCurrentUser, refreshSession } = useAuth();
+  const [profileForm, setProfileForm] = useState({
+    username: user?.username || '',
+    fullName: user?.fullName || '',
+    email: user?.email || '',
+    phone: user?.phone || '',
+  });
+  const [profileMsg, setProfileMsg] = useState('');
+  const [profileErr, setProfileErr] = useState('');
+
+  const [pwForm, setPwForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  });
+  const [showPw, setShowPw] = useState({ current: false, next: false, confirm: false });
+  const [pwMsg, setPwMsg] = useState('');
+  const [pwErr, setPwErr] = useState('');
+
+  useEffect(() => {
+    if (user) {
+      setProfileForm({
+        username: user.username || '',
+        fullName: user.fullName || '',
+        email: user.email || '',
+        phone: user.phone || '',
+      });
+    }
+  }, [user]);
+
+  const profileMut = useMutation({
+    mutationFn: async () => {
+      setProfileMsg('');
+      setProfileErr('');
+      const cleanUsername = profileForm.username.trim().toLowerCase();
+      if (cleanUsername.length < 3 || !/^[a-zA-Z0-9._-]+$/.test(cleanUsername)) {
+        throw new Error('Username must be at least 3 characters (letters, numbers, ., _, or - only).');
+      }
+      if (profileForm.fullName.trim().length < 2) {
+        throw new Error('Full name must be at least 2 characters.');
+      }
+      return api.put('/auth/me', {
+        username: cleanUsername,
+        fullName: profileForm.fullName.trim(),
+        email: profileForm.email.trim(),
+        phone: profileForm.phone.trim(),
+      });
+    },
+    onSuccess: async (res) => {
+      const updated = res.data?.user;
+      if (updated) {
+        updateCurrentUser({
+          username: updated.username,
+          fullName: updated.fullName,
+          email: updated.email,
+          phone: updated.phone,
+        });
+      }
+      await refreshSession();
+      setProfileMsg('Profile and username updated successfully.');
+    },
+    onError: (err: any) => setProfileErr(err?.response?.data?.message || err?.message || 'Failed to update profile'),
+  });
+
+  const passwordMut = useMutation({
+    mutationFn: async () => {
+      setPwMsg('');
+      setPwErr('');
+      if (!pwForm.currentPassword) {
+        throw new Error('Please enter your current password.');
+      }
+      if (pwForm.newPassword.length < 6) {
+        throw new Error('New password must be at least 6 characters.');
+      }
+      if (pwForm.newPassword !== pwForm.confirmPassword) {
+        throw new Error('New password and confirm password do not match.');
+      }
+      return api.post('/auth/change-password', {
+        currentPassword: pwForm.currentPassword,
+        newPassword: pwForm.newPassword,
+      });
+    },
+    onSuccess: () => {
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setPwMsg('Password changed successfully.');
+    },
+    onError: (err: any) => setPwErr(err?.response?.data?.message || err?.message || 'Failed to change password'),
+  });
+
+  const initials = (user?.fullName || user?.username || 'U')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('');
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="My Profile"
+        subtitle="Manage your login username, personal details, and password"
+      />
+
+      <Card className="p-4 sm:p-5 bg-gradient-to-r from-[#0f2942] to-[#163d61] text-white border-0">
+        <div className="flex flex-wrap items-center gap-3.5">
+          <div className="w-12 h-12 rounded-xl bg-sky-400/20 border border-sky-300/40 flex items-center justify-center text-base font-bold text-white shrink-0">
+            {initials || 'U'}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold truncate">{user?.fullName || user?.username}</h2>
+              <span className="px-2 py-0.5 rounded-full bg-white/15 text-[11px] font-medium">
+                {user?.role?.name === 'Company Admin' ? 'Admin' : user?.role?.name || 'User'}
+              </span>
+            </div>
+            <div className="text-xs text-sky-200 mt-0.5 truncate">
+              @{user?.username} {activeCompany?.name ? `· ${activeCompany.name}` : ''}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="p-5 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <UserCheck className="w-4 h-4 text-[#0284c7]" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Account &amp; Username Details</h3>
+              <p className="text-[11px] text-slate-500">Update the username you use to sign in and your contact info</p>
+            </div>
+          </div>
+          {profileMsg && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{profileMsg}</div>
+          )}
+          {profileErr && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{profileErr}</div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              profileMut.mutate();
+            }}
+            className="space-y-3"
+          >
+            <div>
+              <InputField
+                label="Username *"
+                required
+                minLength={3}
+                value={profileForm.username}
+                onChange={(e) => setProfileForm((p) => ({ ...p, username: e.target.value }))}
+                placeholder="e.g. dhanwantari_admin"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">Used to log in (letters, numbers, dots, underscores, or hyphens).</p>
+            </div>
+            <InputField
+              label="Full Name *"
+              required
+              minLength={2}
+              value={profileForm.fullName}
+              onChange={(e) => setProfileForm((p) => ({ ...p, fullName: e.target.value }))}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <InputField
+                label="Email"
+                type="email"
+                value={profileForm.email}
+                onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+                placeholder="Optional"
+              />
+              <InputField
+                label="Phone"
+                value={profileForm.phone}
+                onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))}
+                placeholder="Optional"
+              />
+            </div>
+            <Button type="submit" disabled={profileMut.isPending}>
+              {profileMut.isPending ? 'Saving...' : 'Save Profile'}
+            </Button>
+          </form>
+        </Card>
+
+        <Card className="p-5 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <KeyRound className="w-4 h-4 text-[#0284c7]" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Change Password</h3>
+              <p className="text-[11px] text-slate-500">Choose a strong password of at least 6 characters</p>
+            </div>
+          </div>
+          {pwMsg && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{pwMsg}</div>
+          )}
+          {pwErr && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{pwErr}</div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              passwordMut.mutate();
+            }}
+            className="space-y-3"
+          >
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Current Password *</label>
+              <div className="relative">
+                <input
+                  type={showPw.current ? 'text' : 'password'}
+                  required
+                  value={pwForm.currentPassword}
+                  onChange={(e) => setPwForm((p) => ({ ...p, currentPassword: e.target.value }))}
+                  placeholder="Enter current password"
+                  className="w-full px-3 py-2 pr-9 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((s) => ({ ...s, current: !s.current }))}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Toggle current password visibility"
+                >
+                  {showPw.current ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">New Password *</label>
+              <div className="relative">
+                <input
+                  type={showPw.next ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={pwForm.newPassword}
+                  onChange={(e) => setPwForm((p) => ({ ...p, newPassword: e.target.value }))}
+                  placeholder="Minimum 6 characters"
+                  className="w-full px-3 py-2 pr-9 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((s) => ({ ...s, next: !s.next }))}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Toggle new password visibility"
+                >
+                  {showPw.next ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Confirm New Password *</label>
+              <div className="relative">
+                <input
+                  type={showPw.confirm ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={pwForm.confirmPassword}
+                  onChange={(e) => setPwForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                  placeholder="Re-enter new password"
+                  className="w-full px-3 py-2 pr-9 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f2942]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((s) => ({ ...s, confirm: !s.confirm }))}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Toggle confirm password visibility"
+                >
+                  {showPw.confirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <Button type="submit" disabled={passwordMut.isPending}>
+              {passwordMut.isPending ? 'Updating...' : 'Update Password'}
+            </Button>
+          </form>
+        </Card>
+      </div>
     </div>
   );
 };

@@ -8,6 +8,7 @@ export interface UserInfo {
   username: string;
   fullName: string;
   email?: string;
+  phone?: string;
   mustChangePassword?: boolean;
   role?: {
     name: string;
@@ -99,6 +100,7 @@ interface AuthContextType {
   setActiveFy: (fyId: string) => void;
   updateCompanyLogo: (companyId: string, logoUrl: string) => void;
   updateCompanyDetails: (companyId: string, patch: Partial<CompanyInfo>) => void;
+  updateCurrentUser: (patch: Partial<UserInfo>) => void;
   updateCompanyNonGstHeader: (companyId: string, nonGstHeader: NonGstHeaderConfig) => void;
   updateCompanyUpi: (companyId: string, upiId: string, upiName: string) => void;
   refreshSession: () => Promise<void>;
@@ -308,6 +310,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const updateCurrentUser = (patch: Partial<UserInfo>) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      const token = localStorage.getItem('erp_token');
+      if (token) writeSessionCache(token, next, companies, financialYears);
+      return next;
+    });
+  };
+
   const updateCompanyNonGstHeader = (companyId: string, nonGstHeader: NonGstHeaderConfig) => {
     setCompanies((prev) => {
       const next = prev.map((c) => (c._id === companyId ? { ...c, nonGstHeader } : c));
@@ -356,6 +368,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveFy,
         updateCompanyLogo,
         updateCompanyDetails,
+        updateCurrentUser,
         updateCompanyNonGstHeader,
         updateCompanyUpi,
         refreshSession,

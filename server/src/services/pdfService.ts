@@ -1501,19 +1501,75 @@ export async function generateCombinedInvoicesPdfBuffer(
 
     doc.y = cardY + cardH + 14;
 
-    // Summary Table Columns: Sr. No | Invoice Number | Date | Customer | Type | Taxable | GST | Total Amount
-    const sumCols = [
-      { header: 'Sr. No', width: 36, align: 'center' as const },
-      { header: 'Invoice Number', width: 92, align: 'left' as const },
-      { header: 'Date', width: 72, align: 'left' as const },
-      { header: 'Party / Customer', width: 132, align: 'left' as const },
-      { header: 'Mode', width: 48, align: 'center' as const },
-      { header: 'Taxable', width: 54, align: 'right' as const },
-      { header: 'GST', width: 46, align: 'right' as const },
-      { header: 'Total Amount', width: 0, align: 'right' as const },
+    // Compute per-invoice GST slab amounts and collect all active slab rates (always include 18%)
+    const getEntrySlabTaxMap = (d: PrintableDocument): Map<number, number> => {
+      const map = new Map<number, number>();
+      if (d.billType === 'NON_GST') return map;
+      if (d.slabBreakdown && d.slabBreakdown.length > 0) {
+        d.slabBreakdown.forEach((s) => {
+          const pct = Math.round((Number(s.gstPercent) || 0) * 100) / 100;
+          if (pct > 0) {
+            const tax =
+              Number(s.taxAmount) ||
+              (Number(s.cgstAmount) || 0) + (Number(s.sgstAmount) || 0) + (Number(s.igstAmount) || 0);
+            if (tax > 0) map.set(pct, (map.get(pct) || 0) + tax);
+          }
+        });
+      }
+      if (map.size === 0 && Array.isArray(d.items)) {
+        d.items.forEach((it) => {
+          const pct = Math.round((Number(it.gstPercent) || 0) * 100) / 100;
+          if (pct > 0) {
+            const tax =
+              (Number(it.cgstAmount) || 0) + (Number(it.sgstAmount) || 0) + (Number(it.igstAmount) || 0);
+            if (tax > 0) map.set(pct, (map.get(pct) || 0) + tax);
+          }
+        });
+      }
+      return map;
+    };
+
+    const slabSet = new Set<number>([18]);
+    const entrySlabMaps = entries.map((e) => {
+      const m = getEntrySlabTaxMap(e.docData);
+      m.forEach((tax, rate) => {
+        if (tax > 0) slabSet.add(rate);
+      });
+      return m;
+    });
+    const activeSlabs = Array.from(slabSet).sort((a, b) => a - b);
+    const numSlabs = activeSlabs.length;
+    const compactCols = numSlabs >= 3;
+    const sumFontSize = numSlabs >= 4 ? 6.3 : numSlabs === 3 ? 6.8 : numSlabs === 2 ? 7.2 : 7.8;
+    const sumPadX = compactCols ? 2.5 : 3.5;
+    const sumPadY = 5;
+    const slabColW = numSlabs >= 4 ? 38 : numSlabs === 3 ? 42 : 48;
+
+    // Summary Table Columns: Sr. No | Invoice Number | Date | Party / Customer | Mode | Amount | GST X%... | Total GST | Total Amount
+    const sumCols: Array<{
+      header: string;
+      width: number;
+      align: 'left' | 'right' | 'center';
+      bold?: boolean;
+      isParty?: boolean;
+    }> = [
+      { header: 'Sr. No', width: compactCols ? 24 : 30, align: 'center' },
+      { header: 'Invoice Number', width: compactCols ? 54 : 68, align: 'left', bold: true },
+      { header: 'Date', width: compactCols ? 46 : 56, align: 'left' },
+      { header: 'Party / Customer', width: 90, align: 'left', isParty: true },
+      { header: 'Mode', width: compactCols ? 34 : 42, align: 'center' },
+      { header: 'Amount', width: compactCols ? 46 : 54, align: 'right' },
+      ...activeSlabs.map((rate) => ({
+        header: `GST ${rate}%`,
+        width: slabColW,
+        align: 'right' as const,
+      })),
+      { header: 'Total GST', width: compactCols ? 44 : 50, align: 'right' },
+      { header: 'Total Amount', width: compactCols ? 50 : 58, align: 'right', bold: true },
     ];
-    const usedFixed = sumCols.slice(0, 7).reduce((s, c) => s + c.width, 0);
-    sumCols[7].width = Math.max(60, pageW - usedFixed);
+    const partyIdx = sumCols.findIndex((c) => c.isParty);
+    const usedWithoutParty = sumCols.reduce((s, c, i) => (i === partyIdx ? s : s + c.width), 0);
+    sumCols[partyIdx].width = Math.max(60, pageW - usedWithoutParty);
 
     const drawSumGrid = (y: number, h: number, strokeCol: string) => {
       doc.rect(left, y, pageW, h).strokeColor(strokeCol).lineWidth(0.6).stroke();
@@ -1524,7 +1580,12 @@ export async function generateCombinedInvoicesPdfBuffer(
       }
     };
 
-    const sumHdrH = 22;
+    doc.font('Helvetica-Bold').fontSize(sumFontSize);
+    const hdrTextHeights = sumCols.map((c) =>
+      doc.heightOfString(c.header, { width: Math.max(10, c.width - sumPadX * 2) }),
+    );
+    const sumHdrH = Math.max(22, Math.ceil(Math.max(...hdrTextHeights)) + 10);
+
     const drawSumHeader = () => {
       const y = doc.y;
       doc.rect(left, y, pageW, sumHdrH).fill(palette.primary);
@@ -1532,10 +1593,14 @@ export async function generateCombinedInvoicesPdfBuffer(
       drawSumGrid(y, sumHdrH, '#ffffff');
       doc.strokeOpacity(1);
       doc.rect(left, y, pageW, sumHdrH).strokeColor(palette.primary).lineWidth(0.7).stroke();
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+      doc.font('Helvetica-Bold').fontSize(sumFontSize).fillColor('#ffffff');
       let sx = left;
-      sumCols.forEach((c) => {
-        doc.text(c.header, sx + 4, y + 6.5, { width: c.width - 8, align: c.align });
+      sumCols.forEach((c, ci) => {
+        const textTop = y + (sumHdrH - hdrTextHeights[ci]) / 2;
+        doc.text(c.header, sx + sumPadX, textTop, {
+          width: Math.max(10, c.width - sumPadX * 2),
+          align: c.align,
+        });
         sx += c.width;
       });
       doc.y = y + sumHdrH;
@@ -1543,7 +1608,8 @@ export async function generateCombinedInvoicesPdfBuffer(
 
     drawSumHeader();
 
-    let totalTaxableSum = 0;
+    let totalAmountSum = 0;
+    const slabTotals = new Map<number, number>(activeSlabs.map((r) => [r, 0]));
     let totalGstSum = 0;
     let grandTotalSum = 0;
     let totalPaidSum = 0;
@@ -1551,12 +1617,19 @@ export async function generateCombinedInvoicesPdfBuffer(
 
     entries.forEach((entry, idx) => {
       const d = entry.docData;
+      const slabMap = entrySlabMaps[idx];
       const gstAmt = (Number(d.cgstTotal) || 0) + (Number(d.sgstTotal) || 0) + (Number(d.igstTotal) || 0);
-      totalTaxableSum += Number(d.taxableTotal) || 0;
+      totalAmountSum += Number(d.taxableTotal) || 0;
       totalGstSum += gstAmt;
       grandTotalSum += Number(d.grandTotal) || 0;
       totalPaidSum += Number(d.paidAmount) || 0;
       totalBalanceSum += Number(d.balanceAmount) || 0;
+
+      const slabColsVals = activeSlabs.map((rate) => {
+        const val = slabMap.get(rate) || 0;
+        slabTotals.set(rate, (slabTotals.get(rate) || 0) + val);
+        return val > 0 ? val.toFixed(2) : '0.00';
+      });
 
       const vals = [
         String(idx + 1),
@@ -1565,16 +1638,18 @@ export async function generateCombinedInvoicesPdfBuffer(
         d.partyName || '-',
         d.paymentMode || '-',
         (Number(d.taxableTotal) || 0).toFixed(2),
+        ...slabColsVals,
         gstAmt.toFixed(2),
         (Number(d.grandTotal) || 0).toFixed(2),
       ];
 
-      doc.font('Helvetica').fontSize(8);
-      const maxH = Math.max(
-        10,
-        ...sumCols.map((c, ci) => doc.heightOfString(vals[ci], { width: c.width - 8 })),
-      );
-      const rowH = Math.ceil(maxH) + 10;
+      let maxH = sumFontSize + 2;
+      sumCols.forEach((c, ci) => {
+        doc.font(c.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(sumFontSize);
+        const h = doc.heightOfString(vals[ci], { width: Math.max(10, c.width - sumPadX * 2) });
+        if (h > maxH) maxH = h;
+      });
+      const rowH = Math.ceil(maxH) + sumPadY * 2;
 
       if (doc.y + rowH > doc.page.height - margin - 20) {
         doc.addPage({ size: 'A4', margin });
@@ -1589,10 +1664,13 @@ export async function generateCombinedInvoicesPdfBuffer(
       let sx = left;
       sumCols.forEach((c, ci) => {
         doc
-          .font(ci === 1 || ci === 7 ? 'Helvetica-Bold' : 'Helvetica')
-          .fontSize(8)
+          .font(c.bold ? 'Helvetica-Bold' : 'Helvetica')
+          .fontSize(sumFontSize)
           .fillColor('#0f172a')
-          .text(vals[ci], sx + 4, ry + 5, { width: c.width - 8, align: c.align });
+          .text(vals[ci], sx + sumPadX, ry + sumPadY, {
+            width: Math.max(10, c.width - sumPadX * 2),
+            align: c.align,
+          });
         sx += c.width;
       });
       drawSumGrid(ry, rowH, '#cbd5e1');
@@ -1600,7 +1678,26 @@ export async function generateCombinedInvoicesPdfBuffer(
     });
 
     // Total Footer Row inside Summary Table
-    const totRowH = 22;
+    const totVals = [
+      '',
+      `TOTAL (${entries.length} Bills)`,
+      '',
+      '',
+      '',
+      totalAmountSum.toFixed(2),
+      ...activeSlabs.map((rate) => (slabTotals.get(rate) || 0).toFixed(2)),
+      totalGstSum.toFixed(2),
+      grandTotalSum.toFixed(2),
+    ];
+    doc.font('Helvetica-Bold').fontSize(sumFontSize);
+    const maxTotH = Math.max(
+      sumFontSize + 2,
+      ...sumCols.map((c, ci) =>
+        totVals[ci] ? doc.heightOfString(totVals[ci], { width: Math.max(10, c.width - sumPadX * 2) }) : 0,
+      ),
+    );
+    const totRowH = Math.max(22, Math.ceil(maxTotH) + sumPadY * 2);
+
     if (doc.y + totRowH + 115 > doc.page.height - margin) {
       doc.addPage({ size: 'A4', margin });
       doc.y = margin;
@@ -1608,24 +1705,17 @@ export async function generateCombinedInvoicesPdfBuffer(
     const ty = doc.y;
     doc.rect(left, ty, pageW, totRowH).fill(palette.tint);
     drawSumGrid(ty, totRowH, palette.border);
-    const totVals = [
-      '',
-      `TOTAL (${entries.length} Bills)`,
-      '',
-      '',
-      '',
-      totalTaxableSum.toFixed(2),
-      totalGstSum.toFixed(2),
-      grandTotalSum.toFixed(2),
-    ];
     let tx = left;
     sumCols.forEach((c, ci) => {
       if (totVals[ci]) {
         doc
           .font('Helvetica-Bold')
-          .fontSize(8.5)
+          .fontSize(sumFontSize)
           .fillColor(palette.primary)
-          .text(totVals[ci], tx + 4, ty + 6.5, { width: c.width - 8, align: c.align });
+          .text(totVals[ci], tx + sumPadX, ty + sumPadY, {
+            width: Math.max(10, c.width - sumPadX * 2),
+            align: c.align,
+          });
       }
       tx += c.width;
     });
@@ -1658,7 +1748,7 @@ export async function generateCombinedInvoicesPdfBuffer(
       doc.text(val, cardX + 10 + lw, cy, { width: vw, align: 'right' });
       cy += 15;
     };
-    addSumLine('Total Taxable Value:', fmtCurr(totalTaxableSum));
+    addSumLine('Total Amount (Excl. GST):', fmtCurr(totalAmountSum));
     addSumLine('Total GST:', fmtCurr(totalGstSum));
     doc.moveTo(cardX + 10, cy - 2).lineTo(cardX + sumBoxW - 10, cy - 2).strokeColor(palette.border).lineWidth(0.75).stroke();
     cy += 3;

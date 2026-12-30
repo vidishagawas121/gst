@@ -36,9 +36,9 @@ openssl rand -hex 32
 
 Edit `server/.env` and set your real production values:
 - `NODE_ENV=production`
-- `PORT=5000`
+- `PORT=5121`
 - `HOST=0.0.0.0`
-- `PUBLIC_URL=https://easyinvoice.gradezy.in` (or `http://YOUR_VPS_IP:5000` if testing without domain)
+- `PUBLIC_URL=https://easyinvoice.gradezy.in` (or `http://YOUR_VPS_IP:5121` if testing without domain)
 - `CLIENT_URL=https://easyinvoice.gradezy.in`
 - `CORS_ORIGIN=https://easyinvoice.gradezy.in`
 - `MONGODB_URI=mongodb+srv://<db_username>:<db_password>@<cluster-host>.mongodb.net/gst_ply_erp?retryWrites=true&w=majority&appName=EasyInvoice` (in MongoDB Atlas → Network Access, whitelist your VPS IP; URL-encode special chars in password)
@@ -68,7 +68,7 @@ pm2 startup
 ```
 Run the startup command printed by `pm2 startup`, then verify health:
 ```bash
-curl http://127.0.0.1:5000/api/health
+curl http://127.0.0.1:5121/api/health
 ```
 
 ## 6. Configure Nginx Reverse Proxy & SSL (Optional but Recommended)

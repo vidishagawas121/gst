@@ -838,7 +838,7 @@ export async function generateDocumentPdfBuffer(
     };
 
     const baseCols: ColDef[] = [
-      { header: '#', width: isSmall ? 16 : 22, align: 'left', val: (_it, idx) => String(idx + 1) },
+      { header: 'Sr. No', width: isSmall ? 26 : 34, align: 'center', val: (_it, idx) => String(idx + 1) },
       { header: 'Description', width: 140, align: 'left', bold: true, val: (it) => formatItemDescription(it) },
     ];
     if (showHsn) {

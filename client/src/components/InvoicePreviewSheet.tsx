@@ -877,7 +877,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
           <table className={`w-full text-xs border-collapse min-w-[540px] ${isMinimal ? 'border-b border-slate-200' : 'border border-slate-200'}`}>
             <thead style={tableHeaderStyle}>
               <tr>
-                <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-left`}>#</th>
+                <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-center whitespace-nowrap`}>Sr. No</th>
                 <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-left`}>Description</th>
                 {printCfg.showHsn && (
                   <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-left`}>HSN</th>
@@ -903,7 +903,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   key={idx}
                   style={isCompact && idx % 2 === 1 ? { backgroundColor: palette.soft } : undefined}
                 >
-                  <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'}`}>
+                  <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-center`}>
                     {idx + 1}
                   </td>
                   <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} font-medium`}>

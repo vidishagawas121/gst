@@ -499,15 +499,16 @@ export async function generateDocumentPdfBuffer(
     }
     if (showSize) {
       baseCols.push({
-        header: 'Size/SqM',
-        width: isSmall ? 64 : 88,
+        header: 'Sqft/Mtr',
+        width: isSmall ? 56 : 84,
         align: 'right',
-        val: (it) => (it.sqMtr > 0 ? `${it.sizeA}x${it.sizeB} (${it.sqMtr})` : it.unit || 'nos'),
+        val: (it) => (it.sqMtr > 0 ? `${it.sizeA}x${it.sizeB} (${it.sqMtr})` : '-'),
       });
     }
     baseCols.push(
-      { header: 'Qty', width: isSmall ? 28 : 38, align: 'right', val: (it) => String(it.quantity) },
-      { header: 'Rate', width: isSmall ? 44 : 54, align: 'right', val: (it) => it.rate.toFixed(2) },
+      { header: 'Unit', width: isSmall ? 32 : 42, align: 'left', val: (it) => it.unit || '-' },
+      { header: 'Qty', width: isSmall ? 26 : 38, align: 'right', val: (it) => String(it.quantity) },
+      { header: 'Rate', width: isSmall ? 40 : 54, align: 'right', val: (it) => it.rate.toFixed(2) },
     );
     if (showGst) {
       baseCols.push({ header: 'GST%', width: isSmall ? 26 : 36, align: 'right', val: (it) => `${it.gstPercent}%` });

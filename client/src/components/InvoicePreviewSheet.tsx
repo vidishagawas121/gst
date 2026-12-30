@@ -834,10 +834,10 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
               </div>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
                 <span>
-                  Qty: <strong>{it.quantity}</strong> × ₹{Number(it.rate || 0).toFixed(2)}
+                  Qty: <strong>{it.quantity}</strong> {it.unit ? `(${it.unit})` : ''} × ₹{Number(it.rate || 0).toFixed(2)}
                 </span>
                 {printCfg.showSize && (
-                  <span>{it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : it.unit}</span>
+                  <span>Sqft/Mtr: {it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : '-'}</span>
                 )}
               </div>
               {(printCfg.showHsn || printCfg.showGst) && (
@@ -870,8 +870,9 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-left`}>HSN</th>
                 )}
                 {printCfg.showSize && (
-                  <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Size / Sq.Mtr</th>
+                  <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Sqft/Mtr</th>
                 )}
+                <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-center`}>Unit</th>
                 <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Qty</th>
                 <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Rate</th>
                 {printCfg.showGst && (
@@ -901,10 +902,13 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                     </td>
                   )}
                   {printCfg.showSize && (
-                    <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>
-                      {it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : it.unit}
+                    <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-right whitespace-nowrap`}>
+                      {it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : '-'}
                     </td>
                   )}
+                  <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-center whitespace-nowrap`}>
+                    {it.unit || '-'}
+                  </td>
                   <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>
                     {it.quantity}
                   </td>

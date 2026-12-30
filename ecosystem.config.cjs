@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: 'gst-erp',
+      name: 'easyinvoice',
       cwd: './server',
       script: './dist/index.js',
       instances: 1,

@@ -17,9 +17,9 @@ sudo npm install -g pm2
 ## 2. Clone & Install Dependencies
 ```bash
 cd /var/www
-sudo git clone https://github.com/vidishagawas121/gst.git gst-erp
-sudo chown -R $USER:$USER /var/www/gst-erp
-cd /var/www/gst-erp
+sudo git clone https://github.com/vidishagawas121/gst.git easyinvoice
+sudo chown -R $USER:$USER /var/www/easyinvoice
+cd /var/www/easyinvoice
 npm ci
 ```
 
@@ -38,9 +38,9 @@ Edit `server/.env` and set your real production values:
 - `NODE_ENV=production`
 - `PORT=5000`
 - `HOST=0.0.0.0`
-- `PUBLIC_URL=https://erp.yourdomain.com` (or `http://YOUR_VPS_IP:5000` if testing without domain)
-- `CLIENT_URL=https://erp.yourdomain.com`
-- `CORS_ORIGIN=https://erp.yourdomain.com`
+- `PUBLIC_URL=https://easyinvoice.gradezy.in` (or `http://YOUR_VPS_IP:5000` if testing without domain)
+- `CLIENT_URL=https://easyinvoice.gradezy.in`
+- `CORS_ORIGIN=https://easyinvoice.gradezy.in`
 - `MONGODB_URI=mongodb+srv://...` (or local `mongodb://127.0.0.1:27017/gst_ply_erp`)
 - `JWT_SECRET=<64-char hex output from openssl>`
 - `SEED_ADMIN_PASSWORD=<strong password>`
@@ -73,13 +73,14 @@ curl http://127.0.0.1:5000/api/health
 
 ## 6. Configure Nginx Reverse Proxy & SSL (Optional but Recommended)
 ```bash
-sudo cp deploy/nginx.conf.example /etc/nginx/sites-available/gst-erp
-sudo nano /etc/nginx/sites-available/gst-erp   # replace server_name with your domain or VPS IP
-sudo ln -s /etc/nginx/sites-available/gst-erp /etc/nginx/sites-enabled/
+sudo cp deploy/nginx.conf.example /etc/nginx/sites-available/easyinvoice
+sudo nano /etc/nginx/sites-available/easyinvoice   # verify server_name easyinvoice.gradezy.in;
+sudo ln -sf /etc/nginx/sites-available/easyinvoice /etc/nginx/sites-enabled/easyinvoice
+sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 ```
 For HTTPS with Let's Encrypt:
 ```bash
 sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d yourdomain.com -d www.yourdomain.com
+sudo certbot --nginx -d easyinvoice.gradezy.in
 ```

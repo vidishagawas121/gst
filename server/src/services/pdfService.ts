@@ -932,7 +932,13 @@ export async function generateDocumentPdfBuffer(
       if (!isMinimal) {
         doc.rect(left, y, pageW, hdrH).fill(headerBg);
       }
-      drawGridCells(y, hdrH, darkHdr ? '#ffffff33' : gridBorderColor, true);
+      if (darkHdr && !isMinimal) {
+        doc.strokeOpacity(0.3);
+        drawGridCells(y, hdrH, '#ffffff', true);
+        doc.strokeOpacity(1);
+      } else {
+        drawGridCells(y, hdrH, gridBorderColor, true);
+      }
       if (!isMinimal) {
         doc.rect(left, y, pageW, hdrH).strokeColor(darkHdr ? palette.primary : gridBorderColor).lineWidth(0.7).stroke();
       }
@@ -1101,9 +1107,9 @@ export async function generateDocumentPdfBuffer(
     const splitParts =
       docData.paymentSplits && docData.paymentSplits.length > 0
         ? docData.paymentSplits
-            .filter((s) => Number(s.amount) > 0)
-            .map((s) => `${s.mode}: ${fmtCurr(Number(s.amount))}${s.referenceNo ? ` (${s.referenceNo})` : ''}`)
-            .join(' · ')
+          .filter((s) => Number(s.amount) > 0)
+          .map((s) => `${s.mode}: ${fmtCurr(Number(s.amount))}${s.referenceNo ? ` (${s.referenceNo})` : ''}`)
+          .join(' · ')
         : '';
     if (splitParts) {
       leftMetaH += doc.heightOfString(`Payment Split: ${splitParts}`, { width: wordsColW }) + 6;

@@ -41,7 +41,7 @@ Edit `server/.env` and set your real production values:
 - `PUBLIC_URL=https://easyinvoice.gradezy.in` (or `http://YOUR_VPS_IP:5000` if testing without domain)
 - `CLIENT_URL=https://easyinvoice.gradezy.in`
 - `CORS_ORIGIN=https://easyinvoice.gradezy.in`
-- `MONGODB_URI=mongodb+srv://...` (or local `mongodb://127.0.0.1:27017/gst_ply_erp`)
+- `MONGODB_URI=mongodb+srv://<db_username>:<db_password>@<cluster-host>.mongodb.net/gst_ply_erp?retryWrites=true&w=majority&appName=EasyInvoice` (in MongoDB Atlas → Network Access, whitelist your VPS IP; URL-encode special chars in password)
 - `JWT_SECRET=<64-char hex output from openssl>`
 - `SEED_ADMIN_PASSWORD=<strong password>`
 - `FOURISE_ADMIN_PASSWORD=<strong superadmin password>`

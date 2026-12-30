@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Check, Crown, Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Sparkles, Tag, Upload, UserCheck } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatDateIN, formatINR } from '../lib/format';
 import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } from '../components/UI';
@@ -30,7 +30,7 @@ export const DataImportExportPage: React.FC<{ mode: 'import' | 'export' }> = ({ 
     const token = localStorage.getItem('erp_token');
     const comp = localStorage.getItem('erp_company_id');
     const fy = localStorage.getItem('erp_fy_id');
-    window.open(`/api/reports/${type}?format=${format}&token=${token}&x-company-id=${comp}&x-fy-id=${fy}`, '_blank');
+    window.open(apiUrl(`/reports/${type}?format=${format}&token=${token}&x-company-id=${comp}&x-fy-id=${fy}`), '_blank');
   };
 
   if (mode === 'export') {
@@ -196,7 +196,7 @@ export const BackupsPage: React.FC<{ restoreFocus?: boolean }> = ({ restoreFocus
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => window.open(`/api/utilities/backups/${b._id}/download?token=${localStorage.getItem('erp_token')}`, '_blank')}
+                        onClick={() => window.open(apiUrl(`/utilities/backups/${b._id}/download?token=${localStorage.getItem('erp_token')}`), '_blank')}
                       >
                         <Download className="w-3.5 h-3.5" /> Download
                       </Button>

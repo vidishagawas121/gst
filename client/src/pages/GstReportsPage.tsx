@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, apiUrl } from '../lib/api';
 import { formatDateIN, formatINR } from '../lib/format';
 import { Badge, Button, Card, InputField, PageHeader, PageTabs } from '../components/UI';
 
@@ -327,7 +327,7 @@ export const ReportsModulePage: React.FC<{ reportType: 'sales' | 'purchases' | '
     const token = localStorage.getItem('erp_token');
     const comp = localStorage.getItem('erp_company_id');
     const fy = localStorage.getItem('erp_fy_id');
-    window.open(`/api/reports/${apiType}?format=${format}&token=${token}&x-company-id=${comp}&x-fy-id=${fy}`, '_blank');
+    window.open(apiUrl(`/reports/${apiType}?format=${format}&token=${token}&x-company-id=${comp}&x-fy-id=${fy}`), '_blank');
   };
 
   const cols = data?.columns || [];

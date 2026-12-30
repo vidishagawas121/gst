@@ -369,6 +369,19 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
   const cgstTitle = uniformHalfPct !== null ? `CGST (${uniformHalfPct}%)` : 'CGST';
   const sgstTitle = uniformHalfPct !== null ? `SGST (${uniformHalfPct}%)` : 'SGST';
 
+  const formatItemDescription = (it: any) => {
+    const name = String(it.productName || '-').trim();
+    const a = Number(it.sizeA || 0);
+    const b = Number(it.sizeB || 0);
+    if (printCfg.showSize && a > 0 && b > 0) {
+      const normalized = name.toLowerCase().replace(/\s+/g, '');
+      if (!normalized.includes(`${a}x${b}`) && !normalized.includes(`${a}×${b}`)) {
+        return `${name} ${a} x ${b}`;
+      }
+    }
+    return name;
+  };
+
   const containerWidth = isThermal
     ? paperSize === '58MM'
       ? 'max-w-xs text-xs'
@@ -826,7 +839,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div className="font-semibold text-slate-900 min-w-0">
                   <span className="text-slate-400 font-mono mr-1">#{idx + 1}</span>
-                  {it.productName || 'Item'}
+                  {formatItemDescription(it)}
                 </div>
                 <div className="font-bold shrink-0" style={{ color: palette.primary }}>
                   {formatINR(it.totalAmount)}
@@ -837,7 +850,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   Qty: <strong>{it.quantity}</strong> {it.unit ? `(${it.unit})` : ''} × ₹{Number(it.rate || 0).toFixed(2)}
                 </span>
                 {printCfg.showSize && (
-                  <span>Sqft/Mtr: {it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : '-'}</span>
+                  <span>Sqft/Mtr: {Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr).toFixed(2) : '-'}</span>
                 )}
               </div>
               {(printCfg.showHsn || printCfg.showGst) && (
@@ -894,7 +907,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                     {idx + 1}
                   </td>
                   <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} font-medium`}>
-                    {it.productName || '-'}
+                    {formatItemDescription(it)}
                   </td>
                   {printCfg.showHsn && (
                     <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'}`}>
@@ -903,7 +916,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                   )}
                   {printCfg.showSize && (
                     <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-right whitespace-nowrap`}>
-                      {it.sqMtr > 0 ? `${it.sizeA}×${it.sizeB} (${it.sqMtr})` : '-'}
+                      {Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr).toFixed(2) : '-'}
                     </td>
                   )}
                   <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-center whitespace-nowrap`}>

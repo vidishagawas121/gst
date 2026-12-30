@@ -6,7 +6,7 @@ import { numberToWordsINR } from '../utils/numberToWords.js';
 import { createApp } from '../app.js';
 import { ensureSeedData } from '../scripts/seed.js';
 
-const TEST_MONGO_URI = 'mongodb://127.0.0.1:27017/gst_ply_erp_test';
+const TEST_MONGO_URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/gst_ply_erp_test';
 
 describe('GST & Plywood Calculation Unit Tests', () => {
   it('computes SQMTR accurately for plywood dimensions', () => {

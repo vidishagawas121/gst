@@ -488,11 +488,24 @@ export async function generateDocumentPdfBuffer(
       doc.moveDown(0.4);
     }
 
+    const formatItemDescription = (it: IDocumentLineItem): string => {
+      const name = String(it.productName || '-').trim();
+      const a = Number(it.sizeA || 0);
+      const b = Number(it.sizeB || 0);
+      if (showSize && a > 0 && b > 0) {
+        const normalized = name.toLowerCase().replace(/\s+/g, '');
+        if (!normalized.includes(`${a}x${b}`) && !normalized.includes(`${a}×${b}`)) {
+          return `${name} ${a} x ${b}`;
+        }
+      }
+      return name;
+    };
+
     // Dynamic Items Table Columns (Tally-style hiding HSN/GST%/Size when toggled off)
     type ColDef = { header: string; width: number; align: 'left' | 'right'; val: (it: IDocumentLineItem, idx: number) => string };
     const baseCols: ColDef[] = [
       { header: '#', width: isSmall ? 18 : 24, align: 'left', val: (_it, idx) => String(idx + 1) },
-      { header: 'Description', width: isSmall ? 120 : 170, align: 'left', val: (it) => it.productName },
+      { header: 'Description', width: isSmall ? 120 : 170, align: 'left', val: (it) => formatItemDescription(it) },
     ];
     if (showHsn) {
       baseCols.push({ header: 'HSN', width: isSmall ? 40 : 54, align: 'left', val: (it) => it.hsnCode || '-' });
@@ -500,9 +513,9 @@ export async function generateDocumentPdfBuffer(
     if (showSize) {
       baseCols.push({
         header: 'Sqft/Mtr',
-        width: isSmall ? 56 : 84,
+        width: isSmall ? 42 : 52,
         align: 'right',
-        val: (it) => (it.sqMtr > 0 ? `${it.sizeA}x${it.sizeB} (${it.sqMtr})` : '-'),
+        val: (it) => (Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr).toFixed(2) : '-'),
       });
     }
     baseCols.push(

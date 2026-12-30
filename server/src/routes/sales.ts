@@ -1459,7 +1459,7 @@ router.post(
     );
     const fwdProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
     const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-    const origin = fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl;
+    const origin = env.publicUrl || (fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl);
     const publicPdfUrl = `${origin}/api/sales/${inv._id}/pdf?share=${encodeURIComponent(shareToken)}&size=${size}`;
 
     const message = '';
@@ -1965,7 +1965,7 @@ router.post(
     );
     const fwdProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
     const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-    const origin = fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl;
+    const origin = env.publicUrl || (fwdHost ? `${fwdProto}://${fwdHost}` : env.clientUrl);
     const publicPdfUrl = `${origin}/api/sales/${docKind}/${docRecord._id}/pdf?share=${encodeURIComponent(shareToken)}&size=${size}`;
 
     res.json({

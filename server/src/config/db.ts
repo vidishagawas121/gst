@@ -10,14 +10,14 @@ export async function connectDB(uri = env.mongoUri): Promise<void> {
     return;
   }
   if (!connectPromise) {
-    if (uri.startsWith('mongodb+srv://') && process.env.VERCEL !== '1') {
-      dns.setServers(['1.1.1.1', '8.8.8.8']);
+    if (env.mongoDnsServers.length > 0 && uri.startsWith('mongodb+srv://') && !env.isVercel) {
+      dns.setServers(env.mongoDnsServers);
     }
     connectPromise = mongoose
       .connect(uri, {
-        serverSelectionTimeoutMS: 10000,
-        maxPoolSize: 10,
-        autoIndex: env.nodeEnv !== 'production',
+        serverSelectionTimeoutMS: env.mongoTimeoutMs,
+        maxPoolSize: env.mongoMaxPoolSize,
+        autoIndex: env.mongoAutoIndex,
       })
       .catch((err) => {
         connectPromise = null;

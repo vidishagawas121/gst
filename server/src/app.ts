@@ -1,8 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
+import mongoose from 'mongoose';
 import { env } from './config/env.js';
 import { errorHandler } from './utils/errors.js';
 import authRoutes from './routes/auth.js';
@@ -18,36 +21,67 @@ import superAdminRoutes from './routes/superadmin.js';
 
 export function createApp() {
   const app = express();
-  app.set('trust proxy', 1);
+  app.set('trust proxy', env.trustProxy);
 
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
-    cors({
-      origin: (origin, cb) => {
-        if (!origin) return cb(null, true);
-        if (env.clientUrls.includes(origin) || origin.endsWith('.vercel.app')) {
-          return cb(null, true);
-        }
-        return cb(null, false);
-      },
-      credentials: true,
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: false,
     }),
   );
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true }));
+
+  app.use(
+    cors((req, cb) => {
+      const origin = req.headers.origin;
+      if (!origin || env.clientUrls.includes('*')) {
+        return cb(null, { origin: true, credentials: true });
+      }
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (env.clientUrls.includes(normalizedOrigin)) {
+        return cb(null, { origin: true, credentials: true });
+      }
+      if (env.allowVercelOrigins && normalizedOrigin.endsWith('.vercel.app')) {
+        return cb(null, { origin: true, credentials: true });
+      }
+      const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim();
+      if (reqHost) {
+        try {
+          if (new URL(normalizedOrigin).host === reqHost) {
+            return cb(null, { origin: true, credentials: true });
+          }
+        } catch {
+          // ignore malformed Origin header
+        }
+      }
+      return cb(null, { origin: false });
+    }),
+  );
+
+  app.use(express.json({ limit: env.bodyLimit }));
+  app.use(express.urlencoded({ extended: true, limit: env.bodyLimit }));
   if (env.nodeEnv !== 'test') {
-    app.use(morgan('dev'));
+    app.use(morgan(env.logFormat));
   }
 
   const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 100,
+    windowMs: env.rateLimitWindowMs,
+    max: env.rateLimitMax,
     standardHeaders: true,
     legacyHeaders: false,
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'gst-ply-erp-server', timestamp: new Date().toISOString() });
+    const dbConnected = mongoose.connection.readyState === 1;
+    res.status(dbConnected ? 200 : 503).json({
+      status: dbConnected ? 'ok' : 'degraded',
+      service: 'gst-ply-erp-server',
+      env: env.nodeEnv,
+      dbConnected,
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
   });
 
   app.use('/uploads', express.static(env.uploadsDir));
@@ -62,9 +96,24 @@ export function createApp() {
   app.use('/api/utilities', utilityRoutes);
   app.use('/api/superadmin', superAdminRoutes);
 
-  app.use((_req, res) => {
+  app.use('/api', (_req, res) => {
     res.status(404).json({ success: false, message: 'API route not found' });
   });
+  app.use('/uploads', (_req, res) => {
+    res.status(404).json({ success: false, message: 'Uploaded file not found' });
+  });
+
+  const clientIndex = path.join(env.clientDistDir, 'index.html');
+  if (!env.isVercel && env.serveClient && fs.existsSync(clientIndex)) {
+    app.use(express.static(env.clientDistDir, { maxAge: env.isProduction ? '7d' : 0 }));
+    app.get('*', (_req, res) => {
+      res.sendFile(clientIndex);
+    });
+  } else {
+    app.use((_req, res) => {
+      res.status(404).json({ success: false, message: 'API route not found' });
+    });
+  }
 
   app.use(errorHandler);
   return app;

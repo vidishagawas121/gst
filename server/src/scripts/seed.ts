@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { connectDB } from '../config/db.js';
+import { env } from '../config/env.js';
 import { Role, PermissionAction } from '../models/Role.js';
 import { User } from '../models/User.js';
 import { Company } from '../models/Company.js';
@@ -128,14 +129,14 @@ export async function ensureSeedData() {
   let company = await Company.findOne({});
   if (!company) {
     company = await Company.create({
-      name: 'DHANWANTARI PLYWOOD & HARDWARE',
-      addressLine1: 'Main Timber & Plywood Market',
-      addressLine2: 'Maharashtra',
-      state: 'Maharashtra',
-      stateCode: '27',
-      gstin: '27AIZPN6667P1ZS',
-      signatoryLabel: 'FOR DHANWANTARI PLYWOOD & HARDWARE',
-      invoicePrefix: 'INV',
+      name: env.seed.companyName,
+      addressLine1: env.seed.companyAddress1,
+      addressLine2: env.seed.companyAddress2,
+      state: env.seed.companyState,
+      stateCode: env.seed.companyStateCode,
+      gstin: env.seed.companyGstin,
+      signatoryLabel: `FOR ${env.seed.companyName}`,
+      invoicePrefix: env.seed.invoicePrefix,
       isActive: true,
     });
   }
@@ -177,13 +178,13 @@ export async function ensureSeedData() {
     { upsert: true, new: true },
   );
 
-  const adminExists = await User.findOne({ username: 'admin' });
+  const adminExists = await User.findOne({ username: env.seed.adminUsername });
   if (!adminExists) {
-    const hash = await bcrypt.hash('Admin@123', 10);
+    const hash = await bcrypt.hash(env.seed.adminPassword, 10);
     await User.create({
-      username: 'admin',
-      fullName: 'Dhanwantari Admin',
-      email: 'admin@gstply.local',
+      username: env.seed.adminUsername,
+      fullName: env.seed.adminFullName,
+      email: env.seed.adminEmail,
       passwordHash: hash,
       roleId: roleDocs['Company Admin']._id,
       companyIds: [company._id],
@@ -200,7 +201,7 @@ export async function ensureSeedData() {
   return { company, roleDocs };
 }
 
-if (process.argv[1]?.includes('seed.ts')) {
+if (process.argv[1]?.includes('seed.ts') || process.argv[1]?.includes('seed.js')) {
   connectDB()
     .then(async () => {
       await ensureSeedData();

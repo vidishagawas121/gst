@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download, Edit, MessageCircle, Plus, Search, Trash2, Upload } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, apiUrl } from '../lib/api';
 import { formatINR, resizeImageFileToDataUrl } from '../lib/format';
 import { Badge, Button, Card, InputField, Modal, PageHeader, PageTabs, SelectField } from '../components/UI';
 import { PaymentReminderModal, PaymentReminderTarget } from '../components/PaymentReminderModal';
@@ -269,7 +269,7 @@ export const PartyMasterPage: React.FC<{ mode: 'customers' | 'suppliers' }> = ({
   const handleExport = () => {
     const token = localStorage.getItem('erp_token');
     const comp = localStorage.getItem('erp_company_id');
-    window.open(`/api/${mode}/export?token=${token}&x-company-id=${comp}`, '_blank');
+    window.open(apiUrl(`/${mode}/export?token=${token}&x-company-id=${comp}`), '_blank');
   };
 
   return (

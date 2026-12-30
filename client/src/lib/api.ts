@@ -1,7 +1,14 @@
 import axios from 'axios';
 
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalized}`;
+}
+
 export const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE_URL,
 });
 
 api.interceptors.request.use((config) => {
@@ -18,9 +25,11 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+    const loginPath = `${base}/login`;
     if (err.response?.status === 401 && !window.location.pathname.includes('/login')) {
       localStorage.removeItem('erp_token');
-      window.location.href = '/login';
+      window.location.href = loginPath;
     }
     return Promise.reject(err);
   },

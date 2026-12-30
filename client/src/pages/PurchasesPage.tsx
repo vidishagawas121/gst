@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronUp, FileDown, Plus, Search, Trash2 } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
 import {
@@ -1199,7 +1199,7 @@ export const PurchaseRegisterPage: React.FC = () => {
   const downloadPdf = (id: string) => {
     const token = localStorage.getItem('erp_token');
     const comp = localStorage.getItem('erp_company_id');
-    window.open(`/api/purchases/${id}/pdf?token=${token}&x-company-id=${comp}`, '_blank');
+    window.open(apiUrl(`/purchases/${id}/pdf?token=${token}&x-company-id=${comp}`), '_blank');
   };
 
   return (

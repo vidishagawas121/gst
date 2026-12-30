@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { env } from '../config/env.js';
 import { Role } from '../models/Role.js';
 import { User } from '../models/User.js';
 import { Company } from '../models/Company.js';
@@ -44,16 +45,15 @@ export async function ensureFouriseSuperAdmin(superAdminRoleId?: any): Promise<v
     }
   }
 
-  const fouriseUsername = (process.env.FOURISE_ADMIN_USERNAME || 'fourise').toLowerCase().trim();
-  const fourisePassword = process.env.FOURISE_ADMIN_PASSWORD || 'Fourise@2026';
+  const { username: fouriseUsername, password: fourisePassword, fullName, email } = env.fouriseAdmin;
 
   const existing = await User.findOne({ username: fouriseUsername }).lean();
   if (!existing) {
     const hash = await bcrypt.hash(fourisePassword, 10);
     await User.create({
       username: fouriseUsername,
-      fullName: 'Fourise Platform Admin',
-      email: 'superadmin@fourise.in',
+      fullName,
+      email,
       phone: '',
       passwordHash: hash,
       roleId,

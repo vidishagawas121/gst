@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Check, Crown, Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Sparkles, Tag, Upload, UserCheck } from 'lucide-react';
+import { AlertTriangle, Building2, Check, Crown, Download, Eye, EyeOff, KeyRound, RotateCcw, Shield, Sparkles, Tag, Trash2, Upload, UserCheck, UserX } from 'lucide-react';
 import { api, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatDateIN, formatINR } from '../lib/format';
@@ -956,6 +956,12 @@ export const ProfilePage: React.FC = () => {
         title="My Profile"
         subtitle="Manage your login username, personal details, and password"
       />
+      <PageTabs
+        tabs={[
+          { label: 'My Profile', to: '/profile' },
+          { label: 'Delete Account', to: '/profile/delete-account' },
+        ]}
+      />
 
       <Card className="p-4 sm:p-5 bg-gradient-to-r from-[#0f2942] to-[#163d61] text-white border-0">
         <div className="flex flex-wrap items-center gap-3.5">
@@ -1177,6 +1183,218 @@ export const ProfilePage: React.FC = () => {
             <Button type="submit" disabled={companyNameMut.isPending}>
               {companyNameMut.isPending ? 'Saving...' : 'Save Company Name'}
             </Button>
+          </form>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+// ================= DELETE ACCOUNT (SEPARATE PROFILE PAGE) =================
+export const DeleteAccountPage: React.FC = () => {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { user, activeCompany, isSuperAdmin, logout } = useAuth();
+  const isCompanyAdmin = user?.role?.name === 'Company Admin';
+  const [scope, setScope] = useState<'USER_ONLY' | 'WORKSPACE'>('USER_ONLY');
+  const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [reason, setReason] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const handleDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg('');
+    if (confirmText.trim().toUpperCase() !== 'DELETE') {
+      setErrMsg('Please type DELETE in uppercase to confirm.');
+      return;
+    }
+    if (!password) {
+      setErrMsg('Please enter your current password.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post('/auth/delete-account', {
+        password,
+        confirmText: confirmText.trim(),
+        scope,
+        reason: reason.trim(),
+      });
+      qc.clear();
+      logout();
+      navigate('/login');
+    } catch (err: any) {
+      setErrMsg(err?.response?.data?.message || err?.message || 'Failed to delete account');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Delete Account"
+        subtitle="Permanently remove your user login or entire business workspace"
+      />
+      <PageTabs
+        tabs={[
+          { label: 'My Profile', to: '/profile' },
+          { label: 'Delete Account', to: '/profile/delete-account' },
+        ]}
+      />
+
+      <Card className="p-5 border-rose-200 bg-rose-50/70 space-y-2">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 text-xs text-rose-900">
+            <h2 className="text-sm font-bold text-rose-900">Permanent Action — Cannot Be Undone</h2>
+            <p>
+              Deleting your account immediately revokes your access to <strong>@{user?.username}</strong>.
+              If you need your GST reports, invoices, or master records for future tax audits, please{' '}
+              <Link to="/utilities/export" className="font-semibold underline text-rose-800">
+                export your data
+              </Link>{' '}
+              or{' '}
+              <Link to="/utilities/backups" className="font-semibold underline text-rose-800">
+                download a backup
+              </Link>{' '}
+              before proceeding.
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      {isSuperAdmin ? (
+        <Card className="p-5 text-xs text-slate-600">
+          Platform Super Admin accounts cannot be deleted via self-service.
+        </Card>
+      ) : (
+        <Card className="p-5 max-w-2xl space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <UserX className="w-4 h-4 text-rose-600" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Confirm Account Deletion</h3>
+              <p className="text-[11px] text-slate-500">
+                Signed in as @{user?.username}
+                {activeCompany?.name ? ` · ${activeCompany.name}` : ''}
+              </p>
+            </div>
+          </div>
+
+          {errMsg && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {errMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleDelete} className="space-y-4">
+            {isCompanyAdmin && activeCompany && (
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  What would you like to delete?
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setScope('USER_ONLY')}
+                    className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                      scope === 'USER_ONLY'
+                        ? 'border-[#0f2942] bg-sky-50/60 ring-2 ring-sky-200'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="font-bold text-slate-900">My User Login Only</div>
+                    <p className="text-[11px] text-slate-600 mt-1">
+                      Deletes only <strong>@{user?.username}</strong>. Company invoices, ledgers,
+                      and other users stay intact.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setScope('WORKSPACE')}
+                    className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                      scope === 'WORKSPACE'
+                        ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-200'
+                        : 'border-slate-200 bg-white hover:bg-rose-50/30'
+                    }`}
+                  >
+                    <div className="font-bold text-rose-800">Account &amp; Entire Business Data</div>
+                    <p className="text-[11px] text-rose-700/90 mt-1">
+                      Permanently wipes <strong>{activeCompany.name}</strong>, all bills, parties,
+                      products, ledgers, and staff logins.
+                    </p>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <InputField
+                label="Reason for leaving (optional)"
+                placeholder="e.g. Closing business, switching accounts, testing..."
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Current Password *
+              </label>
+              <div className="relative">
+                <input
+                  type={showPw ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your current password"
+                  className="w-full px-3 py-2 pr-9 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-rose-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((s) => !s)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Toggle password visibility"
+                >
+                  {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <InputField
+                label="Type DELETE to confirm *"
+                required
+                placeholder="DELETE"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <Link to="/profile">
+                <Button type="button" variant="outline">
+                  Cancel
+                </Button>
+              </Link>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={busy || !password || confirmText.trim().toUpperCase() !== 'DELETE'}
+              >
+                <Trash2 className="w-4 h-4" />
+                {busy
+                  ? 'Deleting...'
+                  : scope === 'WORKSPACE'
+                    ? 'Permanently Delete Business & Account'
+                    : 'Permanently Delete My Account'}
+              </Button>
+            </div>
           </form>
         </Card>
       )}

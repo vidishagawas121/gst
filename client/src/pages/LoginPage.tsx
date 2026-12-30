@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Check, Crown, Lock, Mail, Package, Phone, User, UserPlus } from 'lucide-react';
+import { Building2, Check, Crown, Lock, Mail, Package, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { BusinessType, INDUSTRY_PROFILES } from '../lib/industryProfiles';
@@ -359,6 +359,32 @@ export const LoginPage: React.FC = () => {
               Already have an account? Sign In
             </button>
           )}
+        </div>
+
+        <div className="mt-4 pt-3 border-t border-slate-100 text-center text-[11px] text-slate-500 space-y-1.5">
+          <div>By continuing, you agree to our policies:</div>
+          <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
+            <Link
+              to="/privacy"
+              className="inline-flex items-center gap-1 font-semibold text-[#0f2942] hover:text-[#0284c7] hover:underline"
+            >
+              <ShieldCheck className="w-3 h-3" /> Privacy Policy
+            </Link>
+            <span className="text-slate-300">·</span>
+            <Link
+              to="/terms"
+              className="font-semibold text-[#0f2942] hover:text-[#0284c7] hover:underline"
+            >
+              Terms &amp; Conditions
+            </Link>
+            <span className="text-slate-300">·</span>
+            <Link
+              to="/refund-policy"
+              className="font-semibold text-[#0f2942] hover:text-[#0284c7] hover:underline"
+            >
+              Refund Policy
+            </Link>
+          </div>
         </div>
         </div>
       </div>

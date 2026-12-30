@@ -7,8 +7,24 @@ import { User } from '../models/User.js';
 import { Role } from '../models/Role.js';
 import { Company } from '../models/Company.js';
 import { FinancialYear } from '../models/FinancialYear.js';
-import { Warehouse } from '../models/CatalogMasters.js';
-import { Setting } from '../models/SystemModels.js';
+import { Customer } from '../models/Customer.js';
+import { Supplier } from '../models/Supplier.js';
+import { Product } from '../models/Product.js';
+import { Brand, ProductType, Size, Warehouse } from '../models/CatalogMasters.js';
+import { SalesInvoice } from '../models/SalesInvoice.js';
+import { SalesReturn } from '../models/SalesReturn.js';
+import { PurchaseInvoice, PurchaseReturn } from '../models/PurchaseInvoice.js';
+import { DeliveryChallan, Estimate, Quotation } from '../models/Quotation.js';
+import { InvoiceCounter, StockMovement } from '../models/StockMovement.js';
+import {
+  CustomerLedger,
+  JournalEntry,
+  Payment,
+  Receipt,
+  SupplierLedger,
+  Voucher,
+} from '../models/AccountingModels.js';
+import { AuditLog, NotificationLog, Setting } from '../models/SystemModels.js';
 import { SubscriptionPlan } from '../models/SubscriptionPlan.js';
 import { seedStarterCatalogForCompany } from '../services/starterCatalogService.js';
 import { ensurePlatformDefaults } from '../services/platformService.js';
@@ -423,6 +439,119 @@ router.post(
     res.json({
       success: true,
       message: 'If the account exists, an administrator password-reset notification has been logged.',
+    });
+  }),
+);
+
+router.post(
+  '/delete-account',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      password: z.string().min(1, 'Current password is required'),
+      confirmText: z.string().trim(),
+      scope: z.enum(['USER_ONLY', 'WORKSPACE']).optional().default('USER_ONLY'),
+      reason: z.string().trim().max(300).optional().default(''),
+    });
+    const { password, confirmText, scope, reason } = schema.parse(req.body);
+    if (confirmText.toUpperCase() !== 'DELETE') {
+      throw new AppError('Please type DELETE to confirm permanent account deletion', 400);
+    }
+    if (req.user!.roleName === 'Super Admin') {
+      throw new AppError('Super Admin accounts cannot be deleted via self-service', 403);
+    }
+
+    const user = await User.findById(req.user!.userId);
+    if (!user) throw new AppError('User not found', 404);
+    const passwordOk = await bcrypt.compare(password, user.passwordHash);
+    if (!passwordOk) {
+      throw new AppError('Current password is incorrect', 400);
+    }
+
+    if (scope === 'WORKSPACE') {
+      if (req.user!.roleName !== 'Company Admin') {
+        throw new AppError('Only a Company Admin can delete an entire business workspace', 403);
+      }
+      const targetCompanyId =
+        req.companyId || user.defaultCompanyId || (user.companyIds && user.companyIds[0]);
+      if (!targetCompanyId) {
+        throw new AppError('No active business workspace found to delete', 400);
+      }
+      const hasAccess = (user.companyIds || []).some(
+        (cid) => String(cid) === String(targetCompanyId),
+      );
+      if (!hasAccess) {
+        throw new AppError('You do not have access to delete this workspace', 403);
+      }
+
+      await Promise.all([
+        Customer.deleteMany({ companyId: targetCompanyId }),
+        Supplier.deleteMany({ companyId: targetCompanyId }),
+        Product.deleteMany({ companyId: targetCompanyId }),
+        Brand.deleteMany({ companyId: targetCompanyId }),
+        ProductType.deleteMany({ companyId: targetCompanyId }),
+        Size.deleteMany({ companyId: targetCompanyId }),
+        Warehouse.deleteMany({ companyId: targetCompanyId }),
+        SalesInvoice.deleteMany({ companyId: targetCompanyId }),
+        SalesReturn.deleteMany({ companyId: targetCompanyId }),
+        PurchaseInvoice.deleteMany({ companyId: targetCompanyId }),
+        PurchaseReturn.deleteMany({ companyId: targetCompanyId }),
+        Quotation.deleteMany({ companyId: targetCompanyId }),
+        Estimate.deleteMany({ companyId: targetCompanyId }),
+        DeliveryChallan.deleteMany({ companyId: targetCompanyId }),
+        StockMovement.deleteMany({ companyId: targetCompanyId }),
+        InvoiceCounter.deleteMany({ companyId: targetCompanyId }),
+        CustomerLedger.deleteMany({ companyId: targetCompanyId }),
+        SupplierLedger.deleteMany({ companyId: targetCompanyId }),
+        Payment.deleteMany({ companyId: targetCompanyId }),
+        Receipt.deleteMany({ companyId: targetCompanyId }),
+        Voucher.deleteMany({ companyId: targetCompanyId }),
+        JournalEntry.deleteMany({ companyId: targetCompanyId }),
+        AuditLog.deleteMany({ companyId: targetCompanyId }),
+        NotificationLog.deleteMany({ companyId: targetCompanyId }),
+        Setting.deleteMany({ companyId: targetCompanyId }),
+        FinancialYear.deleteMany({ companyId: targetCompanyId }),
+      ]);
+
+      // Remove users tied only to this company, or detach this company from multi-company users
+      const linkedUsers = await User.find({ companyIds: targetCompanyId });
+      for (const u of linkedUsers) {
+        const remaining = (u.companyIds || []).filter(
+          (cid) => String(cid) !== String(targetCompanyId),
+        );
+        if (remaining.length === 0) {
+          await User.deleteOne({ _id: u._id });
+        } else {
+          u.companyIds = remaining;
+          if (String(u.defaultCompanyId) === String(targetCompanyId)) {
+            u.defaultCompanyId = remaining[0];
+          }
+          await u.save();
+        }
+      }
+      await Company.deleteOne({ _id: targetCompanyId });
+      await User.deleteOne({ _id: user._id });
+
+      return res.json({
+        success: true,
+        scope: 'WORKSPACE',
+        message: 'Business workspace and account deleted permanently.',
+      });
+    }
+
+    await logAudit({
+      req,
+      action: 'DELETE_ACCOUNT',
+      module: 'auth',
+      recordId: String(user._id),
+      updatedValues: reason ? { reason } : undefined,
+    });
+    await User.deleteOne({ _id: user._id });
+
+    res.json({
+      success: true,
+      scope: 'USER_ONLY',
+      message: 'Your user account has been permanently deleted.',
     });
   }),
 );

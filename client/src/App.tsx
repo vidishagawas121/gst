@@ -5,6 +5,9 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
 
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const TermsConditionsPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.TermsConditionsPage })));
+const RefundPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.RefundPolicyPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const CompanyMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.CompanyMasterPage })));
 const PartyMasterPage = lazy(() => import('./pages/MastersPage').then((m) => ({ default: m.PartyMasterPage })));
@@ -36,6 +39,7 @@ const DataImportExportPage = lazy(() => import('./pages/UtilitiesSettingsPage').
 const SettingsPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.SettingsPage })));
 const UsersRolesPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.UsersRolesPage })));
 const ProfilePage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.ProfilePage })));
+const DeleteAccountPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.DeleteAccountPage })));
 const SubscriptionPage = lazy(() => import('./pages/UtilitiesSettingsPage').then((m) => ({ default: m.SubscriptionPage })));
 
 const PageLoader = () => (
@@ -68,6 +72,9 @@ export function App() {
           <Suspense fallback={<PageLoader />}>
             <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms" element={<TermsConditionsPage />} />
+            <Route path="/refund-policy" element={<RefundPolicyPage />} />
             <Route
               path="/superadmin"
               element={
@@ -162,6 +169,7 @@ export function App() {
               <Route path="settings/notifications" element={<SettingsPage section="notifications" />} />
               <Route path="settings/activities" element={<AuditLogsPage />} />
               <Route path="profile" element={<ProfilePage />} />
+              <Route path="profile/delete-account" element={<DeleteAccountPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

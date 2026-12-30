@@ -2,6 +2,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { ICompany } from '../models/Company.js';
 import { IDocumentLineItem } from '../models/DocumentLineItem.js';
+import { numberToWordsINR } from '../utils/numberToWords.js';
 
 export type BillTemplateStyle =
   | 'CLASSIC'
@@ -129,12 +130,28 @@ const fmtDateDisplay = (d: Date | string): string => {
   return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-export async function generateDocumentPdfBuffer(
+interface PreparedPdfAssets {
+  showGst: boolean;
+  showHsn: boolean;
+  showBank: boolean;
+  showConsignee: boolean;
+  showSize: boolean;
+  showCompany: boolean;
+  isCustomName: boolean;
+  customCompanyName: string;
+  effectiveCompanyName: string;
+  effectiveCompanyAddress: string;
+  customLogoBuf: Buffer | null;
+  upiId: string;
+  qrAmount: number;
+  qrBuf: Buffer | null;
+}
+
+async function preparePdfAssets(
   docData: PrintableDocument,
   company: CompanyPrintInfo | ICompany | null,
-  paperSize: PaperSizeOption = 'A4',
   printOptions?: PdfPrintOptions,
-): Promise<Buffer> {
+): Promise<PreparedPdfAssets> {
   const showGst = printOptions?.showGst ?? (docData.billType !== 'NON_GST');
   const showHsn = printOptions?.showHsn ?? showGst;
   const showBank = printOptions?.showBank ?? showGst;
@@ -205,6 +222,42 @@ export async function generateDocumentPdfBuffer(
       qrBuf = null;
     }
   }
+
+  return {
+    showGst,
+    showHsn,
+    showBank,
+    showConsignee,
+    showSize,
+    showCompany,
+    isCustomName,
+    customCompanyName,
+    effectiveCompanyName,
+    effectiveCompanyAddress,
+    customLogoBuf,
+    upiId,
+    qrAmount,
+    qrBuf,
+  };
+}
+
+export async function generateDocumentPdfBuffer(
+  docData: PrintableDocument,
+  company: CompanyPrintInfo | ICompany | null,
+  paperSize: PaperSizeOption = 'A4',
+  printOptions?: PdfPrintOptions,
+): Promise<Buffer> {
+  const assets = await preparePdfAssets(docData, company, printOptions);
+  const {
+    showGst,
+    showCompany,
+    effectiveCompanyName,
+    effectiveCompanyAddress,
+    customLogoBuf,
+    upiId,
+    qrAmount,
+    qrBuf,
+  } = assets;
 
   if (paperSize === '80MM' || paperSize === '58MM') {
     const receiptWidth = paperSize === '58MM' ? 164 : 226;
@@ -306,33 +359,68 @@ export async function generateDocumentPdfBuffer(
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const pageW = doc.page.width - margin * 2;
-    const left = margin;
-    const styleKey: BillTemplateStyle = printOptions?.templateStyle || 'CLASSIC';
-    const colorKey: BillThemeColor = printOptions?.themeColor || 'NAVY';
-    const palette = PDF_COLOR_THEMES[colorKey] || PDF_COLOR_THEMES.NAVY;
+    renderA4A5DocumentPage(doc, docData, company, paperSize, printOptions, assets);
+    doc.end();
+  });
+}
 
-    const isCompact = styleKey === 'COMPACT';
-    const isMinimal = styleKey === 'MINIMAL';
-    const isModern = styleKey === 'MODERN';
-    const isBold = styleKey === 'BOLD';
-    const isElegant = styleKey === 'ELEGANT';
-    const isFreight = styleKey === 'FREIGHT_GRID';
-    const isDualRibbon = styleKey === 'DUAL_RIBBON';
-    const isTraditional = styleKey === 'TRADITIONAL_SLIP';
-    const isAngular = styleKey === 'ANGULAR_PRO';
+function renderA4A5DocumentPage(
+  doc: PDFKit.PDFDocument,
+  docData: PrintableDocument,
+  company: CompanyPrintInfo | ICompany | null,
+  paperSize: 'A4' | 'A5',
+  printOptions: PdfPrintOptions | undefined,
+  assets: PreparedPdfAssets,
+): void {
+  const {
+    showGst,
+    showHsn,
+    showBank,
+    showConsignee,
+    showSize,
+    showCompany,
+    isCustomName,
+    customCompanyName,
+    effectiveCompanyName,
+    effectiveCompanyAddress,
+    customLogoBuf,
+    upiId,
+    qrAmount,
+    qrBuf,
+  } = assets;
 
-    const resolvedTitle = showGst
-      ? docData.title || 'Tax Invoice'
-      : (docData.title || 'Tax Invoice').replace(/Tax Invoice/i, 'Invoice / Bill');
+  const isSmall = paperSize === 'A5';
+  const margin = isSmall ? 18 : 26;
+  doc.page.margins.bottom = margin;
+  doc.y = margin;
 
-    const safeText = (
-      text: string,
-      x: number,
-      y: number,
-      opts?: PDFKit.Mixins.TextOptions,
-    ) => {
-      doc.text(text, x, y, { lineGap: 1.5, ...opts });
+  const pageW = doc.page.width - margin * 2;
+  const left = margin;
+  const styleKey: BillTemplateStyle = printOptions?.templateStyle || 'CLASSIC';
+  const colorKey: BillThemeColor = printOptions?.themeColor || 'NAVY';
+  const palette = PDF_COLOR_THEMES[colorKey] || PDF_COLOR_THEMES.NAVY;
+
+  const isCompact = styleKey === 'COMPACT';
+  const isMinimal = styleKey === 'MINIMAL';
+  const isModern = styleKey === 'MODERN';
+  const isBold = styleKey === 'BOLD';
+  const isElegant = styleKey === 'ELEGANT';
+  const isFreight = styleKey === 'FREIGHT_GRID';
+  const isDualRibbon = styleKey === 'DUAL_RIBBON';
+  const isTraditional = styleKey === 'TRADITIONAL_SLIP';
+  const isAngular = styleKey === 'ANGULAR_PRO';
+
+  const resolvedTitle = showGst
+    ? docData.title || 'Tax Invoice'
+    : (docData.title || 'Tax Invoice').replace(/Tax Invoice/i, 'Invoice / Bill');
+
+  const safeText = (
+    text: string,
+    x: number,
+    y: number,
+    opts?: PDFKit.Mixins.TextOptions,
+  ) => {
+    doc.text(text, x, y, { lineGap: 1.5, ...opts });
     };
 
     const pageBottomLimit = () => doc.page.height - margin - (isAngular || isDualRibbon ? 34 : 16);
@@ -1283,6 +1371,301 @@ export async function generateDocumentPdfBuffer(
       );
       doc.font('Helvetica-Bold').fontSize(isSmall ? 7 : 8).fillColor('#ffffff');
       doc.text('Thank You!', left + pageW * 0.7, barY + 7, { width: pageW * 0.3, align: 'right', lineBreak: false });
+    }
+    doc.page.margins.bottom = margin;
+}
+
+export interface CombinedInvoicesMeta {
+  customerName?: string;
+  customerGstin?: string;
+  customerAddress?: string;
+  periodLabel?: string;
+  themeColor?: BillThemeColor;
+}
+
+export async function generateCombinedInvoicesPdfBuffer(
+  entries: Array<{ docData: PrintableDocument; printOptions?: PdfPrintOptions }>,
+  company: CompanyPrintInfo | ICompany | null,
+  meta?: CombinedInvoicesMeta,
+): Promise<Buffer> {
+  if (entries.length === 0) {
+    throw new Error('No invoices provided for combined PDF');
+  }
+
+  const prepared = await Promise.all(
+    entries.map((entry) => preparePdfAssets(entry.docData, company, entry.printOptions)),
+  );
+
+  return new Promise((resolve, reject) => {
+    const margin = 26;
+    const doc = new PDFDocument({
+      size: 'A4',
+      margin,
+      autoFirstPage: false,
+    });
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    // 1. Render every selected/matching invoice sequentially
+    entries.forEach((entry, idx) => {
+      doc.addPage({ size: 'A4', margin });
+      renderA4A5DocumentPage(doc, entry.docData, company, 'A4', entry.printOptions, prepared[idx]);
+    });
+
+    // 2. Append Extra Summary Page at the end (Invoice Number, Date & Total Amount + Consolidated Totals)
+    doc.addPage({ size: 'A4', margin });
+    doc.page.margins.bottom = margin;
+    const pageW = doc.page.width - margin * 2;
+    const left = margin;
+    const colorKey: BillThemeColor =
+      meta?.themeColor || entries[0]?.printOptions?.themeColor || 'NAVY';
+    const palette = PDF_COLOR_THEMES[colorKey] || PDF_COLOR_THEMES.NAVY;
+
+    const drawSummaryBanner = () => {
+      const bannerH = 66;
+      doc.rect(0, 0, doc.page.width, bannerH).fill(palette.primary);
+      const compName = company?.name || 'Company';
+      const compAddr = [company?.addressLine1, company?.addressLine2].filter(Boolean).join(', ');
+      doc.font('Helvetica-Bold').fontSize(15).fillColor('#ffffff').text(compName, left, 14, { width: pageW * 0.58 });
+      if (compAddr) {
+        doc.font('Helvetica').fontSize(8).fillColor('#e2e8f0').text(compAddr, left, doc.y + 2, { width: pageW * 0.58 });
+      }
+      if (company?.gstin) {
+        doc
+          .font('Helvetica')
+          .fontSize(8)
+          .fillColor('#f8fafc')
+          .text(
+            `GSTIN: ${company.gstin} · ${company?.state || 'Maharashtra'} (${company?.stateCode || '27'})`,
+            left,
+            doc.y + 2,
+            { width: pageW * 0.58 },
+          );
+      }
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(14)
+        .fillColor('#ffffff')
+        .text('CONSOLIDATED INVOICE SUMMARY', left + pageW * 0.56, 16, { width: pageW * 0.44, align: 'right' });
+      doc
+        .font('Helvetica')
+        .fontSize(8.5)
+        .fillColor('#e2e8f0')
+        .text(
+          `${entries.length} Invoice${entries.length === 1 ? '' : 's'} · Generated ${fmtDateDisplay(new Date())}`,
+          left + pageW * 0.56,
+          doc.y + 3,
+          { width: pageW * 0.44, align: 'right' },
+        );
+      doc.y = bannerH + 14;
+    };
+
+    drawSummaryBanner();
+
+    // Party & Period Info Cards
+    const partyLabel =
+      meta?.customerName ||
+      (Array.from(new Set(entries.map((e) => e.docData.partyName))).length === 1
+        ? entries[0].docData.partyName
+        : 'All Selected Customers');
+    const cardGap = 12;
+    const cardW = (pageW - cardGap) / 2;
+    const cardH = meta?.customerAddress || meta?.customerGstin ? 56 : 44;
+    const cardY = doc.y;
+
+    doc.roundedRect(left, cardY, cardW, cardH, 4).fillAndStroke(palette.soft, palette.border);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(palette.primary).text('CLIENT / PARTY STATEMENT', left + 10, cardY + 8, { width: cardW - 20 });
+    doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text(partyLabel, left + 10, doc.y + 2, { width: cardW - 20 });
+    if (meta?.customerGstin) {
+      doc.font('Helvetica').fontSize(8).fillColor('#334155').text(`GSTIN: ${meta.customerGstin}`, left + 10, doc.y + 2, { width: cardW - 20 });
+    } else if (meta?.customerAddress) {
+      doc.font('Helvetica').fontSize(8).fillColor('#475569').text(meta.customerAddress, left + 10, doc.y + 2, { width: cardW - 20 });
+    }
+
+    const rCardX = left + cardW + cardGap;
+    doc.roundedRect(rCardX, cardY, cardW, cardH, 4).fillAndStroke(palette.soft, palette.border);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(palette.primary).text('PERIOD & COUNT', rCardX + 10, cardY + 8, { width: cardW - 20 });
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(9.5)
+      .fillColor('#0f172a')
+      .text(meta?.periodLabel || 'Selected Invoices', rCardX + 10, doc.y + 2, { width: cardW - 20 });
+    doc
+      .font('Helvetica')
+      .fontSize(8)
+      .fillColor('#334155')
+      .text(`Total Bills Included: ${entries.length}`, rCardX + 10, doc.y + 2, { width: cardW - 20 });
+
+    doc.y = cardY + cardH + 14;
+
+    // Summary Table Columns: Sr. No | Invoice Number | Date | Customer | Type | Taxable | GST | Total Amount
+    const sumCols = [
+      { header: 'Sr. No', width: 36, align: 'center' as const },
+      { header: 'Invoice Number', width: 92, align: 'left' as const },
+      { header: 'Date', width: 72, align: 'left' as const },
+      { header: 'Party / Customer', width: 132, align: 'left' as const },
+      { header: 'Mode', width: 48, align: 'center' as const },
+      { header: 'Taxable', width: 54, align: 'right' as const },
+      { header: 'GST', width: 46, align: 'right' as const },
+      { header: 'Total Amount', width: 0, align: 'right' as const },
+    ];
+    const usedFixed = sumCols.slice(0, 7).reduce((s, c) => s + c.width, 0);
+    sumCols[7].width = Math.max(60, pageW - usedFixed);
+
+    const drawSumGrid = (y: number, h: number, strokeCol: string) => {
+      doc.rect(left, y, pageW, h).strokeColor(strokeCol).lineWidth(0.6).stroke();
+      let vx = left;
+      for (let i = 0; i < sumCols.length - 1; i++) {
+        vx += sumCols[i].width;
+        doc.moveTo(vx, y).lineTo(vx, y + h).strokeColor(strokeCol).lineWidth(0.5).stroke();
+      }
+    };
+
+    const sumHdrH = 22;
+    const drawSumHeader = () => {
+      const y = doc.y;
+      doc.rect(left, y, pageW, sumHdrH).fill(palette.primary);
+      doc.strokeOpacity(0.3);
+      drawSumGrid(y, sumHdrH, '#ffffff');
+      doc.strokeOpacity(1);
+      doc.rect(left, y, pageW, sumHdrH).strokeColor(palette.primary).lineWidth(0.7).stroke();
+      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+      let sx = left;
+      sumCols.forEach((c) => {
+        doc.text(c.header, sx + 4, y + 6.5, { width: c.width - 8, align: c.align });
+        sx += c.width;
+      });
+      doc.y = y + sumHdrH;
+    };
+
+    drawSumHeader();
+
+    let totalTaxableSum = 0;
+    let totalGstSum = 0;
+    let grandTotalSum = 0;
+    let totalPaidSum = 0;
+    let totalBalanceSum = 0;
+
+    entries.forEach((entry, idx) => {
+      const d = entry.docData;
+      const gstAmt = (Number(d.cgstTotal) || 0) + (Number(d.sgstTotal) || 0) + (Number(d.igstTotal) || 0);
+      totalTaxableSum += Number(d.taxableTotal) || 0;
+      totalGstSum += gstAmt;
+      grandTotalSum += Number(d.grandTotal) || 0;
+      totalPaidSum += Number(d.paidAmount) || 0;
+      totalBalanceSum += Number(d.balanceAmount) || 0;
+
+      const vals = [
+        String(idx + 1),
+        d.docNumber || '-',
+        fmtDateDisplay(d.docDate),
+        d.partyName || '-',
+        d.paymentMode || '-',
+        (Number(d.taxableTotal) || 0).toFixed(2),
+        gstAmt.toFixed(2),
+        (Number(d.grandTotal) || 0).toFixed(2),
+      ];
+
+      doc.font('Helvetica').fontSize(8);
+      const maxH = Math.max(
+        10,
+        ...sumCols.map((c, ci) => doc.heightOfString(vals[ci], { width: c.width - 8 })),
+      );
+      const rowH = Math.ceil(maxH) + 10;
+
+      if (doc.y + rowH > doc.page.height - margin - 20) {
+        doc.addPage({ size: 'A4', margin });
+        doc.y = margin;
+        drawSumHeader();
+      }
+
+      const ry = doc.y;
+      if (idx % 2 === 1) {
+        doc.rect(left, ry, pageW, rowH).fill(palette.soft);
+      }
+      let sx = left;
+      sumCols.forEach((c, ci) => {
+        doc
+          .font(ci === 1 || ci === 7 ? 'Helvetica-Bold' : 'Helvetica')
+          .fontSize(8)
+          .fillColor('#0f172a')
+          .text(vals[ci], sx + 4, ry + 5, { width: c.width - 8, align: c.align });
+        sx += c.width;
+      });
+      drawSumGrid(ry, rowH, '#cbd5e1');
+      doc.y = ry + rowH;
+    });
+
+    // Total Footer Row inside Summary Table
+    const totRowH = 22;
+    if (doc.y + totRowH + 115 > doc.page.height - margin) {
+      doc.addPage({ size: 'A4', margin });
+      doc.y = margin;
+    }
+    const ty = doc.y;
+    doc.rect(left, ty, pageW, totRowH).fill(palette.tint);
+    drawSumGrid(ty, totRowH, palette.border);
+    const totVals = [
+      '',
+      `TOTAL (${entries.length} Bills)`,
+      '',
+      '',
+      '',
+      totalTaxableSum.toFixed(2),
+      totalGstSum.toFixed(2),
+      grandTotalSum.toFixed(2),
+    ];
+    let tx = left;
+    sumCols.forEach((c, ci) => {
+      if (totVals[ci]) {
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(8.5)
+          .fillColor(palette.primary)
+          .text(totVals[ci], tx + 4, ty + 6.5, { width: c.width - 8, align: c.align });
+      }
+      tx += c.width;
+    });
+    doc.y = ty + totRowH + 14;
+
+    // Consolidated Totals Box + Amount in Words
+    const boxY = doc.y;
+    const wordsW = pageW * 0.50;
+    const cardX = left + pageW * 0.53;
+    const sumBoxW = pageW * 0.47;
+    const hasBalance = totalBalanceSum > 0.01;
+    const sumBoxH = hasBalance ? 106 : 78;
+
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(8.5)
+      .fillColor('#0f172a')
+      .text('Total Amount in Words: ', left, boxY + 4, { width: wordsW, continued: true })
+      .font('Helvetica')
+      .fillColor('#334155')
+      .text(numberToWordsINR(grandTotalSum));
+
+    doc.roundedRect(cardX, boxY, sumBoxW, sumBoxH, 5).fillAndStroke(palette.soft, palette.border);
+    let cy = boxY + 10;
+    const lw = sumBoxW * 0.52;
+    const vw = sumBoxW - 20 - lw;
+    const addSumLine = (lbl: string, val: string, bold = false, color = '#0f172a') => {
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(color);
+      doc.text(lbl, cardX + 10, cy, { width: lw });
+      doc.text(val, cardX + 10 + lw, cy, { width: vw, align: 'right' });
+      cy += 15;
+    };
+    addSumLine('Total Taxable Value:', fmtCurr(totalTaxableSum));
+    addSumLine('Total GST:', fmtCurr(totalGstSum));
+    doc.moveTo(cardX + 10, cy - 2).lineTo(cardX + sumBoxW - 10, cy - 2).strokeColor(palette.border).lineWidth(0.75).stroke();
+    cy += 3;
+    addSumLine('Grand Total Amount:', fmtCurr(grandTotalSum), true, palette.primary);
+    if (hasBalance) {
+      addSumLine('Total Paid:', fmtCurr(totalPaidSum), false, '#047857');
+      addSumLine('Total Balance Due:', fmtCurr(totalBalanceSum), true, '#be123c');
     }
 
     doc.end();

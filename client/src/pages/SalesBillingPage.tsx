@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, Palette, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, Palette, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
 import { buildUpiPaymentUri, formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
@@ -2659,6 +2659,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
 };
 
 // ================= SALES REGISTER =================
+const toYMD = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export const SalesRegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -2667,6 +2670,77 @@ export const SalesRegisterPage: React.FC = () => {
   const [customerFilter, setCustomerFilter] = useState('');
   const [status, setStatus] = useState('');
   const [billTypeFilter, setBillTypeFilter] = useState('');
+  const [periodMode, setPeriodMode] = useState<'ALL' | 'MONTHLY' | 'WEEKLY' | 'CUSTOM'>('ALL');
+  const [monthValue, setMonthValue] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [weekPreset, setWeekPreset] = useState<'THIS_WEEK' | 'LAST_7' | 'LAST_WEEK'>('THIS_WEEK');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [combinedBusy, setCombinedBusy] = useState(false);
+  const [combinedErr, setCombinedErr] = useState('');
+
+  const periodRange = useMemo(() => {
+    if (periodMode === 'MONTHLY' && /^\d{4}-\d{2}$/.test(monthValue)) {
+      const [y, m] = monthValue.split('-').map(Number);
+      const start = new Date(y, m - 1, 1);
+      const end = new Date(y, m, 0);
+      const monthName = start.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+      return {
+        from: toYMD(start),
+        to: toYMD(end),
+        label: `Monthly (${monthName})`,
+      };
+    }
+    if (periodMode === 'WEEKLY') {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (weekPreset === 'LAST_7') {
+        const start = new Date(today);
+        start.setDate(today.getDate() - 6);
+        return {
+          from: toYMD(start),
+          to: toYMD(today),
+          label: `Weekly (${formatDateIN(start)} - ${formatDateIN(today)})`,
+        };
+      }
+      const dayOfWeek = today.getDay();
+      const diffToMon = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      const monday = new Date(today);
+      monday.setDate(today.getDate() - diffToMon);
+      if (weekPreset === 'LAST_WEEK') {
+        const prevMon = new Date(monday);
+        prevMon.setDate(monday.getDate() - 7);
+        const prevSun = new Date(prevMon);
+        prevSun.setDate(prevMon.getDate() + 6);
+        return {
+          from: toYMD(prevMon),
+          to: toYMD(prevSun),
+          label: `Last Week (${formatDateIN(prevMon)} - ${formatDateIN(prevSun)})`,
+        };
+      }
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      return {
+        from: toYMD(monday),
+        to: toYMD(sunday),
+        label: `This Week (${formatDateIN(monday)} - ${formatDateIN(sunday)})`,
+      };
+    }
+    if (periodMode === 'CUSTOM') {
+      return {
+        from: customFrom,
+        to: customTo,
+        label:
+          customFrom || customTo
+            ? `${customFrom || 'Start'} to ${customTo || 'Today'}`
+            : 'Custom Dates',
+      };
+    }
+    return { from: '', to: '', label: 'All Dates' };
+  }, [periodMode, monthValue, weekPreset, customFrom, customTo]);
 
   const { data: customersList = [] } = useQuery({
     queryKey: ['customers-history-dropdown'],
@@ -2674,14 +2748,90 @@ export const SalesRegisterPage: React.FC = () => {
   });
 
   const { data } = useQuery({
-    queryKey: ['sales-invoices', search, customerFilter, status, billTypeFilter],
+    queryKey: [
+      'sales-invoices',
+      search,
+      customerFilter,
+      status,
+      billTypeFilter,
+      periodRange.from,
+      periodRange.to,
+    ],
     queryFn: async () =>
       (
         await api.get(
-          `/sales?search=${encodeURIComponent(search)}&customerId=${encodeURIComponent(customerFilter)}&status=${status}&billType=${billTypeFilter}&limit=100`,
+          `/sales?search=${encodeURIComponent(search)}&customerId=${encodeURIComponent(customerFilter)}&status=${status}&billType=${billTypeFilter}&from=${encodeURIComponent(periodRange.from)}&to=${encodeURIComponent(periodRange.to)}&limit=150`,
         )
       ).data,
   });
+
+  const rows: any[] = data?.data || [];
+  const exportableRows = useMemo(
+    () => (status === 'CANCELLED' ? rows : rows.filter((r) => r.status !== 'CANCELLED')),
+    [rows, status],
+  );
+  const visibleIds = useMemo(() => rows.map((r) => r._id), [rows]);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(visibleIds);
+    }
+  };
+
+  const targetCount = selectedIds.length > 0 ? selectedIds.length : exportableRows.length;
+
+  const handleCombinedPdf = async (mode: 'download' | 'share') => {
+    if (targetCount === 0) return;
+    setCombinedErr('');
+    setCombinedBusy(true);
+    try {
+      const selectedCustomer = customersList.find((c: any) => c._id === customerFilter);
+      const customerTag = (selectedCustomer?.name || 'All_Customers')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 28);
+      const periodLabel =
+        selectedIds.length > 0
+          ? `${periodRange.label} · ${selectedIds.length} Selected`
+          : periodRange.label;
+      const resp = await api.post(
+        '/sales/combined-pdf',
+        {
+          ...(selectedIds.length > 0 ? { invoiceIds: selectedIds } : {}),
+          customerId: customerFilter || undefined,
+          status: status || undefined,
+          billType: billTypeFilter || undefined,
+          from: periodRange.from || undefined,
+          to: periodRange.to || undefined,
+          search: search || undefined,
+          periodLabel,
+        },
+        { responseType: 'blob' },
+      );
+      const fileName = `${customerTag}_Combined_${targetCount}_Bills.pdf`;
+      const pdfBlob = new Blob([resp.data], { type: 'application/pdf' });
+      if (mode === 'share' && canNativeSharePdfFile()) {
+        const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+        const result = await sharePdfFileDirectly(file);
+        if (result === 'unsupported') {
+          triggerPdfDownload(pdfBlob, fileName);
+        }
+      } else {
+        triggerPdfDownload(pdfBlob, fileName);
+      }
+    } catch (err: any) {
+      setCombinedErr(err?.response?.data?.message || 'Failed to generate combined PDF');
+    } finally {
+      setCombinedBusy(false);
+    }
+  };
 
   const { data: dueRecurring = [] } = useQuery({
     queryKey: ['recurring-due'],
@@ -2701,7 +2851,7 @@ export const SalesRegisterPage: React.FC = () => {
     <div>
       <PageHeader
         title="Sales History"
-        subtitle="View past invoices, print, export PDF, share via WhatsApp, or cancel sales invoices"
+        subtitle="View past invoices, generate consolidated Monthly/Weekly/Selected PDFs with summary page, or share via WhatsApp"
         actions={
           <Link to="/sales/new" className="w-full sm:w-auto">
             <Button className="w-full sm:w-auto justify-center">
@@ -2731,12 +2881,15 @@ export const SalesRegisterPage: React.FC = () => {
         </Card>
       )}
       <Card className="p-4">
-        <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="flex flex-wrap items-center gap-3 mb-3">
           <div className="w-full sm:w-72">
             <SearchableSelect
               placeholder="Filter by Customer (type to search)..."
               value={customerFilter}
-              onChange={(val) => setCustomerFilter(val)}
+              onChange={(val) => {
+                setCustomerFilter(val);
+                setSelectedIds([]);
+              }}
               options={customersList.map((c: any) => ({
                 value: c._id,
                 label: c.name,
@@ -2745,18 +2898,24 @@ export const SalesRegisterPage: React.FC = () => {
               }))}
             />
           </div>
-          <div className="relative flex-1 min-w-0 w-full sm:min-w-[220px] sm:max-w-sm">
+          <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px] sm:max-w-xs">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search invoice #, customer, GSTIN, site..."
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setSelectedIds([]);
+              }}
+              placeholder="Search invoice #, customer, GSTIN..."
               className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f2942]/20 focus:border-[#0f2942]"
             />
           </div>
           <select
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setSelectedIds([]);
+            }}
             className="w-full sm:w-auto px-3 py-2 text-sm border border-slate-200 rounded-lg"
           >
             <option value="">All Statuses</option>
@@ -2766,7 +2925,10 @@ export const SalesRegisterPage: React.FC = () => {
           </select>
           <select
             value={billTypeFilter}
-            onChange={(e) => setBillTypeFilter(e.target.value)}
+            onChange={(e) => {
+              setBillTypeFilter(e.target.value);
+              setSelectedIds([]);
+            }}
             className="w-full sm:w-auto px-3 py-2 text-sm border border-slate-200 rounded-lg"
           >
             <option value="">All Bill Types</option>
@@ -2775,12 +2937,148 @@ export const SalesRegisterPage: React.FC = () => {
           </select>
         </div>
 
-        {/* Mobile Card View */}
+        {/* Period & Combined PDF Statement Bar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 mb-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-700 mr-1">
+              <Calendar className="w-3.5 h-3.5 text-[#0f2942]" /> Period:
+            </span>
+            {(['ALL', 'MONTHLY', 'WEEKLY', 'CUSTOM'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setPeriodMode(m);
+                  setSelectedIds([]);
+                }}
+                className={`px-2.5 py-1 rounded-md font-semibold border transition cursor-pointer ${
+                  periodMode === m
+                    ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {m === 'ALL' ? 'All Dates' : m === 'MONTHLY' ? 'Monthly' : m === 'WEEKLY' ? 'Weekly' : 'Custom Dates'}
+              </button>
+            ))}
+
+            {periodMode === 'MONTHLY' && (
+              <input
+                type="month"
+                value={monthValue}
+                onChange={(e) => {
+                  setMonthValue(e.target.value);
+                  setSelectedIds([]);
+                }}
+                className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md"
+              />
+            )}
+
+            {periodMode === 'WEEKLY' && (
+              <select
+                value={weekPreset}
+                onChange={(e) => {
+                  setWeekPreset(e.target.value as any);
+                  setSelectedIds([]);
+                }}
+                className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md"
+              >
+                <option value="THIS_WEEK">This Week (Mon–Sun)</option>
+                <option value="LAST_7">Last 7 Days</option>
+                <option value="LAST_WEEK">Last Week</option>
+              </select>
+            )}
+
+            {periodMode === 'CUSTOM' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="date"
+                  value={customFrom}
+                  onChange={(e) => {
+                    setCustomFrom(e.target.value);
+                    setSelectedIds([]);
+                  }}
+                  className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-md"
+                />
+                <span className="text-slate-400">to</span>
+                <input
+                  type="date"
+                  value={customTo}
+                  onChange={(e) => {
+                    setCustomTo(e.target.value);
+                    setSelectedIds([]);
+                  }}
+                  className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer"
+              >
+                Clear ({selectedIds.length})
+              </button>
+            )}
+            <Button
+              size="sm"
+              disabled={combinedBusy || targetCount === 0}
+              onClick={() => handleCombinedPdf('download')}
+              className="justify-center"
+              title="Download one PDF with all matching/selected invoices plus consolidated summary page at the end"
+            >
+              <FileDown className="w-4 h-4" />
+              {combinedBusy
+                ? 'Building PDF...'
+                : selectedIds.length > 0
+                  ? `Combined PDF (${selectedIds.length} Selected)`
+                  : `Combined PDF (${targetCount})`}
+            </Button>
+            {canNativeSharePdfFile() && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={combinedBusy || targetCount === 0}
+                onClick={() => handleCombinedPdf('share')}
+                className="justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                title="Share combined PDF directly to WhatsApp"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                Share
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {combinedErr && (
+          <div className="mb-3 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            {combinedErr}
+          </div>
+        )}
+
+        {/* Mobile Select All + Card View */}
         <div className="md:hidden space-y-2.5">
-          {(data?.data || []).length === 0 ? (
+          {rows.length > 0 && (
+            <div className="flex items-center justify-between px-1 pb-1 text-xs text-slate-600">
+              <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAll}
+                  className="rounded border-slate-300"
+                />
+                Select All ({rows.length})
+              </label>
+              <span>{periodRange.label}</span>
+            </div>
+          )}
+          {rows.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">No invoices found.</div>
           ) : (
-            (data?.data || []).map((inv: any) => (
+            rows.map((inv: any) => (
               <div
                 key={inv._id}
                 onClick={() => navigate(`/sales/${inv._id}`)}
@@ -2793,6 +3091,14 @@ export const SalesRegisterPage: React.FC = () => {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(inv._id)}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => toggleSelectOne(inv._id)}
+                      aria-label={`Select ${inv.invoiceNumber}`}
+                      className="rounded border-slate-300 cursor-pointer"
+                    />
                     <Link to={`/sales/${inv._id}`} className="font-mono font-bold text-[#0f2942] hover:underline">
                       {inv.invoiceNumber}
                     </Link>
@@ -2846,9 +3152,18 @@ export const SalesRegisterPage: React.FC = () => {
 
         {/* Desktop Table View */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-xs text-left min-w-[680px]">
+          <table className="w-full text-xs text-left min-w-[720px]">
             <thead className="bg-slate-50 border-y border-slate-200 uppercase text-slate-600">
               <tr>
+                <th className="py-2.5 px-3 w-8">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all invoices"
+                    className="rounded border-slate-300 cursor-pointer"
+                  />
+                </th>
                 <th className="py-2.5 px-3">Invoice #</th>
                 <th className="py-2.5 px-3">Date</th>
                 <th className="py-2.5 px-3">Customer</th>
@@ -2861,12 +3176,23 @@ export const SalesRegisterPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {(data?.data || []).map((inv: any) => (
+              {rows.map((inv: any) => (
                 <tr
                   key={inv._id}
                   onClick={() => navigate(`/sales/${inv._id}`)}
-                  className="hover:bg-sky-50/60 cursor-pointer transition-colors"
+                  className={`hover:bg-sky-50/60 cursor-pointer transition-colors ${
+                    selectedIds.includes(inv._id) ? 'bg-sky-50/80' : ''
+                  }`}
                 >
+                  <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(inv._id)}
+                      onChange={() => toggleSelectOne(inv._id)}
+                      aria-label={`Select ${inv.invoiceNumber}`}
+                      className="rounded border-slate-300 cursor-pointer"
+                    />
+                  </td>
                   <td className="py-2.5 px-3 font-mono font-semibold text-[#0f2942]">
                     <Link to={`/sales/${inv._id}`} onClick={(e) => e.stopPropagation()} className="hover:underline">
                       {inv.invoiceNumber}

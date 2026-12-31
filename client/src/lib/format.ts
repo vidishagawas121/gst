@@ -54,9 +54,6 @@ export function convertLineItemOnUnitChange<
     sizeA?: number | string;
     sizeB?: number | string;
     sizeUnit?: SizeUnit | string;
-    rate?: number | string;
-    salesRate?: number | string;
-    purchaseRate?: number | string;
   },
 >(row: T, nextUnit: string): T {
   const prevUnit = row.unit;
@@ -70,12 +67,6 @@ export function convertLineItemOnUnitChange<
     if (shouldScale) {
       if (a > 0) next.sizeA = round2(a * METERS_TO_FEET);
       if (b > 0) next.sizeB = round2(b * METERS_TO_FEET);
-      const r = Number(row.rate) || 0;
-      if (r > 0) next.rate = round2(r / SQFT_TO_SQMTR);
-      const sr = Number(row.salesRate) || 0;
-      if (sr > 0) next.salesRate = round2(sr / SQFT_TO_SQMTR);
-      const pr = Number(row.purchaseRate) || 0;
-      if (pr > 0) next.purchaseRate = round2(pr / SQFT_TO_SQMTR);
     }
     return next;
   }
@@ -86,12 +77,6 @@ export function convertLineItemOnUnitChange<
     if (shouldScale && isSqFtUnit(prevUnit)) {
       if (a > 0) next.sizeA = round2(a / METERS_TO_FEET);
       if (b > 0) next.sizeB = round2(b / METERS_TO_FEET);
-      const r = Number(row.rate) || 0;
-      if (r > 0) next.rate = round2(r * SQFT_TO_SQMTR);
-      const sr = Number(row.salesRate) || 0;
-      if (sr > 0) next.salesRate = round2(sr * SQFT_TO_SQMTR);
-      const pr = Number(row.purchaseRate) || 0;
-      if (pr > 0) next.purchaseRate = round2(pr * SQFT_TO_SQMTR);
     }
     return next;
   }

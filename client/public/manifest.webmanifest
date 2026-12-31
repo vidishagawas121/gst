@@ -1,6 +1,6 @@
 {
-  "name": "SmartGST ERP — Billing & Inventory",
-  "short_name": "SmartGST",
+  "name": "Easy Invoice — Billing & Inventory",
+  "short_name": "Easy Invoice",
   "description": "GST & Non-GST Billing, UPI QR, Khata Reminders, Inventory & Accounting",
   "start_url": "/",
   "scope": "/",

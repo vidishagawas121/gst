@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronUp, FileDown, Plus, Search, Trash2 } from 'lucide-react';
 import { api, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isSqFtUnit, isSqMtrUnit, resolveSizeUnit, toInputDate } from '../lib/format';
+import { calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isAreaBillingUnit, isSqFtUnit, resolveSizeUnit, toInputDate } from '../lib/format';
 import {
   Badge,
   Button,
@@ -31,7 +31,7 @@ export const PurchaseFormPage: React.FC = () => {
     unit: industryProfile.defaultUnit || 'Sq.Mtr.',
     sizeA: '',
     sizeB: '',
-    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
+    sizeUnit: 'ft' as 'ft' | 'm',
     quantity: '',
     rate: '',
     discountPercent: '',
@@ -191,7 +191,7 @@ export const PurchaseFormPage: React.FC = () => {
               unit: p.unit || industryProfile.defaultUnit || 'Sq.Mtr.',
               sizeA: p.sizeA || '',
               sizeB: p.sizeB || '',
-              sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
+              sizeUnit: p.sizeA > 0 && p.sizeB > 0 ? resolveSizeUnit(p.sizeUnit, p.unit) : 'ft',
               quantity: Number(row.quantity) > 0 ? row.quantity : 1,
               rate: p.purchaseRate || p.salesRate || '',
               gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
@@ -302,9 +302,7 @@ export const PurchaseFormPage: React.FC = () => {
       const qty = Number(row.quantity) || 0;
       const area = calculateAreaMetrics(row.sizeA, row.sizeB, qty, row.sizeUnit, row.unit);
       const sqMtr = area.sqMtr;
-      const useSqFt = isSqFtUnit(row.unit) && area.sqFt > 0;
-      const useSqMtr = !useSqFt && isSqMtrUnit(row.unit) && sqMtr > 0;
-      const billableQty = useSqFt ? area.sqFt : useSqMtr ? sqMtr : qty;
+      const billableQty = isAreaBillingUnit(row.unit) && area.sqFt > 0 ? area.sqFt : qty;
       const ratePaise = Math.round((Number(row.rate) || 0) * 100);
       const grossPaise = Math.round(billableQty * ratePaise);
       const discPaise = Math.round((grossPaise * (Number(row.discountPercent) || 0)) / 100);
@@ -743,7 +741,7 @@ export const PurchaseFormPage: React.FC = () => {
                       </div>
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-0.5">
-                          {isSqFtUnit(row.unit) ? 'Rate in Feet (₹)' : 'Rate (₹)'}
+                          {isAreaBillingUnit(row.unit) && rowCalc?.sqFt > 0 ? 'Rate in Feet (₹)' : 'Rate (₹)'}
                         </label>
                         <input
                           type="number"
@@ -820,7 +818,7 @@ export const PurchaseFormPage: React.FC = () => {
                   )}
                   <th className="py-2 px-2 w-16">Qty</th>
                   {industryProfile.enableDimensions && (
-                    <th className="py-2 px-2 w-20">{items.some((it) => isSqFtUnit(it.unit)) ? 'Sqft/Mtr' : 'Sq.Mtr'}</th>
+                    <th className="py-2 px-2 w-24">Sqft/Mtr</th>
                   )}
                   <th className="py-2 px-2 w-24">{getRateHeaderLabel(items)}</th>
                   <th className="py-2 px-2 w-16">Dis%</th>
@@ -927,18 +925,13 @@ export const PurchaseFormPage: React.FC = () => {
                       </td>
                       {industryProfile.enableDimensions && (
                         <td className="py-2 px-1 font-mono text-slate-600">
-                          {isSqFtUnit(row.unit) ? (
+                          {rowCalc?.sqFt > 0 || sq !== '-' ? (
                             <>
                               <div>{rowCalc?.sqFt > 0 ? rowCalc.sqFt.toFixed(2) : '-'} ft²</div>
                               {sq !== '-' && <div className="text-[10px] text-slate-400">{sq} m²</div>}
                             </>
                           ) : (
-                            <>
-                              <div>{sq}</div>
-                              {rowCalc?.sizeUnit === 'ft' && rowCalc?.sqFt > 0 && (
-                                <div className="text-[10px] text-slate-400">{rowCalc.sqFt.toFixed(2)} ft²</div>
-                              )}
-                            </>
+                            '-'
                           )}
                         </td>
                       )}

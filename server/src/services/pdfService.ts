@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { ICompany } from '../models/Company.js';
 import { IDocumentLineItem } from '../models/DocumentLineItem.js';
 import { numberToWordsINR } from '../utils/numberToWords.js';
-import { SQFT_TO_SQMTR, isSqFtUnit, isSqMtrUnit } from '../utils/gstCalculator.js';
+import { SQFT_TO_SQMTR, isAreaBillingUnit, isSqFtUnit } from '../utils/gstCalculator.js';
 
 export type BillTemplateStyle =
   | 'CLASSIC'
@@ -918,10 +918,12 @@ function renderA4A5DocumentPage(
   const pdfCgstLabel = pdfHalfPct !== null ? `CGST (${pdfHalfPct}%)` : 'CGST';
   const pdfSgstLabel = pdfHalfPct !== null ? `SGST (${pdfHalfPct}%)` : 'SGST';
 
-  const hasSqFtItems = (docData.items || []).some((it) => isSqFtUnit(it.unit));
-  const hasSqMtrItems = (docData.items || []).some((it) => isSqMtrUnit(it.unit));
-  const pdfRateHeader =
-    hasSqFtItems && !hasSqMtrItems ? 'Rate (Feet)' : hasSqFtItems ? 'Rate (Ft/Mtr)' : 'Rate';
+  const hasFeetBilling = (docData.items || []).some(
+    (it) =>
+      isSqFtUnit(it.unit) ||
+      (isAreaBillingUnit(it.unit) && (Number(it.sqFt || 0) > 0 || Number(it.sqMtr || 0) > 0)),
+  );
+  const pdfRateHeader = hasFeetBilling ? 'Rate (Feet)' : 'Rate';
 
   type ColDef = {
     header: string;
@@ -941,13 +943,21 @@ function renderA4A5DocumentPage(
   if (showSize) {
     baseCols.push({
       header: 'Sqft/Mtr',
-      width: isSmall ? 38 : 48,
+      width: isSmall ? 46 : 58,
       align: 'right',
       val: (it) => {
-        const areaVal = isSqFtUnit(it.unit)
-          ? Number(it.sqFt || 0) || (Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr) * SQFT_TO_SQMTR : 0)
-          : Number(it.sqMtr || 0);
-        return areaVal > 0 ? areaVal.toFixed(2) : '-';
+        const sqMtrVal = Number(it.sqMtr || 0);
+        const sqFtVal =
+          Number(it.sqFt || 0) > 0
+            ? Number(it.sqFt)
+            : sqMtrVal > 0
+              ? sqMtrVal * SQFT_TO_SQMTR
+              : 0;
+        if (sqFtVal <= 0 && sqMtrVal <= 0) return '-';
+        if (sqFtVal > 0 && sqMtrVal > 0) {
+          return `${sqFtVal.toFixed(2)} ft2\n${sqMtrVal.toFixed(2)} m2`;
+        }
+        return sqFtVal > 0 ? `${sqFtVal.toFixed(2)} ft2` : `${sqMtrVal.toFixed(2)} m2`;
       },
     });
   }
@@ -956,7 +966,7 @@ function renderA4A5DocumentPage(
     { header: 'Qty', width: isSmall ? 22 : 28, align: 'right', val: (it) => String(it.quantity) },
     {
       header: pdfRateHeader,
-      width: isSmall ? (hasSqFtItems ? 40 : 34) : hasSqFtItems ? 54 : 44,
+      width: isSmall ? (hasFeetBilling ? 40 : 34) : hasFeetBilling ? 54 : 44,
       align: 'right',
       val: (it) => it.rate.toFixed(2),
     },

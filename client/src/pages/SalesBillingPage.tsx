@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Calendar, ChevronDown, ChevronUp, Copy, Eye, FileDown, FileSpreadsheet, ImagePlus, Palette, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
-import { buildUpiPaymentUri, calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
+import { buildUpiPaymentUri, calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isAreaBillingUnit, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField, WhatsAppIcon } from '../components/UI';
 import {
@@ -94,7 +94,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
     sizeA: '',
     sizeB: '',
     sizeC: '',
-    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
+    sizeUnit: 'ft' as 'ft' | 'm',
     quantity: '',
     freeQuantity: 0,
     rate: '',
@@ -435,7 +435,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
             sizeA: p.sizeA || '',
             sizeB: p.sizeB || '',
             sizeC: p.sizeC || '',
-            sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
+            sizeUnit: p.sizeA > 0 && p.sizeB > 0 ? resolveSizeUnit(p.sizeUnit, p.unit) : 'ft',
             quantity: Number(row.quantity) > 0 ? row.quantity : 1,
             rate: p.salesRate || '',
             purchaseRate: p.purchaseRate || 0,
@@ -1670,7 +1670,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       )}
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-0.5">
-                          {isSqFtUnit(row.unit) ? 'Rate in Feet (₹)' : 'Rate (₹)'}
+                          {isAreaBillingUnit(row.unit) && area.sqFt > 0 ? 'Rate in Feet (₹)' : 'Rate (₹)'}
                         </label>
                         <input
                           type="number"
@@ -1765,7 +1765,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                   {industryProfile.enableSerialImei && <th className="py-2 px-2 w-36">Serial / IMEI</th>}
                   <th className="py-2 px-2 w-16">Qty</th>
                   {industryProfile.enableDimensions && (
-                    <th className="py-2 px-2 w-20">{items.some((it) => isSqFtUnit(it.unit)) ? 'Sqft/Mtr' : 'Sq.Mtr'}</th>
+                    <th className="py-2 px-2 w-24">Sqft/Mtr</th>
                   )}
                   {industryProfile.enableMrp && <th className="py-2 px-2 w-20">MRP</th>}
                   <th className="py-2 px-2 w-24">{getRateHeaderLabel(items)}</th>
@@ -1867,18 +1867,13 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       </td>
                       {industryProfile.enableDimensions && (
                         <td className="py-2 px-1 font-mono text-slate-600">
-                          {isSqFtUnit(row.unit) ? (
+                          {sqFtDisp || sq !== '-' ? (
                             <>
                               <div>{sqFtDisp || '-'} ft²</div>
                               {sq !== '-' && <div className="text-[10px] text-slate-400">{sq} m²</div>}
                             </>
                           ) : (
-                            <>
-                              <div>{sq}</div>
-                              {area.sizeUnit === 'ft' && sqFtDisp && (
-                                <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
-                              )}
-                            </>
+                            '-'
                           )}
                         </td>
                       )}

@@ -17,7 +17,7 @@ describe('GST & Plywood Calculation Unit Tests', () => {
     expect(calculateSqMtr(8, 4, 1, 'ft', 'Sq.Mtr.')).toBe(2.973);
   });
 
-  it('bills Sq.Ft. on sqFt x rate-in-feet and Sq.Mtr. on sqMtr x rate regardless of stale useSqMtr=false', () => {
+  it('bills converted Sq.Ft. value even when dimensions are in meters (2.44x1.22 -> 32.042 sq.ft.) or feet (8x4 -> 32 sq.ft.)', () => {
     const res = calculateInvoiceTotals({
       companyStateCode: '27',
       placeOfSupplyStateCode: '27',
@@ -25,12 +25,12 @@ describe('GST & Plywood Calculation Unit Tests', () => {
         {
           productName: '18MM Plywood',
           unit: 'Sq.Ft.',
-          sizeA: 8.01,
-          sizeB: 4.0,
+          sizeA: 8,
+          sizeB: 4,
           sizeUnit: 'ft',
-          quantity: 2,
+          quantity: 1,
           useSqMtr: false,
-          rate: 74.32,
+          rate: 77,
           gstPercent: 18,
         },
         {
@@ -39,20 +39,21 @@ describe('GST & Plywood Calculation Unit Tests', () => {
           sizeA: 2.44,
           sizeB: 1.22,
           sizeUnit: 'm',
-          quantity: 2,
+          quantity: 1,
           useSqMtr: false,
-          rate: 800,
+          rate: 77,
           gstPercent: 18,
         },
       ],
     });
-    expect(res.items[0].sqFt).toBe(64.08);
-    expect(res.items[0].sqMtr).toBe(5.953);
-    expect(res.items[0].billableQty).toBe(64.08);
-    expect(res.items[0].taxableValue).toBe(4762.43);
-    expect(res.items[1].sqMtr).toBe(5.954);
-    expect(res.items[1].billableQty).toBe(5.954);
-    expect(res.items[1].taxableValue).toBe(4763.2);
+    expect(res.items[0].sqFt).toBe(32);
+    expect(res.items[0].sqMtr).toBe(2.973);
+    expect(res.items[0].billableQty).toBe(32);
+    expect(res.items[0].taxableValue).toBe(2464);
+    expect(res.items[1].sqMtr).toBe(2.977);
+    expect(res.items[1].sqFt).toBe(32.044);
+    expect(res.items[1].billableQty).toBe(32.044);
+    expect(res.items[1].taxableValue).toBe(2467.39);
   });
 
   it('calculates intra-state CGST + SGST, multiple slabs, discounts, and rounding', () => {
@@ -66,7 +67,7 @@ describe('GST & Plywood Calculation Unit Tests', () => {
           sizeA: 2.44,
           sizeB: 1.22,
           quantity: 10,
-          rate: 305,
+          rate: 77,
           gstPercent: 18,
           discountPercent: 0,
         },
@@ -83,7 +84,9 @@ describe('GST & Plywood Calculation Unit Tests', () => {
 
     expect(res.supplyType).toBe('INTRA_STATE');
     expect(res.items[0].sqMtr).toBe(29.768);
-    expect(res.items[0].taxableValue).toBe(9079.24);
+    expect(res.items[0].sqFt).toBe(320.42);
+    expect(res.items[0].billableQty).toBe(320.42);
+    expect(res.items[0].taxableValue).toBe(24672.34);
     expect(res.items[1].taxableValue).toBe(936);
     expect(res.slabBreakdown.length).toBe(2);
     expect(res.cgstTotal + res.sgstTotal).toBe(res.taxTotal);

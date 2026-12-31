@@ -1,6 +1,6 @@
 import React from 'react';
 import { ImagePlus, Palette, QrCode, Sparkles, X } from 'lucide-react';
-import { formatDateIN, formatINR, getDisplayArea, getRateHeaderLabel, isSqFtUnit } from '../lib/format';
+import { formatAreaPair, formatDateIN, formatINR, getRateHeaderLabel, isAreaBillingUnit } from '../lib/format';
 
 export type BillTemplateStyle =
   | 'CLASSIC'
@@ -848,11 +848,18 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
                 <span>
                   Qty: <strong>{it.quantity}</strong> {it.unit ? `(${it.unit})` : ''} × ₹{Number(it.rate || 0).toFixed(2)}
-                  {isSqFtUnit(it.unit) ? ' (Rate/Ft)' : ''}
+                  {isAreaBillingUnit(it.unit) && (Number(it.sqFt || 0) > 0 || Number(it.sqMtr || 0) > 0) ? ' (Rate/Ft)' : ''}
                 </span>
                 {printCfg.showSize && (() => {
-                  const areaDisp = getDisplayArea(it);
-                  return <span>Sqft/Mtr: {areaDisp > 0 ? areaDisp.toFixed(2) : '-'}</span>;
+                  const { sqFt, sqMtr } = formatAreaPair(it);
+                  return (
+                    <span>
+                      Sqft/Mtr:{' '}
+                      {sqFt > 0 || sqMtr > 0
+                        ? `${sqFt.toFixed(2)} ft² / ${sqMtr.toFixed(2)} m²`
+                        : '-'}
+                    </span>
+                  );
                 })()}
               </div>
               {(printCfg.showHsn || printCfg.showGst) && (
@@ -917,10 +924,17 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                     </td>
                   )}
                   {printCfg.showSize && (() => {
-                    const areaDisp = getDisplayArea(it);
+                    const { sqFt, sqMtr } = formatAreaPair(it);
                     return (
                       <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-right whitespace-nowrap`}>
-                        {areaDisp > 0 ? areaDisp.toFixed(2) : '-'}
+                        {sqFt > 0 || sqMtr > 0 ? (
+                          <div>
+                            <div>{sqFt.toFixed(2)} ft²</div>
+                            <div className="text-[10px] text-slate-500">{sqMtr.toFixed(2)} m²</div>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
                       </td>
                     );
                   })()}

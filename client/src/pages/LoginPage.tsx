@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, Crown, Lock, Mail, Package, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
+import { Building2, Crown, Lock, Mail, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
+import easyInvoiceLogo from '../assets/easyinvoice-logo.jpg';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { BusinessType, INDUSTRY_PROFILES } from '../lib/industryProfiles';
@@ -91,13 +92,17 @@ export const LoginPage: React.FC = () => {
       <div className="w-full max-w-md bg-white border border-sky-200/80 rounded-2xl shadow-lg overflow-hidden">
         <div className="h-1.5 bg-gradient-to-r from-[#0f2942] via-sky-500 to-emerald-500" />
         <div className="p-6 sm:p-7">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0f2942] to-[#0284c7] flex items-center justify-center text-white shrink-0 shadow-xs">
-              <Package className="w-6 h-6" />
+          <div className="flex items-center gap-3.5 mb-5">
+            <div className="w-14 h-14 rounded-2xl overflow-hidden shrink-0 shadow-sm border border-sky-100 bg-white">
+              <img
+                src={easyInvoiceLogo}
+                alt="Easy Invoice logo"
+                className="w-full h-full object-cover scale-105"
+              />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900">SmartGST ERP</h1>
-              <p className="text-xs text-slate-500">Multi-Industry GST Billing, Inventory &amp; Accounts</p>
+              <h1 className="text-xl font-bold text-[#0f2942]">Easy Invoice</h1>
+              <p className="text-xs text-slate-500">GST Billing, Inventory &amp; Accounts</p>
             </div>
           </div>
 

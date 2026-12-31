@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
-import { buildUpiPaymentUri, calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
+import { buildUpiPaymentUri, calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isAreaBillingUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import {
   Badge,
@@ -459,7 +459,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
     unit: industryProfile.defaultUnit || 'Sq.Mtr.',
     sizeA: '',
     sizeB: '',
-    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
+    sizeUnit: 'ft' as 'ft' | 'm',
     quantity: '',
     rate: '',
     discountPercent: '',
@@ -681,7 +681,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
               unit: p.unit || 'Sq.Mtr.',
               sizeA: p.sizeA || '',
               sizeB: p.sizeB || '',
-              sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
+              sizeUnit: p.sizeA > 0 && p.sizeB > 0 ? resolveSizeUnit(p.sizeUnit, p.unit) : 'ft',
               quantity: Number(row.quantity) > 0 ? row.quantity : 1,
               rate: p.salesRate || '',
               gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
@@ -1527,7 +1527,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                       </div>
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-0.5">
-                          {isSqFtUnit(row.unit) ? 'Rate in Feet (₹)' : 'Rate (₹)'}
+                          {isAreaBillingUnit(row.unit) && area.sqFt > 0 ? 'Rate in Feet (₹)' : 'Rate (₹)'}
                         </label>
                         <input
                           type="number"
@@ -1588,7 +1588,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                   )}
                   <th className="py-2 px-2 w-16">Qty</th>
                   {industryProfile.enableDimensions && (
-                    <th className="py-2 px-2 w-20">{items.some((it) => isSqFtUnit(it.unit)) ? 'Sqft/Mtr' : 'Sq.Mtr'}</th>
+                    <th className="py-2 px-2 w-24">Sqft/Mtr</th>
                   )}
                   <th className="py-2 px-2 w-24">{getRateHeaderLabel(items)}</th>
                   <th className="py-2 px-2 w-16">Dis%</th>
@@ -1715,18 +1715,13 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                       </td>
                       {industryProfile.enableDimensions && (
                         <td className="py-2 px-2 text-slate-600 font-mono">
-                          {isSqFtUnit(row.unit) ? (
+                          {sqFtDisp || sq !== '-' ? (
                             <>
                               <div>{sqFtDisp || '-'} ft²</div>
                               {sq !== '-' && <div className="text-[10px] text-slate-400">{sq} m²</div>}
                             </>
                           ) : (
-                            <>
-                              <div>{sq}</div>
-                              {area.sizeUnit === 'ft' && sqFtDisp && (
-                                <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
-                              )}
-                            </>
+                            '-'
                           )}
                         </td>
                       )}

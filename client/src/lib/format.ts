@@ -71,7 +71,29 @@ export function convertLineItemOnUnitChange<
     sizeUnit?: SizeUnit | string;
   },
 >(row: T, nextUnit: string): T {
-  // Keep SizeA, SizeB, Rate, and SizeUnit unchanged so switching Unit never shrinks/alters entered values
+  const prevUnit = row.unit;
+  const prevSizeUnit = resolveSizeUnit(row.sizeUnit, prevUnit);
+  const a = Number(row.sizeA) || 0;
+  const b = Number(row.sizeB) || 0;
+
+  if (isSqFtUnit(nextUnit)) {
+    const next: any = { ...row, unit: nextUnit, sizeUnit: 'ft' };
+    if (prevSizeUnit === 'm') {
+      if (a > 0) next.sizeA = round2(a * METERS_TO_FEET);
+      if (b > 0) next.sizeB = round2(b * METERS_TO_FEET);
+    }
+    return next;
+  }
+
+  if (isSqMtrUnit(nextUnit)) {
+    const next: any = { ...row, unit: nextUnit, sizeUnit: 'm' };
+    if (prevSizeUnit === 'ft') {
+      if (a > 0) next.sizeA = round2(a / METERS_TO_FEET);
+      if (b > 0) next.sizeB = round2(b / METERS_TO_FEET);
+    }
+    return next;
+  }
+
   return { ...row, unit: nextUnit };
 }
 
@@ -83,8 +105,17 @@ export function convertLineItemOnSizeUnitChange<
     sizeUnit?: SizeUnit | string;
   },
 >(row: T, nextSizeUnit: SizeUnit): T {
-  // Switch whether entered SizeA/SizeB are treated as ft or m without altering typed numbers
-  return { ...row, sizeUnit: nextSizeUnit };
+  const prevSizeUnit = resolveSizeUnit(row.sizeUnit, row.unit);
+  if (prevSizeUnit === nextSizeUnit) return { ...row, sizeUnit: nextSizeUnit };
+  const a = Number(row.sizeA) || 0;
+  const b = Number(row.sizeB) || 0;
+  const factor = nextSizeUnit === 'ft' ? METERS_TO_FEET : 1 / METERS_TO_FEET;
+  return {
+    ...row,
+    sizeUnit: nextSizeUnit,
+    ...(a > 0 ? { sizeA: round2(a * factor) } : {}),
+    ...(b > 0 ? { sizeB: round2(b * factor) } : {}),
+  };
 }
 
 export function calculateAreaMetrics(

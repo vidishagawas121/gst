@@ -320,6 +320,17 @@ export const LoginPage: React.FC = () => {
               Refund Policy
             </Link>
           </div>
+          <div className="pt-2 border-t border-slate-100/80 text-[11px] text-slate-500">
+            Developed &amp; Owned by{' '}
+            <a
+              href="https://fouriseindia.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#0f2942] hover:text-[#0284c7] hover:underline"
+            >
+              Fourise Software Solution Private Limited
+            </a>
+          </div>
         </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
-export const SQFT_TO_SQMTR = 10.7639;
-export const METERS_TO_FEET = 3.28084;
+export const SQFT_TO_SQMTR = 10.7639104167;
+export const METERS_TO_FEET = 1 / 0.3048;
 export type SizeUnit = 'ft' | 'm';
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;

@@ -99,7 +99,7 @@ export interface InvoiceCalculationResult {
   slabBreakdown: TaxSlabSummary[];
 }
 
-export const SQFT_TO_SQMTR = 10.7639;
+export const SQFT_TO_SQMTR = 10.7639104167;
 
 export function isSqFtUnit(unit?: string): boolean {
   if (!unit) return false;

@@ -12,7 +12,7 @@ describe('GST & Plywood Calculation Unit Tests', () => {
   it('computes SQMTR accurately for plywood dimensions', () => {
     expect(calculateSqMtr(2.44, 1.22, 10)).toBe(29.768);
     expect(calculateSqMtr(2.14, 1.22, 20)).toBe(52.216);
-    // Feet -> Sq.Ft. -> convert to Sq.Mtr. using 10.7639 factor
+    // Feet -> Sq.Ft. -> convert to Sq.Mtr. using 10.7639104167 factor
     expect(calculateSqMtr(8, 4, 2, 'ft', 'Sq.Ft.')).toBe(5.946);
     expect(calculateSqMtr(8, 4, 1, 'ft', 'Sq.Mtr.')).toBe(2.973);
   });

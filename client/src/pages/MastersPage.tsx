@@ -945,8 +945,8 @@ export const ProductMasterPage: React.FC = () => {
               {previewArea.sizeUnit === 'ft' ? (
                 <>
                   Area per sheet ({Number(form.sizeA || 0)} × {Number(form.sizeB || 0)} ft):{' '}
-                  <strong>{previewArea.sqFt.toFixed(2)} Sq.Ft.</strong> ÷ 10.7639 ={' '}
-                  <strong>{previewArea.sqMtr.toFixed(3)} Sq.Mtr.</strong>
+                  <strong>{previewArea.sqFt.toFixed(2)} Sq.Ft.</strong> (
+                  <strong>{previewArea.sqMtr.toFixed(3)} Sq.Mtr.</strong>)
                 </>
               ) : (
                 <>

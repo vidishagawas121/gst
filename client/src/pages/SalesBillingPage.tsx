@@ -1604,8 +1604,8 @@ export const SalesInvoiceFormPage: React.FC = () => {
                               value={resolveSizeUnit(row.sizeUnit, row.unit)}
                               onChange={(e) => updateItem(idx, 'sizeUnit', e.target.value as 'ft' | 'm')}
                             >
-                              <option value="ft">Feet (÷10.7639)</option>
-                              <option value="m">Meters (m)</option>
+                              <option value="ft">ft</option>
+                              <option value="m">m</option>
                             </select>
                           </div>
                         </>
@@ -1838,7 +1838,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                               className="w-full px-1 py-1 border border-slate-300 rounded bg-white text-[11px]"
                               value={resolveSizeUnit(row.sizeUnit, row.unit)}
                               onChange={(e) => updateItem(idx, 'sizeUnit', e.target.value as 'ft' | 'm')}
-                              title="Dimension Unit (Feet converts via ÷10.7639)"
+                              title="Dimension Unit"
                             >
                               <option value="ft">ft</option>
                               <option value="m">m</option>

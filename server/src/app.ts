@@ -105,8 +105,19 @@ export function createApp() {
 
   const clientIndex = path.join(env.clientDistDir, 'index.html');
   if (!env.isVercel && env.serveClient && fs.existsSync(clientIndex)) {
-    app.use(express.static(env.clientDistDir, { maxAge: env.isProduction ? '7d' : 0 }));
+    app.use(
+      express.static(env.clientDistDir, {
+        maxAge: env.isProduction ? '7d' : 0,
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === 'index.html' || base === 'sw.js' || base === 'manifest.webmanifest') {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(clientIndex);
     });
   } else {

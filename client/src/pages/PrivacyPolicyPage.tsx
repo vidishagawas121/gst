@@ -69,11 +69,11 @@ const LegalDocumentShell: React.FC<{
 export const PrivacyPolicyPage: React.FC = () => (
   <LegalDocumentShell
     title="Privacy Policy"
-    subtitle="Easy Invoice · Effective Date: December 2026"
+    subtitle="Invise · Effective Date: December 2026"
     icon={<ShieldCheck className="w-6 h-6" />}
   >
     <p className="text-xs sm:text-sm text-slate-600">
-      This Privacy Policy explains how <strong>Easy Invoice</strong> collects, uses,
+      This Privacy Policy explains how <strong>Invise</strong> collects, uses,
       stores, and protects information when shop owners, businesses, and staff members use our
       billing, inventory, GST reporting, and accounting platform.
     </p>
@@ -148,11 +148,11 @@ export const PrivacyPolicyPage: React.FC = () => (
 export const TermsConditionsPage: React.FC = () => (
   <LegalDocumentShell
     title="Terms & Conditions"
-    subtitle="Easy Invoice · Effective Date: December 2026"
+    subtitle="Invise · Effective Date: December 2026"
     icon={<FileText className="w-6 h-6" />}
   >
     <p className="text-xs sm:text-sm text-slate-600">
-      By accessing or creating an account on <strong>Easy Invoice</strong>, you agree to
+      By accessing or creating an account on <strong>Invise</strong>, you agree to
       be bound by these Terms &amp; Conditions on behalf of yourself and the business you represent.
     </p>
 
@@ -211,12 +211,12 @@ export const TermsConditionsPage: React.FC = () => (
 export const RefundPolicyPage: React.FC = () => (
   <LegalDocumentShell
     title="Refund & Cancellation Policy"
-    subtitle="Easy Invoice · Effective Date: December 2026"
+    subtitle="Invise · Effective Date: December 2026"
     icon={<RefreshCw className="w-6 h-6" />}
   >
     <p className="text-xs sm:text-sm text-slate-600">
       This Refund &amp; Cancellation Policy outlines how subscription cancellations and refund
-      requests are handled for <strong>Easy Invoice</strong> plans.
+      requests are handled for <strong>Invise</strong> plans.
     </p>
 
     <section className="space-y-1.5">

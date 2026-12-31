@@ -101,8 +101,8 @@ export const LoginPage: React.FC = () => {
               />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-[#0f2942]">Easy Invoice</h1>
-              <p className="text-xs text-slate-500">GST Billing, Inventory &amp; Accounts</p>
+              <h1 className="text-xl font-bold text-[#0f2942]">Invise</h1>
+              <p className="text-xs text-slate-500">Easy Invoice, Estimate &amp; Billing</p>
             </div>
           </div>
 

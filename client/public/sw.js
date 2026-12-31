@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smartgst-erp-v1';
+const CACHE_NAME = 'easy-invoice-v2';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

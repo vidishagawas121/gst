@@ -451,7 +451,7 @@ export const Layout: React.FC = () => {
               </button>
               <Link to="/" className="truncate min-w-0">
                 <div className="text-sm font-bold tracking-wide text-white leading-tight truncate">
-                  {activeCompany?.name || 'Easy Invoice'}
+                  {activeCompany?.name || 'Invise'}
                 </div>
                 <div className="text-[10px] text-sky-200/80 uppercase tracking-wider truncate">
                   {industryProfile?.shortLabel || 'Billing & Inventory'}
@@ -866,7 +866,7 @@ export const Layout: React.FC = () => {
               <button
                 type="button"
                 onClick={handleInstallApp}
-                title="Install Easy Invoice App"
+                title="Install Invise App"
                 className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0f2942] hover:bg-[#173a5e] text-white text-xs font-semibold cursor-pointer transition shadow-2xs"
               >
                 <Smartphone className="w-3.5 h-3.5" /> Install App

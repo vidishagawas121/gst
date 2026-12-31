@@ -1,7 +1,7 @@
 {
-  "name": "Easy Invoice — Billing & Inventory",
-  "short_name": "Easy Invoice",
-  "description": "GST & Non-GST Billing, UPI QR, Khata Reminders, Inventory & Accounting",
+  "name": "Invise — Easy Invoice, Estimate & Billing",
+  "short_name": "Invise",
+  "description": "Easy Invoice, Estimate & Billing",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

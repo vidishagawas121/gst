@@ -12,6 +12,48 @@ describe('GST & Plywood Calculation Unit Tests', () => {
   it('computes SQMTR accurately for plywood dimensions', () => {
     expect(calculateSqMtr(2.44, 1.22, 10)).toBe(29.768);
     expect(calculateSqMtr(2.14, 1.22, 20)).toBe(52.216);
+    // Feet -> Sq.Ft. -> convert to Sq.Mtr. using 10.7639 factor
+    expect(calculateSqMtr(8, 4, 2, 'ft', 'Sq.Ft.')).toBe(5.946);
+    expect(calculateSqMtr(8, 4, 1, 'ft', 'Sq.Mtr.')).toBe(2.973);
+  });
+
+  it('bills converted Sq.Mtr. for both Sq.Mtr. and Sq.Ft. units regardless of stale useSqMtr=false', () => {
+    const res = calculateInvoiceTotals({
+      companyStateCode: '27',
+      placeOfSupplyStateCode: '27',
+      items: [
+        {
+          productName: '18MM Plywood',
+          unit: 'Sq.Ft.',
+          sizeA: 8,
+          sizeB: 4,
+          sizeUnit: 'ft',
+          quantity: 2,
+          useSqMtr: false,
+          rate: 100,
+          gstPercent: 18,
+        },
+        {
+          productName: '12MM Plywood',
+          unit: 'Sq.Mtr.',
+          sizeA: 8,
+          sizeB: 4,
+          sizeUnit: 'ft',
+          quantity: 1,
+          useSqMtr: false,
+          rate: 100,
+          gstPercent: 18,
+        },
+      ],
+    });
+    expect(res.items[0].sqFt).toBe(64);
+    expect(res.items[0].sqMtr).toBe(5.946);
+    expect(res.items[0].billableQty).toBe(5.946);
+    expect(res.items[0].taxableValue).toBe(594.6);
+    expect(res.items[1].sqFt).toBe(32);
+    expect(res.items[1].sqMtr).toBe(2.973);
+    expect(res.items[1].billableQty).toBe(2.973);
+    expect(res.items[1].taxableValue).toBe(297.3);
   });
 
   it('calculates intra-state CGST + SGST, multiple slabs, discounts, and rounding', () => {

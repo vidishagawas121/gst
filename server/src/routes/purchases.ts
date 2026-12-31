@@ -34,6 +34,7 @@ const itemZod = z.object({
   sizeA: z.coerce.number().optional().default(0),
   sizeB: z.coerce.number().optional().default(0),
   sizeC: z.coerce.number().optional().default(0),
+  sizeUnit: z.enum(['ft', 'm']).nullish().transform((v) => v ?? undefined),
   quantity: z.coerce.number().positive(),
   freeQuantity: z.coerce.number().optional().default(0),
   useSqMtr: z.boolean().optional(),

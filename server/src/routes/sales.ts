@@ -20,6 +20,7 @@ import { applyStockChanges } from '../services/stockService.js';
 import { recordBalancedJournal, recordCustomerLedger } from '../services/ledgerService.js';
 import { logAudit } from '../services/auditService.js';
 import { generateCombinedInvoicesPdfBuffer, generateDocumentPdfBuffer } from '../services/pdfService.js';
+import { generateSaleRegisterExcelBuffer } from '../services/excelService.js';
 import { assertCanCreateSalesInvoice, getCompanyPlanUsage } from '../services/planLimitsService.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { calculateInvoiceTotals, round2 } from '../utils/gstCalculator.js';
@@ -163,6 +164,7 @@ const lineItemZod = z.object({
   sizeA: z.coerce.number().nullish().transform((v) => v ?? 0),
   sizeB: z.coerce.number().nullish().transform((v) => v ?? 0),
   sizeC: z.coerce.number().nullish().transform((v) => v ?? 0),
+  sizeUnit: z.enum(['ft', 'm']).nullish().transform((v) => v ?? undefined),
   quantity: z.coerce.number().positive('Quantity must be greater than 0'),
   freeQuantity: z.coerce.number().nullish().transform((v) => v ?? 0),
   useSqMtr: z.boolean().nullish().transform((v) => v ?? undefined),
@@ -707,8 +709,8 @@ router.get(
   }),
 );
 
-// Consolidated / Combined Multi-Invoice PDF (Monthly / Weekly / Selective + End Summary Page)
-const combinedPdfSchema = z.object({
+// Consolidated / Combined Multi-Invoice PDF & Sale Register Excel
+const combinedExportSchema = z.object({
   invoiceIds: z.array(z.string()).optional(),
   customerId: z.string().optional(),
   status: z.string().optional(),
@@ -717,68 +719,134 @@ const combinedPdfSchema = z.object({
   to: z.string().optional(),
   search: z.string().optional(),
   periodLabel: z.string().optional(),
+  allYears: z.boolean().optional(),
 });
+
+async function querySalesInvoicesForExport(
+  req: { companyId?: Types.ObjectId; financialYearId?: Types.ObjectId },
+  body: z.infer<typeof combinedExportSchema>,
+  limit = 100,
+) {
+  const filter: Record<string, unknown> = {
+    companyId: req.companyId,
+  };
+
+  const validIds = (body.invoiceIds || []).filter((id) => Types.ObjectId.isValid(id));
+  if (validIds.length > 0) {
+    filter._id = { $in: validIds.map((id) => new Types.ObjectId(id)) };
+  } else {
+    if (!body.allYears && req.financialYearId) filter.financialYearId = req.financialYearId;
+    if (body.status) {
+      filter.status = body.status;
+    } else {
+      filter.status = { $ne: 'CANCELLED' };
+    }
+    if (body.billType) filter.billType = body.billType;
+    if (body.customerId && Types.ObjectId.isValid(body.customerId)) {
+      filter.customerId = body.customerId;
+    }
+    if (body.from || body.to) {
+      filter.invoiceDate = {
+        ...(body.from ? { $gte: new Date(String(body.from)) } : {}),
+        ...(body.to ? { $lte: new Date(String(body.to) + 'T23:59:59.999Z') } : {}),
+      };
+    }
+    const q = (body.search || '').trim();
+    if (q) {
+      filter.$or = [
+        { invoiceNumber: { $regex: q, $options: 'i' } },
+        { customerName: { $regex: q, $options: 'i' } },
+        { customerGstin: { $regex: q, $options: 'i' } },
+        { site: { $regex: q, $options: 'i' } },
+        { 'printConfig.customCompanyName': { $regex: q, $options: 'i' } },
+      ];
+    }
+  }
+
+  const invoices = await SalesInvoice.find(filter)
+    .sort({ invoiceDate: 1, invoiceSeq: 1 })
+    .limit(limit)
+    .lean();
+
+  if (invoices.length === 0) {
+    throw new AppError('No matching invoices found to export', 400);
+  }
+
+  const company = await Company.findById(req.companyId).lean();
+  const custIds = Array.from(
+    new Set(
+      invoices
+        .map((inv) => (inv.customerId ? String(inv.customerId) : ''))
+        .filter((id) => Types.ObjectId.isValid(id)),
+    ),
+  );
+  const customerDocs = custIds.length
+    ? await Customer.find({ _id: { $in: custIds }, companyId: req.companyId })
+        .select('name gstin addressLine1 addressLine2')
+        .lean()
+    : [];
+  const customerById = new Map(customerDocs.map((c) => [String(c._id), c]));
+
+  const singleCustomerId =
+    body.customerId && Types.ObjectId.isValid(body.customerId)
+      ? body.customerId
+      : custIds.length === 1 && invoices.every((inv) => String(inv.customerId || '') === custIds[0])
+        ? custIds[0]
+        : '';
+  const customerDoc = singleCustomerId ? customerById.get(singleCustomerId) || null : null;
+
+  const enrichedInvoices = invoices
+    .map((inv) => {
+      const linkedCust = inv.customerId ? customerById.get(String(inv.customerId)) : undefined;
+      return {
+        ...inv,
+        customerGstin: inv.customerGstin || linkedCust?.gstin || '',
+        billingAddress:
+          inv.billingAddress ||
+          (linkedCust
+            ? [linkedCust.addressLine1, linkedCust.addressLine2].filter(Boolean).join(', ')
+            : ''),
+      };
+    })
+    .sort((a, b) => {
+      const nameCmp = (a.customerName || '')
+        .trim()
+        .toLowerCase()
+        .localeCompare((b.customerName || '').trim().toLowerCase());
+      if (nameCmp !== 0) return nameCmp;
+      const dateDiff = new Date(a.invoiceDate).getTime() - new Date(b.invoiceDate).getTime();
+      if (dateDiff !== 0) return dateDiff;
+      return (a.invoiceNumber || '').localeCompare(b.invoiceNumber || '');
+    });
+
+  const uniqueNames = Array.from(new Set(enrichedInvoices.map((i) => i.customerName).filter(Boolean)));
+  const customerName =
+    customerDoc?.name || (uniqueNames.length === 1 ? uniqueNames[0] : 'All Selected Customers');
+  const periodLabel =
+    body.periodLabel ||
+    (validIds.length > 0
+      ? `Selected (${enrichedInvoices.length} Invoices)`
+      : body.from || body.to
+        ? `${body.from || 'Start'} to ${body.to || 'Today'}`
+        : 'All Matching Invoices');
+
+  return {
+    invoices: enrichedInvoices,
+    company,
+    customerDoc,
+    customerName,
+    uniqueNames,
+    periodLabel,
+  };
+}
 
 router.post(
   '/combined-pdf',
   requirePermission('sales', 'print'),
   asyncHandler(async (req, res) => {
-    const body = combinedPdfSchema.parse(req.body || {});
-    const filter: Record<string, unknown> = {
-      companyId: req.companyId,
-    };
-
-    const validIds = (body.invoiceIds || []).filter((id) => Types.ObjectId.isValid(id));
-    if (validIds.length > 0) {
-      filter._id = { $in: validIds.map((id) => new Types.ObjectId(id)) };
-    } else {
-      if (req.financialYearId) filter.financialYearId = req.financialYearId;
-      if (body.status) {
-        filter.status = body.status;
-      } else {
-        filter.status = { $ne: 'CANCELLED' };
-      }
-      if (body.billType) filter.billType = body.billType;
-      if (body.customerId && Types.ObjectId.isValid(body.customerId)) {
-        filter.customerId = body.customerId;
-      }
-      if (body.from || body.to) {
-        filter.invoiceDate = {
-          ...(body.from ? { $gte: new Date(String(body.from)) } : {}),
-          ...(body.to ? { $lte: new Date(String(body.to) + 'T23:59:59.999Z') } : {}),
-        };
-      }
-      const q = (body.search || '').trim();
-      if (q) {
-        filter.$or = [
-          { invoiceNumber: { $regex: q, $options: 'i' } },
-          { customerName: { $regex: q, $options: 'i' } },
-          { customerGstin: { $regex: q, $options: 'i' } },
-          { site: { $regex: q, $options: 'i' } },
-          { 'printConfig.customCompanyName': { $regex: q, $options: 'i' } },
-        ];
-      }
-    }
-
-    const invoices = await SalesInvoice.find(filter)
-      .sort({ invoiceDate: 1, invoiceSeq: 1 })
-      .limit(100)
-      .lean();
-
-    if (invoices.length === 0) {
-      throw new AppError('No matching invoices found to generate combined PDF', 400);
-    }
-
-    const company = await Company.findById(req.companyId).lean();
-    const customerIdForMeta =
-      body.customerId && Types.ObjectId.isValid(body.customerId)
-        ? body.customerId
-        : invoices.every((inv) => inv.customerId && String(inv.customerId) === String(invoices[0].customerId))
-          ? String(invoices[0].customerId)
-          : '';
-    const customerDoc = customerIdForMeta
-      ? await Customer.findOne({ _id: customerIdForMeta, companyId: req.companyId }).lean()
-      : null;
+    const body = combinedExportSchema.parse(req.body || {});
+    const { invoices, company, customerDoc, customerName, uniqueNames, periodLabel } =
+      await querySalesInvoicesForExport(req, body, 500);
 
     const entries = invoices.map((inv) => {
       const resolved = resolveInvoicePdfPayload(inv, company, {});
@@ -788,10 +856,6 @@ router.post(
       };
     });
 
-    const uniqueNames = Array.from(new Set(invoices.map((i) => i.customerName).filter(Boolean)));
-    const customerName =
-      customerDoc?.name || (uniqueNames.length === 1 ? uniqueNames[0] : 'All Selected Customers');
-
     const pdfBuffer = await generateCombinedInvoicesPdfBuffer(entries, company, {
       customerName,
       customerGstin:
@@ -799,13 +863,7 @@ router.post(
       customerAddress:
         [customerDoc?.addressLine1, customerDoc?.addressLine2].filter(Boolean).join(', ') ||
         (uniqueNames.length === 1 ? invoices[0].billingAddress : ''),
-      periodLabel:
-        body.periodLabel ||
-        (validIds.length > 0
-          ? `Selected (${invoices.length} Invoices)`
-          : body.from || body.to
-            ? `${body.from || 'Start'} to ${body.to || 'Today'}`
-            : 'All Matching Invoices'),
+      periodLabel,
     });
 
     const safeClientSlug = customerName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'Invoices';
@@ -815,6 +873,37 @@ router.post(
       `attachment; filename="${safeClientSlug}_Invoices_${invoices.length}.pdf"`,
     );
     res.send(pdfBuffer);
+  }),
+);
+
+router.post(
+  '/export-excel',
+  requirePermission('sales', 'view'),
+  asyncHandler(async (req, res) => {
+    const body = combinedExportSchema.parse(req.body || {});
+    const { invoices, company, customerName, periodLabel } = await querySalesInvoicesForExport(
+      req,
+      body,
+      5000,
+    );
+
+    const excelBuffer = await generateSaleRegisterExcelBuffer(invoices, {
+      companyName: company?.name || '',
+      partyLabel: customerName,
+      periodLabel,
+    });
+
+    const safeClientSlug =
+      customerName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'Sale_Register';
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${safeClientSlug}_Sale_Register.xlsx"`,
+    );
+    res.send(excelBuffer);
   }),
 );
 

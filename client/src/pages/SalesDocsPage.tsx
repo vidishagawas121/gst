@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
-import { buildUpiPaymentUri, formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
+import { buildUpiPaymentUri, calculateAreaMetrics, formatDateIN, formatINR, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import {
   Badge,
@@ -459,6 +459,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
     unit: industryProfile.defaultUnit || 'Sq.Mtr.',
     sizeA: '',
     sizeB: '',
+    sizeUnit: 'ft' as 'ft' | 'm',
     quantity: '',
     rate: '',
     discountPercent: '',
@@ -628,6 +629,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
             ...it,
             sizeA: Number(it.sizeA) || 0,
             sizeB: Number(it.sizeB) || 0,
+            sizeUnit: resolveSizeUnit(it.sizeUnit, it.unit),
             quantity: Number(it.quantity) || 0,
             rate: Number(it.rate) || 0,
             discountPercent: Number(it.discountPercent) || 0,
@@ -679,6 +681,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
               unit: p.unit || 'Sq.Mtr.',
               sizeA: p.sizeA || '',
               sizeB: p.sizeB || '',
+              sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
               quantity: Number(row.quantity) > 0 ? row.quantity : 1,
               rate: p.salesRate || '',
               gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
@@ -689,7 +692,15 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
   };
 
   const updateItem = (idx: number, field: string, value: any) => {
-    setItems((prev) => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
+    setItems((prev) =>
+      prev.map((r, i) => {
+        if (i !== idx) return r;
+        if (field === 'unit' && isSqFtUnit(String(value || ''))) {
+          return { ...r, unit: value, sizeUnit: 'ft' };
+        }
+        return { ...r, [field]: value };
+      }),
+    );
   };
 
   const handleAddItemRow = () => {
@@ -776,6 +787,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                 unit: p.unit || 'Sq.Mtr.',
                 sizeA: p.sizeA || 0,
                 sizeB: p.sizeB || 0,
+                sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
                 rate: p.salesRate || 0,
                 gstPercent: [0, 5, 12, 18, 28].includes(Number(p.gstPercent)) ? Number(p.gstPercent) : 18,
               }
@@ -801,6 +813,8 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
           productName: it.productName.trim(),
           sizeA: Number(it.sizeA) || 0,
           sizeB: Number(it.sizeB) || 0,
+          sizeUnit: resolveSizeUnit(it.sizeUnit, it.unit),
+          useSqMtr: undefined,
           quantity: Number(it.quantity) || 0,
           rate: Number(it.rate) || 0,
           discountPercent: Number(it.discountPercent) || 0,
@@ -938,12 +952,13 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
     const computedItems = items.map((row: any, idx: number) => {
       const pr = calcPreview?.byRowIdx?.[idx];
       const qty = Number(row.quantity) || 0;
-      const sqMtr =
-        row.sizeA > 0 && row.sizeB > 0
-          ? Number((Number(row.sizeA) * Number(row.sizeB) * qty).toFixed(3))
-          : 0;
+      const area = calculateAreaMetrics(row.sizeA, row.sizeB, qty, row.sizeUnit, row.unit);
+      const sqMtr = pr?.sqMtr ?? area.sqMtr;
+      const sqFt = pr?.sqFt ?? area.sqFt;
       return {
         ...row,
+        sizeUnit: area.sizeUnit,
+        sqFt,
         sqMtr,
         cgstPercent: Number(row.gstPercent || 0) / 2,
         sgstPercent: Number(row.gstPercent || 0) / 2,
@@ -1349,10 +1364,9 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
               .map((idx) => {
                 const row = items[idx];
                 const isExpanded = expandedItemIdx === idx;
-                const sq =
-                  row.sizeA > 0 && row.sizeB > 0
-                    ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
-                    : '-';
+                const area = calculateAreaMetrics(row.sizeA, row.sizeB, row.quantity, row.sizeUnit, row.unit);
+                const sq = area.sqMtr > 0 ? area.sqMtr.toFixed(3) : '-';
+                const sqFtDisp = area.sqFt > 0 ? area.sqFt.toFixed(2) : '';
                 const previewRow = calcPreview?.byRowIdx?.[idx];
 
                 if (!isExpanded) {
@@ -1447,6 +1461,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                           value={row.unit}
                           onChange={(e) => updateItem(idx, 'unit', e.target.value)}
                         >
+                          <option value="Sq.Ft.">Sq.Ft.</option>
                           <option value="Sq.Mtr.">Sq.Mtr.</option>
                           <option value="nos">nos</option>
                           <option value="PCS">PCS</option>
@@ -1456,7 +1471,9 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                       {industryProfile.enableDimensions && (
                         <>
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">Size A</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              Size A ({resolveSizeUnit(row.sizeUnit, row.unit)})
+                            </label>
                             <input
                               type="number"
                               step="0.01"
@@ -1467,7 +1484,9 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">Size B</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              Size B ({resolveSizeUnit(row.sizeUnit, row.unit)})
+                            </label>
                             <input
                               type="number"
                               step="0.01"
@@ -1477,11 +1496,22 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                               onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
                             />
                           </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">Size Unit</label>
+                            <select
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                              value={resolveSizeUnit(row.sizeUnit, row.unit)}
+                              onChange={(e) => updateItem(idx, 'sizeUnit', e.target.value as 'ft' | 'm')}
+                            >
+                              <option value="ft">Feet (÷10.7639)</option>
+                              <option value="m">Meters (m)</option>
+                            </select>
+                          </div>
                         </>
                       )}
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-0.5">
-                          Qty {sq !== '-' ? `(SqM: ${sq})` : ''}
+                          Qty {sq !== '-' ? `(${sqFtDisp ? `${sqFtDisp} SqFt → ` : ''}${sq} SqM)` : ''}
                         </label>
                         <input
                           type="number"
@@ -1548,6 +1578,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                     <>
                       <th className="py-2 px-2 w-16">SizeA</th>
                       <th className="py-2 px-2 w-16">SizeB</th>
+                      <th className="py-2 px-1 w-14">ft/m</th>
                     </>
                   )}
                   <th className="py-2 px-2 w-16">Qty</th>
@@ -1577,10 +1608,9 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {items.map((row, idx) => {
-                  const sq =
-                    row.sizeA > 0 && row.sizeB > 0
-                      ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
-                      : '-';
+                  const area = calculateAreaMetrics(row.sizeA, row.sizeB, row.quantity, row.sizeUnit, row.unit);
+                  const sq = area.sqMtr > 0 ? area.sqMtr.toFixed(3) : '-';
+                  const sqFtDisp = area.sqFt > 0 ? area.sqFt.toFixed(2) : '';
                   const previewRow = calcPreview?.byRowIdx?.[idx];
                   return (
                     <tr key={idx}>
@@ -1624,6 +1654,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                           value={row.unit}
                           onChange={(e) => updateItem(idx, 'unit', e.target.value)}
                         >
+                          <option value="Sq.Ft.">Sq.Ft.</option>
                           <option value="Sq.Mtr.">Sq.Mtr.</option>
                           <option value="nos">nos</option>
                           <option value="PCS">PCS</option>
@@ -1652,6 +1683,17 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                               onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
                             />
                           </td>
+                          <td className="py-2 px-1">
+                            <select
+                              className="w-full px-1 py-1 border border-slate-300 rounded bg-white text-[11px]"
+                              value={resolveSizeUnit(row.sizeUnit, row.unit)}
+                              onChange={(e) => updateItem(idx, 'sizeUnit', e.target.value as 'ft' | 'm')}
+                              title="Dimension Unit (Feet converts via ÷10.7639)"
+                            >
+                              <option value="ft">ft</option>
+                              <option value="m">m</option>
+                            </select>
+                          </td>
                         </>
                       )}
                       <td className="py-2 px-1">
@@ -1664,7 +1706,14 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                           onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))}
                         />
                       </td>
-                      {industryProfile.enableDimensions && <td className="py-2 px-2 text-slate-600">{sq}</td>}
+                      {industryProfile.enableDimensions && (
+                        <td className="py-2 px-2 text-slate-600 font-mono">
+                          <div>{sq}</div>
+                          {area.sizeUnit === 'ft' && sqFtDisp && (
+                            <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
+                          )}
+                        </td>
+                      )}
                       <td className="py-2 px-1">
                         <input
                           type="number"

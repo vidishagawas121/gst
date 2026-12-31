@@ -292,6 +292,7 @@ const productSchema = z.object({
   sizeA: z.coerce.number().optional().default(0),
   sizeB: z.coerce.number().optional().default(0),
   sizeC: z.coerce.number().optional().default(0),
+  sizeUnit: z.enum(['ft', 'm']).optional(),
   mm: z.coerce.number().optional().default(0),
   dimensionsText: z.string().optional().default(''),
   batchNo: z.string().optional().default(''),
@@ -332,7 +333,7 @@ router.get(
     }
     if (req.query.slim === 'true') {
       const items = await Product.find(filter)
-        .select('productCode barcode name brand productType hsnCode unit purchaseRate salesRate mrp discountPercent gstPercent sizeA sizeB sizeC dimensionsText currentStock minStockLevel isService batchNo expiryDate warrantyMonths isActive')
+        .select('productCode barcode name brand productType hsnCode unit purchaseRate salesRate mrp discountPercent gstPercent sizeA sizeB sizeC sizeUnit dimensionsText currentStock minStockLevel isService batchNo expiryDate warrantyMonths isActive')
         .sort({ name: 1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -353,7 +354,7 @@ router.post(
   requirePermission('masters', 'create'),
   asyncHandler(async (req, res) => {
     const body = productSchema.parse(req.body);
-    const sq = calculateSqMtr(body.sizeA, body.sizeB, body.openingQty);
+    const sq = calculateSqMtr(body.sizeA, body.sizeB, body.openingQty, body.sizeUnit, body.unit);
     const product = await Product.create({
       ...body,
       mfgDate: body.mfgDate ? new Date(body.mfgDate) : undefined,

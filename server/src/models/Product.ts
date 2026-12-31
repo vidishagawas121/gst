@@ -28,6 +28,7 @@ export interface IProduct extends Document {
   sizeA: number;
   sizeB: number;
   sizeC: number;
+  sizeUnit?: 'ft' | 'm';
   mm: number;
   dimensionsText?: string;
   batchNo?: string;
@@ -81,6 +82,7 @@ const ProductSchema = new Schema<IProduct>(
     sizeA: { type: Number, default: 0 },
     sizeB: { type: Number, default: 0 },
     sizeC: { type: Number, default: 0 },
+    sizeUnit: { type: String, enum: ['ft', 'm'] },
     mm: { type: Number, default: 0 },
     dimensionsText: { type: String, default: '' },
     batchNo: { type: String, default: '', trim: true },

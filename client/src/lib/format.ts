@@ -1,3 +1,61 @@
+export const SQFT_TO_SQMTR = 10.7639;
+export type SizeUnit = 'ft' | 'm';
+
+const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
+
+export function isSqFtUnit(unit?: string): boolean {
+  if (!unit) return false;
+  const u = unit.toLowerCase().replace(/[^a-z]/g, '');
+  return u === 'sqft' || u === 'sft' || u === 'sqfeet';
+}
+
+export function isSqMtrUnit(unit?: string): boolean {
+  if (!unit) return false;
+  const u = unit.toLowerCase().replace(/[^a-z]/g, '');
+  return u === 'sqmtr' || u === 'sqm' || u === 'sqmt';
+}
+
+export function isAreaBillingUnit(unit?: string): boolean {
+  return isSqMtrUnit(unit) || isSqFtUnit(unit);
+}
+
+export function resolveSizeUnit(sizeUnit?: string, unit?: string): SizeUnit {
+  if (sizeUnit === 'ft' || sizeUnit === 'm') return sizeUnit;
+  return isSqFtUnit(unit) ? 'ft' : 'm';
+}
+
+export function calculateAreaMetrics(
+  sizeA: number | string = 0,
+  sizeB: number | string = 0,
+  quantity: number | string = 0,
+  sizeUnit?: string,
+  unit?: string,
+): { sqFt: number; sqMtr: number; sizeUnit: SizeUnit } {
+  const a = Number(sizeA) || 0;
+  const b = Number(sizeB) || 0;
+  const qty = Number(quantity) || 0;
+  const resolved = resolveSizeUnit(sizeUnit, unit);
+
+  if (a > 0 && b > 0 && qty > 0) {
+    if (resolved === 'ft') {
+      const sqFt = round3(a * b * qty);
+      const sqMtr = round3(sqFt / SQFT_TO_SQMTR);
+      return { sqFt, sqMtr, sizeUnit: resolved };
+    }
+    const sqMtr = round3(a * b * qty);
+    const sqFt = round3(sqMtr * SQFT_TO_SQMTR);
+    return { sqFt, sqMtr, sizeUnit: resolved };
+  }
+
+  if (qty > 0 && isSqFtUnit(unit)) {
+    const sqFt = round3(qty);
+    const sqMtr = round3(sqFt / SQFT_TO_SQMTR);
+    return { sqFt, sqMtr, sizeUnit: 'ft' };
+  }
+
+  return { sqFt: 0, sqMtr: 0, sizeUnit: resolved };
+}
+
 export function formatINR(amount: number | undefined | null): string {
   const val = Number(amount) || 0;
   return new Intl.NumberFormat('en-IN', {

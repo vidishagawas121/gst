@@ -118,7 +118,8 @@ export async function seedStarterCatalogForCompany(
   const productDocs = specs.map((item) => {
     const sizeA = item.sizeA || 0;
     const sizeB = item.sizeB || 0;
-    const sqMtr = item.isService ? 0 : calculateSqMtr(sizeA, sizeB, item.openingQty);
+    const sizeUnit = sizeA > 0 && sizeB > 0 ? ('m' as const) : undefined;
+    const sqMtr = item.isService ? 0 : calculateSqMtr(sizeA, sizeB, item.openingQty, sizeUnit, item.unit);
     const expiryDate = item.expiryDaysFromNow
       ? new Date(Date.now() + item.expiryDaysFromNow * 24 * 60 * 60 * 1000)
       : undefined;
@@ -138,6 +139,7 @@ export async function seedStarterCatalogForCompany(
       gstPercent: item.gstPercent,
       sizeA,
       sizeB,
+      sizeUnit,
       batchNo: item.batchNo || '',
       expiryDate,
       warrantyMonths: item.warrantyMonths || 0,

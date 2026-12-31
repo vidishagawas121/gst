@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download, Edit, MessageCircle, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api, apiUrl } from '../lib/api';
-import { formatINR, resizeImageFileToDataUrl } from '../lib/format';
+import { calculateAreaMetrics, formatINR, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit } from '../lib/format';
 import { Badge, Button, Card, InputField, Modal, PageHeader, PageTabs, SelectField } from '../components/UI';
 import { PaymentReminderModal, PaymentReminderTarget } from '../components/PaymentReminderModal';
 import { useAuth } from '../context/AuthContext';
@@ -566,9 +566,10 @@ export const ProductMasterPage: React.FC = () => {
     mrp: 0,
     discountPercent: 0,
     gstPercent: 18,
-    sizeA: industryProfile.enableDimensions ? 2.44 : 0,
-    sizeB: industryProfile.enableDimensions ? 1.22 : 0,
+    sizeA: industryProfile.enableDimensions ? 8 : 0,
+    sizeB: industryProfile.enableDimensions ? 4 : 0,
     sizeC: 0,
+    sizeUnit: 'ft' as 'ft' | 'm',
     mm: industryProfile.enableDimensions ? 18 : 0,
     batchNo: '',
     mfgDate: '',
@@ -606,7 +607,7 @@ export const ProductMasterPage: React.FC = () => {
     },
   });
 
-  const previewSqMtr = Number(form.sizeA || 0) * Number(form.sizeB || 0);
+  const previewArea = calculateAreaMetrics(form.sizeA, form.sizeB, 1, form.sizeUnit, form.unit);
 
   return (
     <div>
@@ -634,9 +635,10 @@ export const ProductMasterPage: React.FC = () => {
                 mrp: 0,
                 discountPercent: 0,
                 gstPercent: 18,
-                sizeA: industryProfile.enableDimensions ? 2.44 : 0,
-                sizeB: industryProfile.enableDimensions ? 1.22 : 0,
+                sizeA: industryProfile.enableDimensions ? 8 : 0,
+                sizeB: industryProfile.enableDimensions ? 4 : 0,
                 sizeC: 0,
+                sizeUnit: 'ft',
                 mm: industryProfile.enableDimensions ? 18 : 0,
                 batchNo: '',
                 mfgDate: '',
@@ -727,6 +729,7 @@ export const ProductMasterPage: React.FC = () => {
                     setSerialText((p.serialNumbers || []).join(', '));
                     setForm({
                       ...p,
+                      sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
                       mfgDate: p.mfgDate ? String(p.mfgDate).slice(0, 10) : '',
                       expiryDate: p.expiryDate ? String(p.expiryDate).slice(0, 10) : '',
                     });
@@ -801,6 +804,7 @@ export const ProductMasterPage: React.FC = () => {
                         setSerialText((p.serialNumbers || []).join(', '));
                         setForm({
                           ...p,
+                          sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
                           mfgDate: p.mfgDate ? String(p.mfgDate).slice(0, 10) : '',
                           expiryDate: p.expiryDate ? String(p.expiryDate).slice(0, 10) : '',
                         });
@@ -851,7 +855,19 @@ export const ProductMasterPage: React.FC = () => {
           </datalist>
           <InputField label="Category / Type" value={form.productType} onChange={(e) => setForm({ ...form, productType: e.target.value })} />
           <InputField label={industryProfile.taxCodeLabel} value={form.hsnCode} onChange={(e) => setForm({ ...form, hsnCode: e.target.value })} />
-          <SelectField label="Unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
+          <SelectField
+            label="Unit"
+            value={form.unit}
+            onChange={(e) => {
+              const nextUnit = e.target.value;
+              setForm({
+                ...form,
+                unit: nextUnit,
+                sizeUnit: isSqFtUnit(nextUnit) ? 'ft' : form.sizeUnit,
+              });
+            }}
+          >
+            <option value="Sq.Ft.">Sq.Ft.</option>
             <option value="Sq.Mtr.">Sq.Mtr.</option>
             <option value="nos">nos</option>
             <option value="PCS">PCS</option>
@@ -874,8 +890,28 @@ export const ProductMasterPage: React.FC = () => {
           </SelectField>
           {industryProfile.enableDimensions && (
             <>
-              <InputField label="Size A (Length m)" type="number" step="0.01" value={form.sizeA} onChange={(e) => setForm({ ...form, sizeA: e.target.value })} />
-              <InputField label="Size B (Width m)" type="number" step="0.01" value={form.sizeB} onChange={(e) => setForm({ ...form, sizeB: e.target.value })} />
+              <SelectField
+                label="Size Unit"
+                value={form.sizeUnit || 'ft'}
+                onChange={(e) => setForm({ ...form, sizeUnit: e.target.value as 'ft' | 'm' })}
+              >
+                <option value="ft">Feet (ft → ÷10.7639)</option>
+                <option value="m">Meters (m)</option>
+              </SelectField>
+              <InputField
+                label={`Size A (Length ${form.sizeUnit === 'm' ? 'm' : 'ft'})`}
+                type="number"
+                step="0.01"
+                value={form.sizeA}
+                onChange={(e) => setForm({ ...form, sizeA: e.target.value })}
+              />
+              <InputField
+                label={`Size B (Width ${form.sizeUnit === 'm' ? 'm' : 'ft'})`}
+                type="number"
+                step="0.01"
+                value={form.sizeB}
+                onChange={(e) => setForm({ ...form, sizeB: e.target.value })}
+              />
               <InputField label="Size C / Thickness (mm)" type="number" step="0.01" value={form.mm} onChange={(e) => setForm({ ...form, mm: e.target.value })} />
             </>
           )}
@@ -913,7 +949,18 @@ export const ProductMasterPage: React.FC = () => {
           </div>
           {industryProfile.enableDimensions && (
             <div className="sm:col-span-3 p-2.5 bg-sky-50 border border-sky-200 rounded-lg text-xs text-sky-900">
-              Area per sheet (`SizeA × SizeB`): <strong>{previewSqMtr.toFixed(3)} Sq.Mtr.</strong>
+              {previewArea.sizeUnit === 'ft' ? (
+                <>
+                  Area per sheet ({Number(form.sizeA || 0)} × {Number(form.sizeB || 0)} ft):{' '}
+                  <strong>{previewArea.sqFt.toFixed(2)} Sq.Ft.</strong> ÷ 10.7639 ={' '}
+                  <strong>{previewArea.sqMtr.toFixed(3)} Sq.Mtr.</strong>
+                </>
+              ) : (
+                <>
+                  Area per sheet ({Number(form.sizeA || 0)} × {Number(form.sizeB || 0)} m):{' '}
+                  <strong>{previewArea.sqMtr.toFixed(3)} Sq.Mtr.</strong> ({previewArea.sqFt.toFixed(2)} Sq.Ft.)
+                </>
+              )}
             </div>
           )}
           <div className="sm:col-span-3 flex justify-end gap-2 pt-2">

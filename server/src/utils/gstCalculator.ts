@@ -8,6 +8,8 @@ export const fromPaise = (paise: number): number => Math.round(paise) / 100;
 export const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
 export const round3 = (n: number): number => Math.round((Number(n) || 0) * 1000) / 1000;
 
+export type SizeUnit = 'ft' | 'm';
+
 export interface LineItemInput {
   productId?: string;
   productCode?: string;
@@ -24,6 +26,7 @@ export interface LineItemInput {
   sizeA?: number;
   sizeB?: number;
   sizeC?: number;
+  sizeUnit?: SizeUnit;
   quantity: number;
   freeQuantity?: number;
   useSqMtr?: boolean;
@@ -38,6 +41,7 @@ export interface LineItemInput {
 }
 
 export interface ComputedLineItem extends LineItemInput {
+  sqFt: number;
   sqMtr: number;
   billableQty: number;
   grossAmount: number;
@@ -95,15 +99,69 @@ export interface InvoiceCalculationResult {
   slabBreakdown: TaxSlabSummary[];
 }
 
+export const SQFT_TO_SQMTR = 10.7639;
+
+export function isSqFtUnit(unit?: string): boolean {
+  if (!unit) return false;
+  const u = unit.toLowerCase().replace(/[^a-z]/g, '');
+  return u === 'sqft' || u === 'sft' || u === 'sqfeet';
+}
+
 export function isSqMtrUnit(unit?: string): boolean {
   if (!unit) return false;
   const u = unit.toLowerCase().replace(/[^a-z]/g, '');
   return u === 'sqmtr' || u === 'sqm' || u === 'sqmt';
 }
 
-export function calculateSqMtr(sizeA = 0, sizeB = 0, quantity = 0): number {
-  if (!sizeA || !sizeB || !quantity) return 0;
-  return round3(Number(sizeA) * Number(sizeB) * Number(quantity));
+export function isAreaBillingUnit(unit?: string): boolean {
+  return isSqMtrUnit(unit) || isSqFtUnit(unit);
+}
+
+export function resolveSizeUnit(sizeUnit?: string, unit?: string): SizeUnit {
+  if (sizeUnit === 'ft' || sizeUnit === 'm') return sizeUnit;
+  return isSqFtUnit(unit) ? 'ft' : 'm';
+}
+
+export function calculateAreaMetrics(
+  sizeA = 0,
+  sizeB = 0,
+  quantity = 0,
+  sizeUnit?: string,
+  unit?: string,
+): { sqFt: number; sqMtr: number; sizeUnit: SizeUnit } {
+  const a = Number(sizeA) || 0;
+  const b = Number(sizeB) || 0;
+  const qty = Number(quantity) || 0;
+  const resolved = resolveSizeUnit(sizeUnit, unit);
+
+  if (a > 0 && b > 0 && qty > 0) {
+    if (resolved === 'ft') {
+      const sqFt = round3(a * b * qty);
+      const sqMtr = round3(sqFt / SQFT_TO_SQMTR);
+      return { sqFt, sqMtr, sizeUnit: resolved };
+    }
+    const sqMtr = round3(a * b * qty);
+    const sqFt = round3(sqMtr * SQFT_TO_SQMTR);
+    return { sqFt, sqMtr, sizeUnit: resolved };
+  }
+
+  if (qty > 0 && isSqFtUnit(unit)) {
+    const sqFt = round3(qty);
+    const sqMtr = round3(sqFt / SQFT_TO_SQMTR);
+    return { sqFt, sqMtr, sizeUnit: 'ft' };
+  }
+
+  return { sqFt: 0, sqMtr: 0, sizeUnit: resolved };
+}
+
+export function calculateSqMtr(
+  sizeA = 0,
+  sizeB = 0,
+  quantity = 0,
+  sizeUnit?: string,
+  unit?: string,
+): number {
+  return calculateAreaMetrics(sizeA, sizeB, quantity, sizeUnit, unit).sqMtr;
 }
 
 export function calculateInvoiceTotals(input: InvoiceCalculationInput): InvoiceCalculationResult {
@@ -127,9 +185,9 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): InvoiceC
     const qty = Number(item.quantity) || 0;
     const sizeA = Number(item.sizeA) || 0;
     const sizeB = Number(item.sizeB) || 0;
-    const sqMtr = calculateSqMtr(sizeA, sizeB, qty);
-    const useSq =
-      item.useSqMtr !== undefined ? item.useSqMtr : isSqMtrUnit(item.unit) && sqMtr > 0;
+    const area = calculateAreaMetrics(sizeA, sizeB, qty, item.sizeUnit, item.unit);
+    const sqMtr = area.sqMtr;
+    const useSq = isAreaBillingUnit(item.unit) && sqMtr > 0;
     const billableQty = useSq ? sqMtr : qty;
 
     const grossPaise = Math.round(billableQty * toPaise(item.rate));
@@ -182,7 +240,10 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): InvoiceC
 
     return {
       ...item,
+      sizeUnit: area.sizeUnit,
+      sqFt: area.sqFt,
       sqMtr,
+      useSqMtr: useSq,
       billableQty: round3(billableQty),
       grossAmount: fromPaise(grossPaise),
       discountAmount: fromPaise(dis1Paise),

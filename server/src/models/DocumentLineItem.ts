@@ -16,8 +16,10 @@ export interface IDocumentLineItem {
   sizeA: number;
   sizeB: number;
   sizeC: number;
+  sizeUnit?: 'ft' | 'm';
   quantity: number;
   freeQuantity: number;
+  sqFt?: number;
   sqMtr: number;
   billableQty: number;
   useSqMtr?: boolean;
@@ -59,11 +61,13 @@ export const DocumentLineItemSchema = new Schema<IDocumentLineItem>(
     sizeA: { type: Number, default: 0 },
     sizeB: { type: Number, default: 0 },
     sizeC: { type: Number, default: 0 },
+    sizeUnit: { type: String, enum: ['ft', 'm'] },
     quantity: { type: Number, required: true },
     freeQuantity: { type: Number, default: 0 },
+    sqFt: { type: Number, default: 0 },
     sqMtr: { type: Number, default: 0 },
     billableQty: { type: Number, default: 0 },
-    useSqMtr: { type: Boolean, default: false },
+    useSqMtr: { type: Boolean },
     rate: { type: Number, required: true },
     purchaseRate: { type: Number, default: 0 },
     discountPercent: { type: Number, default: 0 },

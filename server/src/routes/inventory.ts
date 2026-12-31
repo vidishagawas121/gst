@@ -119,7 +119,7 @@ router.post(
     const body = schema.parse(req.body);
     const prod = await Product.findOne({ _id: body.productId, companyId: req.companyId }).lean();
     if (!prod) throw new AppError('Product not found', 404);
-    const sq = calculateSqMtr(prod.sizeA, prod.sizeB, body.quantity);
+    const sq = calculateSqMtr(prod.sizeA, prod.sizeB, body.quantity, prod.sizeUnit, prod.unit);
 
     await runWithTransaction(async (session) => {
       await applyStockChanges({

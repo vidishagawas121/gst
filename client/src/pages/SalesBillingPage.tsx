@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Calendar, ChevronDown, ChevronUp, Copy, Eye, FileDown, ImagePlus, Palette, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Copy, Eye, FileDown, FileSpreadsheet, ImagePlus, Palette, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
-import { buildUpiPaymentUri, formatDateIN, formatINR, resizeImageFileToDataUrl, toInputDate } from '../lib/format';
+import { buildUpiPaymentUri, calculateAreaMetrics, formatDateIN, formatINR, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField, WhatsAppIcon } from '../components/UI';
 import {
@@ -94,6 +94,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
     sizeA: '',
     sizeB: '',
     sizeC: '',
+    sizeUnit: 'ft' as 'ft' | 'm',
     quantity: '',
     freeQuantity: 0,
     rate: '',
@@ -183,6 +184,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
     gstPercent: '18',
     sizeA: '0',
     sizeB: '0',
+    sizeUnit: 'ft' as 'ft' | 'm',
     openingQty: '0',
     minStockLevel: '0',
     barcode: '',
@@ -250,7 +252,13 @@ export const SalesInvoiceFormPage: React.FC = () => {
                 { mode: 'UPI', amount: 0, referenceNo: '' },
               ],
         });
-        setItems(d.items || []);
+        setItems(
+          (d.items || []).map((it: any) => ({
+            ...it,
+            sizeUnit: resolveSizeUnit(it.sizeUnit, it.unit),
+            useSqMtr: undefined,
+          })),
+        );
         if (editId && Array.isArray(d.items) && d.items.length > 0) {
           setExpandedItemIdx(d.items.length - 1);
         }
@@ -297,7 +305,13 @@ export const SalesInvoiceFormPage: React.FC = () => {
             sourceDocType: fromType,
             sourceDocId: fromId,
           }));
-          setItems(found.items || []);
+          setItems(
+            (found.items || []).map((it: any) => ({
+              ...it,
+              sizeUnit: resolveSizeUnit(it.sizeUnit, it.unit),
+              useSqMtr: undefined,
+            })),
+          );
         }
       }
     };
@@ -322,6 +336,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
             sizeA: Number(item.sizeA) || 0,
             sizeB: Number(item.sizeB) || 0,
             sizeC: Number(item.sizeC) || 0,
+            sizeUnit: resolveSizeUnit(item.sizeUnit, item.unit),
             quantity: Number(item.quantity) || 0,
             freeQuantity: Number(item.freeQuantity) || 0,
             rate: Number(item.rate) || 0,
@@ -420,6 +435,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
             sizeA: p.sizeA || '',
             sizeB: p.sizeB || '',
             sizeC: p.sizeC || '',
+            sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
             quantity: Number(row.quantity) > 0 ? row.quantity : 1,
             rate: p.salesRate || '',
             purchaseRate: p.purchaseRate || 0,
@@ -457,6 +473,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
       gstPercent: String(currentRow?.gstPercent ?? 18),
       sizeA: String(currentRow?.sizeA || 0),
       sizeB: String(currentRow?.sizeB || 0),
+      sizeUnit: (currentRow?.sizeUnit as 'ft' | 'm') || 'ft',
       openingQty: '0',
       minStockLevel: '0',
       barcode: currentRow?.barcode || '',
@@ -482,6 +499,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
         gstPercent: Number(quickProdForm.gstPercent) || 0,
         sizeA: Number(quickProdForm.sizeA) || 0,
         sizeB: Number(quickProdForm.sizeB) || 0,
+        sizeUnit: quickProdForm.sizeUnit || 'ft',
         openingQty: Number(quickProdForm.openingQty) || 0,
         minStockLevel: Number(quickProdForm.minStockLevel) || 0,
         barcode: quickProdForm.barcode.trim(),
@@ -538,6 +556,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
           sizeA: p.sizeA || 0,
           sizeB: p.sizeB || 0,
           sizeC: 0,
+          sizeUnit: resolveSizeUnit(p.sizeUnit, p.unit),
           quantity: 1,
           freeQuantity: 0,
           rate: p.salesRate || 0,
@@ -584,6 +603,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
             .map((s) => s.trim())
             .filter(Boolean);
           return { ...row, serialInput: value, serialNumbers };
+        }
+        if (field === 'unit' && isSqFtUnit(String(value || ''))) {
+          return { ...row, unit: value, sizeUnit: 'ft' };
         }
         return { ...row, [field]: value };
       }),
@@ -644,6 +666,8 @@ export const SalesInvoiceFormPage: React.FC = () => {
         sizeA: Number(it.sizeA) || 0,
         sizeB: Number(it.sizeB) || 0,
         sizeC: Number(it.sizeC) || 0,
+        sizeUnit: resolveSizeUnit(it.sizeUnit, it.unit),
+        useSqMtr: undefined,
         quantity: Number(it.quantity) || 0,
         freeQuantity: Number(it.freeQuantity) || 0,
         rate: Number(it.rate) || 0,
@@ -865,13 +889,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
     const computedItems = items.map((row: any, idx: number) => {
       const pr = calcPreview?.byRowIdx?.[idx];
       const qty = Number(row.quantity) || 0;
-      const sqMtr =
-        row.sizeA > 0 && row.sizeB > 0
-          ? Number((Number(row.sizeA) * Number(row.sizeB) * qty).toFixed(3))
-          : 0;
+      const area = calculateAreaMetrics(row.sizeA, row.sizeB, qty, row.sizeUnit, row.unit);
+      const sqMtr = pr?.sqMtr ?? area.sqMtr;
+      const sqFt = pr?.sqFt ?? area.sqFt;
       const baseTotal = pr?.totalAmount ?? qty * (Number(row.rate) || 0);
       return {
         ...row,
+        sizeUnit: area.sizeUnit,
+        sqFt,
         sqMtr,
         cgstPercent: Number(row.gstPercent || 0) / 2,
         sgstPercent: Number(row.gstPercent || 0) / 2,
@@ -1417,10 +1442,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
               .map((idx) => {
                 const row = items[idx];
                 const isExpanded = expandedItemIdx === idx;
-                const sq =
-                  row.sizeA > 0 && row.sizeB > 0
-                    ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
-                    : '-';
+                const area = calculateAreaMetrics(row.sizeA, row.sizeB, row.quantity, row.sizeUnit, row.unit);
+                const sq = area.sqMtr > 0 ? area.sqMtr.toFixed(3) : '-';
+                const sqFtDisp = area.sqFt > 0 ? area.sqFt.toFixed(2) : '';
                 const previewRow = calcPreview?.byRowIdx?.[idx];
 
                 if (!isExpanded) {
@@ -1534,6 +1558,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           value={row.unit}
                           onChange={(e) => updateItem(idx, 'unit', e.target.value)}
                         >
+                          <option value="Sq.Ft.">Sq.Ft.</option>
                           <option value="Sq.Mtr.">Sq.Mtr.</option>
                           <option value="nos">nos</option>
                           <option value="PCS">PCS</option>
@@ -1544,7 +1569,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       {industryProfile.enableDimensions && (
                         <>
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">Size A</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              Size A ({resolveSizeUnit(row.sizeUnit, row.unit)})
+                            </label>
                             <input
                               type="number"
                               step="0.01"
@@ -1555,7 +1582,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">Size B</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              Size B ({resolveSizeUnit(row.sizeUnit, row.unit)})
+                            </label>
                             <input
                               type="number"
                               step="0.01"
@@ -1564,6 +1593,17 @@ export const SalesInvoiceFormPage: React.FC = () => {
                               value={row.sizeB}
                               onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))}
                             />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">Size Unit</label>
+                            <select
+                              className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                              value={resolveSizeUnit(row.sizeUnit, row.unit)}
+                              onChange={(e) => updateItem(idx, 'sizeUnit', e.target.value as 'ft' | 'm')}
+                            >
+                              <option value="ft">Feet (÷10.7639)</option>
+                              <option value="m">Meters (m)</option>
+                            </select>
                           </div>
                         </>
                       )}
@@ -1601,7 +1641,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       )}
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-0.5">
-                          Qty {industryProfile.enableDimensions && sq !== '-' ? `(SqM: ${sq})` : ''}
+                          Qty {industryProfile.enableDimensions && sq !== '-' ? `(${sqFtDisp ? `${sqFtDisp} SqFt → ` : ''}${sq} SqM)` : ''}
                         </label>
                         <input
                           type="number"
@@ -1713,6 +1753,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                     <>
                       <th className="py-2 px-2 w-16">SizeA</th>
                       <th className="py-2 px-2 w-16">SizeB</th>
+                      <th className="py-2 px-1 w-14">ft/m</th>
                     </>
                   )}
                   {industryProfile.enableBatchExpiry && <th className="py-2 px-2 w-32">Batch / Expiry</th>}
@@ -1735,10 +1776,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {items.map((row, idx) => {
-                  const sq =
-                    row.sizeA > 0 && row.sizeB > 0
-                      ? (Number(row.sizeA) * Number(row.sizeB) * Number(row.quantity || 0)).toFixed(3)
-                      : '-';
+                  const area = calculateAreaMetrics(row.sizeA, row.sizeB, row.quantity, row.sizeUnit, row.unit);
+                  const sq = area.sqMtr > 0 ? area.sqMtr.toFixed(3) : '-';
+                  const sqFtDisp = area.sqFt > 0 ? area.sqFt.toFixed(2) : '';
                   const previewRow = calcPreview?.byRowIdx?.[idx];
                   return (
                     <tr key={idx}>
@@ -1770,6 +1810,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       )}
                       <td className="py-2 px-1">
                         <select className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.unit} onChange={(e) => updateItem(idx, 'unit', e.target.value)}>
+                          <option value="Sq.Ft.">Sq.Ft.</option>
                           <option value="Sq.Mtr.">Sq.Mtr.</option>
                           <option value="nos">nos</option>
                           <option value="PCS">PCS</option>
@@ -1784,6 +1825,17 @@ export const SalesInvoiceFormPage: React.FC = () => {
                           </td>
                           <td className="py-2 px-1">
                             <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.sizeB} onChange={(e) => updateItem(idx, 'sizeB', toNumOrEmpty(e.target.value))} />
+                          </td>
+                          <td className="py-2 px-1">
+                            <select
+                              className="w-full px-1 py-1 border border-slate-300 rounded bg-white text-[11px]"
+                              value={resolveSizeUnit(row.sizeUnit, row.unit)}
+                              onChange={(e) => updateItem(idx, 'sizeUnit', e.target.value as 'ft' | 'm')}
+                              title="Dimension Unit (Feet converts via ÷10.7639)"
+                            >
+                              <option value="ft">ft</option>
+                              <option value="m">m</option>
+                            </select>
                           </td>
                         </>
                       )}
@@ -1806,7 +1858,14 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       <td className="py-2 px-1">
                         <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.quantity} onChange={(e) => updateItem(idx, 'quantity', toNumOrEmpty(e.target.value))} />
                       </td>
-                      {industryProfile.enableDimensions && <td className="py-2 px-1 font-mono text-slate-600">{sq}</td>}
+                      {industryProfile.enableDimensions && (
+                        <td className="py-2 px-1 font-mono text-slate-600">
+                          <div>{sq}</div>
+                          {area.sizeUnit === 'ft' && sqFtDisp && (
+                            <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
+                          )}
+                        </td>
+                      )}
                       {industryProfile.enableMrp && (
                         <td className="py-2 px-1">
                           <input type="number" step="0.01" placeholder="0" className="w-full px-1.5 py-1 border border-slate-300 rounded" value={row.mrp} onChange={(e) => updateItem(idx, 'mrp', toNumOrEmpty(e.target.value))} />
@@ -2301,8 +2360,16 @@ export const SalesInvoiceFormPage: React.FC = () => {
           <SelectField
             label="Unit"
             value={quickProdForm.unit}
-            onChange={(e) => setQuickProdForm({ ...quickProdForm, unit: e.target.value })}
+            onChange={(e) => {
+              const nextUnit = e.target.value;
+              setQuickProdForm({
+                ...quickProdForm,
+                unit: nextUnit,
+                sizeUnit: isSqFtUnit(nextUnit) ? 'ft' : quickProdForm.sizeUnit,
+              });
+            }}
           >
+            <option value="Sq.Ft.">Sq.Ft.</option>
             <option value="Sq.Mtr.">Sq.Mtr.</option>
             <option value="nos">nos</option>
             <option value="PCS">PCS</option>
@@ -2338,15 +2405,23 @@ export const SalesInvoiceFormPage: React.FC = () => {
           </SelectField>
           {industryProfile.enableDimensions && (
             <>
+              <SelectField
+                label="Size Unit"
+                value={quickProdForm.sizeUnit || 'ft'}
+                onChange={(e) => setQuickProdForm({ ...quickProdForm, sizeUnit: e.target.value as 'ft' | 'm' })}
+              >
+                <option value="ft">Feet (ft → ÷10.7639)</option>
+                <option value="m">Meters (m)</option>
+              </SelectField>
               <InputField
-                label="Size A (Length)"
+                label={`Size A (Length ${quickProdForm.sizeUnit === 'm' ? 'm' : 'ft'})`}
                 type="number"
                 step="0.01"
                 value={quickProdForm.sizeA}
                 onChange={(e) => setQuickProdForm({ ...quickProdForm, sizeA: e.target.value })}
               />
               <InputField
-                label="Size B (Width)"
+                label={`Size B (Width ${quickProdForm.sizeUnit === 'm' ? 'm' : 'ft'})`}
                 type="number"
                 step="0.01"
                 value={quickProdForm.sizeB}
@@ -2680,6 +2755,7 @@ export const SalesRegisterPage: React.FC = () => {
   const [customTo, setCustomTo] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [combinedBusy, setCombinedBusy] = useState(false);
+  const [excelBusy, setExcelBusy] = useState(false);
   const [combinedErr, setCombinedErr] = useState('');
 
   const periodRange = useMemo(() => {
@@ -2830,6 +2906,45 @@ export const SalesRegisterPage: React.FC = () => {
       setCombinedErr(err?.response?.data?.message || 'Failed to generate combined PDF');
     } finally {
       setCombinedBusy(false);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    if (targetCount === 0) return;
+    setCombinedErr('');
+    setExcelBusy(true);
+    try {
+      const selectedCustomer = customersList.find((c: any) => c._id === customerFilter);
+      const customerTag = (selectedCustomer?.name || 'All_Customers')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 28);
+      const periodLabel =
+        selectedIds.length > 0
+          ? `${periodRange.label} · ${selectedIds.length} Selected`
+          : periodRange.label;
+      const resp = await api.post(
+        '/sales/export-excel',
+        {
+          ...(selectedIds.length > 0 ? { invoiceIds: selectedIds } : {}),
+          customerId: customerFilter || undefined,
+          status: status || undefined,
+          billType: billTypeFilter || undefined,
+          from: periodRange.from || undefined,
+          to: periodRange.to || undefined,
+          search: search || undefined,
+          periodLabel,
+        },
+        { responseType: 'blob' },
+      );
+      const fileName = `${customerTag}_Sale_Register.xlsx`;
+      const xlsxBlob = new Blob([resp.data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      triggerPdfDownload(xlsxBlob, fileName);
+    } catch (err: any) {
+      setCombinedErr(err?.response?.data?.message || 'Failed to export Excel');
+    } finally {
+      setExcelBusy(false);
     }
   };
 
@@ -3025,10 +3140,10 @@ export const SalesRegisterPage: React.FC = () => {
             )}
             <Button
               size="sm"
-              disabled={combinedBusy || targetCount === 0}
+              disabled={combinedBusy || excelBusy || targetCount === 0}
               onClick={() => handleCombinedPdf('download')}
               className="justify-center"
-              title="Download one PDF with all matching/selected invoices plus consolidated summary page at the end"
+              title="Download consolidated summary PDF for all matching/selected invoices"
             >
               <FileDown className="w-4 h-4" />
               {combinedBusy
@@ -3036,6 +3151,21 @@ export const SalesRegisterPage: React.FC = () => {
                 : selectedIds.length > 0
                   ? `Combined PDF (${selectedIds.length} Selected)`
                   : `Combined PDF (${targetCount})`}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={combinedBusy || excelBusy || targetCount === 0}
+              onClick={handleExportExcel}
+              className="justify-center border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+              title="Export matching/selected invoices as Sale Register Excel (.xlsx)"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              {excelBusy
+                ? 'Exporting...'
+                : selectedIds.length > 0
+                  ? `Export Excel (${selectedIds.length})`
+                  : 'Export Excel'}
             </Button>
             {canNativeSharePdfFile() && (
               <Button

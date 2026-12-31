@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { MessageCircle, Plus, Search, Trash2, Wallet } from 'lucide-react';
+import { FileSpreadsheet, MessageCircle, Plus, Search, Trash2, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateIN, formatINR, toInputDate } from '../lib/format';
+import { triggerPdfDownload } from '../utils/sharePdf';
 import { Badge, Button, Card, InputField, PageHeader, PageTabs, SelectField } from '../components/UI';
 import { PaymentReminderModal, PaymentReminderTarget } from '../components/PaymentReminderModal';
 
@@ -12,7 +13,36 @@ export const PartyLedgerPage: React.FC<{ kind: 'customer' | 'supplier' }> = ({ k
   const [params] = useSearchParams();
   const [partyId, setPartyId] = useState(params.get('id') || '');
   const [allYears, setAllYears] = useState(true);
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [excelErr, setExcelErr] = useState('');
   const [reminderTarget, setReminderTarget] = useState<PaymentReminderTarget | null>(null);
+
+  const handleExportCustomerExcel = async () => {
+    if (!partyId || kind !== 'customer') return;
+    setExcelErr('');
+    setExcelBusy(true);
+    try {
+      const custName = ledger?.customer?.name || 'Customer';
+      const resp = await api.post(
+        '/sales/export-excel',
+        {
+          customerId: partyId,
+          allYears,
+          periodLabel: allYears ? 'All Financial Years' : 'Current Financial Year',
+        },
+        { responseType: 'blob' },
+      );
+      const slug = custName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28) || 'Customer';
+      const xlsxBlob = new Blob([resp.data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      triggerPdfDownload(xlsxBlob, `${slug}_Sale_Register.xlsx`);
+    } catch (err: any) {
+      setExcelErr(err?.response?.data?.message || 'No sales invoices found to export for this customer');
+    } finally {
+      setExcelBusy(false);
+    }
+  };
 
   const { data: parties = [] } = useQuery({
     queryKey: [kind === 'customer' ? 'customers-dropdown' : 'suppliers-dropdown'],
@@ -47,7 +77,27 @@ export const PartyLedgerPage: React.FC<{ kind: 'customer' | 'supplier' }> = ({ k
             <input type="checkbox" checked={allYears} onChange={(e) => setAllYears(e.target.checked)} />
             Include all Financial Years
           </label>
+          {kind === 'customer' && partyId && (
+            <div className="pb-0.5 ml-auto">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={excelBusy}
+                onClick={handleExportCustomerExcel}
+                className="border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                {excelBusy ? 'Exporting...' : 'Export Excel'}
+              </Button>
+            </div>
+          )}
         </div>
+        {excelErr && (
+          <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            {excelErr}
+          </div>
+        )}
 
         {ledger && (
           <>

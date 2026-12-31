@@ -63,6 +63,11 @@ export function getRateHeaderLabel(
   return hasFeetBilling ? 'Rate (Feet)' : 'Rate';
 }
 
+const toWholeFeet = (meters: number) => {
+  const ft = Math.round(meters * METERS_TO_FEET);
+  return ft > 0 ? ft : round2(meters * METERS_TO_FEET);
+};
+
 export function convertLineItemOnUnitChange<
   T extends {
     unit?: string;
@@ -79,8 +84,8 @@ export function convertLineItemOnUnitChange<
   if (isSqFtUnit(nextUnit)) {
     const next: any = { ...row, unit: nextUnit, sizeUnit: 'ft' };
     if (prevSizeUnit === 'm') {
-      if (a > 0) next.sizeA = round2(a * METERS_TO_FEET);
-      if (b > 0) next.sizeB = round2(b * METERS_TO_FEET);
+      if (a > 0) next.sizeA = toWholeFeet(a);
+      if (b > 0) next.sizeB = toWholeFeet(b);
     }
     return next;
   }
@@ -109,12 +114,13 @@ export function convertLineItemOnSizeUnitChange<
   if (prevSizeUnit === nextSizeUnit) return { ...row, sizeUnit: nextSizeUnit };
   const a = Number(row.sizeA) || 0;
   const b = Number(row.sizeB) || 0;
-  const factor = nextSizeUnit === 'ft' ? METERS_TO_FEET : 1 / METERS_TO_FEET;
+  const conv = (v: number) =>
+    nextSizeUnit === 'ft' ? toWholeFeet(v) : round2(v / METERS_TO_FEET);
   return {
     ...row,
     sizeUnit: nextSizeUnit,
-    ...(a > 0 ? { sizeA: round2(a * factor) } : {}),
-    ...(b > 0 ? { sizeB: round2(b * factor) } : {}),
+    ...(a > 0 ? { sizeA: conv(a) } : {}),
+    ...(b > 0 ? { sizeB: conv(b) } : {}),
   };
 }
 

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download, Edit, MessageCircle, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api, apiUrl } from '../lib/api';
-import { calculateAreaMetrics, formatINR, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit } from '../lib/format';
+import { calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatINR, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit } from '../lib/format';
 import { Badge, Button, Card, InputField, Modal, PageHeader, PageTabs, SelectField } from '../components/UI';
 import { PaymentReminderModal, PaymentReminderTarget } from '../components/PaymentReminderModal';
 import { useAuth } from '../context/AuthContext';
@@ -566,10 +566,10 @@ export const ProductMasterPage: React.FC = () => {
     mrp: 0,
     discountPercent: 0,
     gstPercent: 18,
-    sizeA: industryProfile.enableDimensions ? 8 : 0,
-    sizeB: industryProfile.enableDimensions ? 4 : 0,
+    sizeA: industryProfile.enableDimensions ? 2.44 : 0,
+    sizeB: industryProfile.enableDimensions ? 1.22 : 0,
     sizeC: 0,
-    sizeUnit: 'ft' as 'ft' | 'm',
+    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
     mm: industryProfile.enableDimensions ? 18 : 0,
     batchNo: '',
     mfgDate: '',
@@ -635,10 +635,10 @@ export const ProductMasterPage: React.FC = () => {
                 mrp: 0,
                 discountPercent: 0,
                 gstPercent: 18,
-                sizeA: industryProfile.enableDimensions ? 8 : 0,
-                sizeB: industryProfile.enableDimensions ? 4 : 0,
+                sizeA: industryProfile.enableDimensions ? 2.44 : 0,
+                sizeB: industryProfile.enableDimensions ? 1.22 : 0,
                 sizeC: 0,
-                sizeUnit: 'ft',
+                sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
                 mm: industryProfile.enableDimensions ? 18 : 0,
                 batchNo: '',
                 mfgDate: '',
@@ -858,14 +858,7 @@ export const ProductMasterPage: React.FC = () => {
           <SelectField
             label="Unit"
             value={form.unit}
-            onChange={(e) => {
-              const nextUnit = e.target.value;
-              setForm({
-                ...form,
-                unit: nextUnit,
-                sizeUnit: isSqFtUnit(nextUnit) ? 'ft' : form.sizeUnit,
-              });
-            }}
+            onChange={(e) => setForm(convertLineItemOnUnitChange(form, e.target.value))}
           >
             <option value="Sq.Ft.">Sq.Ft.</option>
             <option value="Sq.Mtr.">Sq.Mtr.</option>
@@ -876,8 +869,8 @@ export const ProductMasterPage: React.FC = () => {
             <option value="BOX">BOX</option>
             <option value="HRS">HRS</option>
           </SelectField>
-          <InputField label="Purchase Rate" type="number" step="0.01" value={form.purchaseRate} onChange={(e) => setForm({ ...form, purchaseRate: e.target.value })} />
-          <InputField label="Sales Rate" type="number" step="0.01" value={form.salesRate} onChange={(e) => setForm({ ...form, salesRate: e.target.value })} />
+          <InputField label={isSqFtUnit(form.unit) ? 'Purchase Rate (Feet)' : 'Purchase Rate'} type="number" step="0.01" value={form.purchaseRate} onChange={(e) => setForm({ ...form, purchaseRate: e.target.value })} />
+          <InputField label={isSqFtUnit(form.unit) ? 'Sales Rate (Feet)' : 'Sales Rate'} type="number" step="0.01" value={form.salesRate} onChange={(e) => setForm({ ...form, salesRate: e.target.value })} />
           {industryProfile.enableMrp && (
             <InputField label="MRP (₹)" type="number" step="0.01" value={form.mrp} onChange={(e) => setForm({ ...form, mrp: e.target.value })} />
           )}
@@ -892,10 +885,10 @@ export const ProductMasterPage: React.FC = () => {
             <>
               <SelectField
                 label="Size Unit"
-                value={form.sizeUnit || 'ft'}
-                onChange={(e) => setForm({ ...form, sizeUnit: e.target.value as 'ft' | 'm' })}
+                value={form.sizeUnit || 'm'}
+                onChange={(e) => setForm(convertLineItemOnSizeUnitChange(form, e.target.value as 'ft' | 'm'))}
               >
-                <option value="ft">Feet (ft → ÷10.7639)</option>
+                <option value="ft">Feet (ft)</option>
                 <option value="m">Meters (m)</option>
               </SelectField>
               <InputField

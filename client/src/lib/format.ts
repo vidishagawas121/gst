@@ -1,6 +1,8 @@
 export const SQFT_TO_SQMTR = 10.7639;
+export const METERS_TO_FEET = 3.28084;
 export type SizeUnit = 'ft' | 'm';
 
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
 
 export function isSqFtUnit(unit?: string): boolean {
@@ -22,6 +24,100 @@ export function isAreaBillingUnit(unit?: string): boolean {
 export function resolveSizeUnit(sizeUnit?: string, unit?: string): SizeUnit {
   if (sizeUnit === 'ft' || sizeUnit === 'm') return sizeUnit;
   return isSqFtUnit(unit) ? 'ft' : 'm';
+}
+
+export function getDisplayArea(item: {
+  unit?: string;
+  sqFt?: number;
+  sqMtr?: number;
+}): number {
+  if (isSqFtUnit(item.unit)) {
+    const sf = Number(item.sqFt || 0);
+    if (sf > 0) return sf;
+    const sm = Number(item.sqMtr || 0);
+    return sm > 0 ? round2(sm * SQFT_TO_SQMTR) : 0;
+  }
+  return Number(item.sqMtr || 0);
+}
+
+export function getRateHeaderLabel(items: Array<{ unit?: string }>): string {
+  const hasSqFt = (items || []).some((it) => isSqFtUnit(it.unit));
+  const hasSqMtr = (items || []).some((it) => isSqMtrUnit(it.unit));
+  if (hasSqFt && !hasSqMtr) return 'Rate (Feet)';
+  if (hasSqFt && hasSqMtr) return 'Rate (Ft/Mtr)';
+  return 'Rate';
+}
+
+export function convertLineItemOnUnitChange<
+  T extends {
+    unit?: string;
+    sizeA?: number | string;
+    sizeB?: number | string;
+    sizeUnit?: SizeUnit | string;
+    rate?: number | string;
+    salesRate?: number | string;
+    purchaseRate?: number | string;
+  },
+>(row: T, nextUnit: string): T {
+  const prevUnit = row.unit;
+  const prevSizeUnit = resolveSizeUnit(row.sizeUnit, prevUnit);
+  const a = Number(row.sizeA) || 0;
+  const b = Number(row.sizeB) || 0;
+
+  if (isSqFtUnit(nextUnit) && !isSqFtUnit(prevUnit)) {
+    const shouldScale = isSqMtrUnit(prevUnit) || prevSizeUnit === 'm';
+    const next: any = { ...row, unit: nextUnit, sizeUnit: 'ft' };
+    if (shouldScale) {
+      if (a > 0) next.sizeA = round2(a * METERS_TO_FEET);
+      if (b > 0) next.sizeB = round2(b * METERS_TO_FEET);
+      const r = Number(row.rate) || 0;
+      if (r > 0) next.rate = round2(r / SQFT_TO_SQMTR);
+      const sr = Number(row.salesRate) || 0;
+      if (sr > 0) next.salesRate = round2(sr / SQFT_TO_SQMTR);
+      const pr = Number(row.purchaseRate) || 0;
+      if (pr > 0) next.purchaseRate = round2(pr / SQFT_TO_SQMTR);
+    }
+    return next;
+  }
+
+  if (isSqMtrUnit(nextUnit) && !isSqMtrUnit(prevUnit)) {
+    const shouldScale = isSqFtUnit(prevUnit) || prevSizeUnit === 'ft';
+    const next: any = { ...row, unit: nextUnit, sizeUnit: 'm' };
+    if (shouldScale && isSqFtUnit(prevUnit)) {
+      if (a > 0) next.sizeA = round2(a / METERS_TO_FEET);
+      if (b > 0) next.sizeB = round2(b / METERS_TO_FEET);
+      const r = Number(row.rate) || 0;
+      if (r > 0) next.rate = round2(r * SQFT_TO_SQMTR);
+      const sr = Number(row.salesRate) || 0;
+      if (sr > 0) next.salesRate = round2(sr * SQFT_TO_SQMTR);
+      const pr = Number(row.purchaseRate) || 0;
+      if (pr > 0) next.purchaseRate = round2(pr * SQFT_TO_SQMTR);
+    }
+    return next;
+  }
+
+  return { ...row, unit: nextUnit };
+}
+
+export function convertLineItemOnSizeUnitChange<
+  T extends {
+    unit?: string;
+    sizeA?: number | string;
+    sizeB?: number | string;
+    sizeUnit?: SizeUnit | string;
+  },
+>(row: T, nextSizeUnit: SizeUnit): T {
+  const prevSizeUnit = resolveSizeUnit(row.sizeUnit, row.unit);
+  if (prevSizeUnit === nextSizeUnit) return { ...row, sizeUnit: nextSizeUnit };
+  const a = Number(row.sizeA) || 0;
+  const b = Number(row.sizeB) || 0;
+  const factor = nextSizeUnit === 'ft' ? METERS_TO_FEET : 1 / METERS_TO_FEET;
+  return {
+    ...row,
+    sizeUnit: nextSizeUnit,
+    ...(a > 0 ? { sizeA: round2(a * factor) } : {}),
+    ...(b > 0 ? { sizeB: round2(b * factor) } : {}),
+  };
 }
 
 export function calculateAreaMetrics(

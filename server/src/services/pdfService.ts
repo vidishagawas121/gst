@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { ICompany } from '../models/Company.js';
 import { IDocumentLineItem } from '../models/DocumentLineItem.js';
 import { numberToWordsINR } from '../utils/numberToWords.js';
+import { SQFT_TO_SQMTR, isSqFtUnit, isSqMtrUnit } from '../utils/gstCalculator.js';
 
 export type BillTemplateStyle =
   | 'CLASSIC'
@@ -917,6 +918,11 @@ function renderA4A5DocumentPage(
   const pdfCgstLabel = pdfHalfPct !== null ? `CGST (${pdfHalfPct}%)` : 'CGST';
   const pdfSgstLabel = pdfHalfPct !== null ? `SGST (${pdfHalfPct}%)` : 'SGST';
 
+  const hasSqFtItems = (docData.items || []).some((it) => isSqFtUnit(it.unit));
+  const hasSqMtrItems = (docData.items || []).some((it) => isSqMtrUnit(it.unit));
+  const pdfRateHeader =
+    hasSqFtItems && !hasSqMtrItems ? 'Rate (Feet)' : hasSqFtItems ? 'Rate (Ft/Mtr)' : 'Rate';
+
   type ColDef = {
     header: string;
     width: number;
@@ -937,13 +943,23 @@ function renderA4A5DocumentPage(
       header: 'Sqft/Mtr',
       width: isSmall ? 38 : 48,
       align: 'right',
-      val: (it) => (Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr).toFixed(2) : '-'),
+      val: (it) => {
+        const areaVal = isSqFtUnit(it.unit)
+          ? Number(it.sqFt || 0) || (Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr) * SQFT_TO_SQMTR : 0)
+          : Number(it.sqMtr || 0);
+        return areaVal > 0 ? areaVal.toFixed(2) : '-';
+      },
     });
   }
   baseCols.push(
     { header: 'Unit', width: isSmall ? 30 : 40, align: 'center', val: (it) => it.unit || '-' },
     { header: 'Qty', width: isSmall ? 22 : 28, align: 'right', val: (it) => String(it.quantity) },
-    { header: 'Rate', width: isSmall ? 34 : 44, align: 'right', val: (it) => it.rate.toFixed(2) },
+    {
+      header: pdfRateHeader,
+      width: isSmall ? (hasSqFtItems ? 40 : 34) : hasSqFtItems ? 54 : 44,
+      align: 'right',
+      val: (it) => it.rate.toFixed(2),
+    },
   );
   if (showGst) {
     baseCols.push(

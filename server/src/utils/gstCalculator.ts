@@ -187,8 +187,11 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): InvoiceC
     const sizeB = Number(item.sizeB) || 0;
     const area = calculateAreaMetrics(sizeA, sizeB, qty, item.sizeUnit, item.unit);
     const sqMtr = area.sqMtr;
-    const useSq = isAreaBillingUnit(item.unit) && sqMtr > 0;
-    const billableQty = useSq ? sqMtr : qty;
+    const sqFt = area.sqFt;
+    const useSqFt = isSqFtUnit(item.unit) && sqFt > 0;
+    const useSqMtr = !useSqFt && isSqMtrUnit(item.unit) && sqMtr > 0;
+    const useSq = useSqFt || useSqMtr;
+    const billableQty = useSqFt ? sqFt : useSqMtr ? sqMtr : qty;
 
     const grossPaise = Math.round(billableQty * toPaise(item.rate));
     const dis1Paise =

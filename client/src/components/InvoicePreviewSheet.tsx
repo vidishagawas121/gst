@@ -1,6 +1,6 @@
 import React from 'react';
 import { ImagePlus, Palette, QrCode, Sparkles, X } from 'lucide-react';
-import { formatDateIN, formatINR } from '../lib/format';
+import { formatDateIN, formatINR, getDisplayArea, getRateHeaderLabel, isSqFtUnit } from '../lib/format';
 
 export type BillTemplateStyle =
   | 'CLASSIC'
@@ -848,10 +848,12 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
                 <span>
                   Qty: <strong>{it.quantity}</strong> {it.unit ? `(${it.unit})` : ''} × ₹{Number(it.rate || 0).toFixed(2)}
+                  {isSqFtUnit(it.unit) ? ' (Rate/Ft)' : ''}
                 </span>
-                {printCfg.showSize && (
-                  <span>Sqft/Mtr: {Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr).toFixed(2) : '-'}</span>
-                )}
+                {printCfg.showSize && (() => {
+                  const areaDisp = getDisplayArea(it);
+                  return <span>Sqft/Mtr: {areaDisp > 0 ? areaDisp.toFixed(2) : '-'}</span>;
+                })()}
               </div>
               {(printCfg.showHsn || printCfg.showGst) && (
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
@@ -887,7 +889,7 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                 )}
                 <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-center`}>Unit</th>
                 <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Qty</th>
-                <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>Rate</th>
+                <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>{getRateHeaderLabel(inv.items || [])}</th>
                 {printCfg.showGst && (
                   <>
                     <th className={`${isMinimal ? 'border-b' : 'border border-slate-200/70'} ${isCompact ? 'p-1.5' : 'p-2'} text-right`}>{cgstTitle}</th>
@@ -914,11 +916,14 @@ export const InvoicePreviewSheet: React.FC<InvoicePreviewSheetProps> = ({
                       {it.hsnCode || '-'}
                     </td>
                   )}
-                  {printCfg.showSize && (
-                    <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-right whitespace-nowrap`}>
-                      {Number(it.sqMtr || 0) > 0 ? Number(it.sqMtr).toFixed(2) : '-'}
-                    </td>
-                  )}
+                  {printCfg.showSize && (() => {
+                    const areaDisp = getDisplayArea(it);
+                    return (
+                      <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-right whitespace-nowrap`}>
+                        {areaDisp > 0 ? areaDisp.toFixed(2) : '-'}
+                      </td>
+                    );
+                  })()}
                   <td className={`${isMinimal ? 'border-b border-slate-100' : 'border border-slate-200'} ${isCompact ? 'p-1.5' : 'p-2'} text-center whitespace-nowrap`}>
                     {it.unit || '-'}
                   </td>

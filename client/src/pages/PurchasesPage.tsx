@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronUp, FileDown, Plus, Search, Trash2 } from 'lucide-react';
 import { api, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { calculateAreaMetrics, formatDateIN, formatINR, isAreaBillingUnit, isSqFtUnit, resolveSizeUnit, toInputDate } from '../lib/format';
+import { calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isSqFtUnit, isSqMtrUnit, resolveSizeUnit, toInputDate } from '../lib/format';
 import {
   Badge,
   Button,
@@ -31,7 +31,7 @@ export const PurchaseFormPage: React.FC = () => {
     unit: industryProfile.defaultUnit || 'Sq.Mtr.',
     sizeA: '',
     sizeB: '',
-    sizeUnit: 'ft' as 'ft' | 'm',
+    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
     quantity: '',
     rate: '',
     discountPercent: '',
@@ -85,7 +85,7 @@ export const PurchaseFormPage: React.FC = () => {
     gstPercent: '18',
     sizeA: '0',
     sizeB: '0',
-    sizeUnit: 'ft' as 'ft' | 'm',
+    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
     openingQty: '0',
   });
 
@@ -225,7 +225,7 @@ export const PurchaseFormPage: React.FC = () => {
       gstPercent: String(row?.gstPercent ?? 18),
       sizeA: String(row?.sizeA || 0),
       sizeB: String(row?.sizeB || 0),
-      sizeUnit: (row?.sizeUnit as 'ft' | 'm') || 'ft',
+      sizeUnit: resolveSizeUnit(row?.sizeUnit, row?.unit),
       openingQty: '0',
     });
     setQuickProdOpen(true);
@@ -264,8 +264,11 @@ export const PurchaseFormPage: React.FC = () => {
     setItems((prev) =>
       prev.map((r, i) => {
         if (i !== idx) return r;
-        if (field === 'unit' && isSqFtUnit(String(value || ''))) {
-          return { ...r, unit: value, sizeUnit: 'ft' };
+        if (field === 'unit') {
+          return convertLineItemOnUnitChange(r, String(value || ''));
+        }
+        if (field === 'sizeUnit') {
+          return convertLineItemOnSizeUnitChange(r, value as 'ft' | 'm');
         }
         return { ...r, [field]: value };
       }),
@@ -299,7 +302,9 @@ export const PurchaseFormPage: React.FC = () => {
       const qty = Number(row.quantity) || 0;
       const area = calculateAreaMetrics(row.sizeA, row.sizeB, qty, row.sizeUnit, row.unit);
       const sqMtr = area.sqMtr;
-      const billableQty = isAreaBillingUnit(row.unit) && sqMtr > 0 ? sqMtr : qty;
+      const useSqFt = isSqFtUnit(row.unit) && area.sqFt > 0;
+      const useSqMtr = !useSqFt && isSqMtrUnit(row.unit) && sqMtr > 0;
+      const billableQty = useSqFt ? area.sqFt : useSqMtr ? sqMtr : qty;
       const ratePaise = Math.round((Number(row.rate) || 0) * 100);
       const grossPaise = Math.round(billableQty * ratePaise);
       const discPaise = Math.round((grossPaise * (Number(row.discountPercent) || 0)) / 100);
@@ -737,7 +742,9 @@ export const PurchaseFormPage: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-500 mb-0.5">Rate (₹)</label>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          {isSqFtUnit(row.unit) ? 'Rate in Feet (₹)' : 'Rate (₹)'}
+                        </label>
                         <input
                           type="number"
                           step="0.01"
@@ -812,8 +819,10 @@ export const PurchaseFormPage: React.FC = () => {
                     </>
                   )}
                   <th className="py-2 px-2 w-16">Qty</th>
-                  {industryProfile.enableDimensions && <th className="py-2 px-2 w-20">Sq.Mtr</th>}
-                  <th className="py-2 px-2 w-24">Rate</th>
+                  {industryProfile.enableDimensions && (
+                    <th className="py-2 px-2 w-20">{items.some((it) => isSqFtUnit(it.unit)) ? 'Sqft/Mtr' : 'Sq.Mtr'}</th>
+                  )}
+                  <th className="py-2 px-2 w-24">{getRateHeaderLabel(items)}</th>
                   <th className="py-2 px-2 w-16">Dis%</th>
                   <th className="py-2 px-2 w-16">GST%</th>
                   <th className="py-2 px-2 text-right w-24">CGST ({halfPct}%)</th>
@@ -918,9 +927,18 @@ export const PurchaseFormPage: React.FC = () => {
                       </td>
                       {industryProfile.enableDimensions && (
                         <td className="py-2 px-1 font-mono text-slate-600">
-                          <div>{sq}</div>
-                          {rowCalc?.sizeUnit === 'ft' && rowCalc?.sqFt > 0 && (
-                            <div className="text-[10px] text-slate-400">{rowCalc.sqFt.toFixed(2)} ft²</div>
+                          {isSqFtUnit(row.unit) ? (
+                            <>
+                              <div>{rowCalc?.sqFt > 0 ? rowCalc.sqFt.toFixed(2) : '-'} ft²</div>
+                              {sq !== '-' && <div className="text-[10px] text-slate-400">{sq} m²</div>}
+                            </>
+                          ) : (
+                            <>
+                              <div>{sq}</div>
+                              {rowCalc?.sizeUnit === 'ft' && rowCalc?.sqFt > 0 && (
+                                <div className="text-[10px] text-slate-400">{rowCalc.sqFt.toFixed(2)} ft²</div>
+                              )}
+                            </>
                           )}
                         </td>
                       )}
@@ -1164,14 +1182,7 @@ export const PurchaseFormPage: React.FC = () => {
           <SelectField
             label="Unit"
             value={quickProdForm.unit}
-            onChange={(e) => {
-              const nextUnit = e.target.value;
-              setQuickProdForm((f) => ({
-                ...f,
-                unit: nextUnit,
-                sizeUnit: isSqFtUnit(nextUnit) ? 'ft' : f.sizeUnit,
-              }));
-            }}
+            onChange={(e) => setQuickProdForm((f) => convertLineItemOnUnitChange(f, e.target.value))}
           >
             <option value="Sq.Ft.">Sq.Ft.</option>
             <option value="Sq.Mtr.">Sq.Mtr.</option>
@@ -1192,14 +1203,14 @@ export const PurchaseFormPage: React.FC = () => {
             <option value="28">28%</option>
           </SelectField>
           <InputField
-            label="Purchase Rate (₹)"
+            label={isSqFtUnit(quickProdForm.unit) ? 'Purchase Rate in Feet (₹)' : 'Purchase Rate (₹)'}
             type="number"
             step="0.01"
             value={quickProdForm.purchaseRate}
             onChange={(e) => setQuickProdForm((f) => ({ ...f, purchaseRate: e.target.value }))}
           />
           <InputField
-            label="Sales Rate (₹)"
+            label={isSqFtUnit(quickProdForm.unit) ? 'Sales Rate in Feet (₹)' : 'Sales Rate (₹)'}
             type="number"
             step="0.01"
             value={quickProdForm.salesRate}
@@ -1209,10 +1220,10 @@ export const PurchaseFormPage: React.FC = () => {
             <>
               <SelectField
                 label="Size Unit"
-                value={quickProdForm.sizeUnit || 'ft'}
-                onChange={(e) => setQuickProdForm((f) => ({ ...f, sizeUnit: e.target.value as 'ft' | 'm' }))}
+                value={quickProdForm.sizeUnit || 'm'}
+                onChange={(e) => setQuickProdForm((f) => convertLineItemOnSizeUnitChange(f, e.target.value as 'ft' | 'm'))}
               >
-                <option value="ft">Feet (ft → ÷10.7639)</option>
+                <option value="ft">Feet (ft)</option>
                 <option value="m">Meters (m)</option>
               </SelectField>
               <InputField

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Calendar, ChevronDown, ChevronUp, Copy, Eye, FileDown, FileSpreadsheet, ImagePlus, Palette, Pencil, Plus, Printer, QrCode, Search, Trash2, X, XCircle } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
-import { buildUpiPaymentUri, calculateAreaMetrics, formatDateIN, formatINR, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
+import { buildUpiPaymentUri, calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, InputField, Modal, PageHeader, SearchableOption, SearchableSelect, SelectField, WhatsAppIcon } from '../components/UI';
 import {
@@ -94,7 +94,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
     sizeA: '',
     sizeB: '',
     sizeC: '',
-    sizeUnit: 'ft' as 'ft' | 'm',
+    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
     quantity: '',
     freeQuantity: 0,
     rate: '',
@@ -604,8 +604,11 @@ export const SalesInvoiceFormPage: React.FC = () => {
             .filter(Boolean);
           return { ...row, serialInput: value, serialNumbers };
         }
-        if (field === 'unit' && isSqFtUnit(String(value || ''))) {
-          return { ...row, unit: value, sizeUnit: 'ft' };
+        if (field === 'unit') {
+          return convertLineItemOnUnitChange(row, String(value || ''));
+        }
+        if (field === 'sizeUnit') {
+          return convertLineItemOnSizeUnitChange(row, value as 'ft' | 'm');
         }
         return { ...row, [field]: value };
       }),
@@ -1666,7 +1669,9 @@ export const SalesInvoiceFormPage: React.FC = () => {
                         </div>
                       )}
                       <div>
-                        <label className="block text-[11px] text-slate-500 mb-0.5">Rate (₹)</label>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          {isSqFtUnit(row.unit) ? 'Rate in Feet (₹)' : 'Rate (₹)'}
+                        </label>
                         <input
                           type="number"
                           step="0.01"
@@ -1759,9 +1764,11 @@ export const SalesInvoiceFormPage: React.FC = () => {
                   {industryProfile.enableBatchExpiry && <th className="py-2 px-2 w-32">Batch / Expiry</th>}
                   {industryProfile.enableSerialImei && <th className="py-2 px-2 w-36">Serial / IMEI</th>}
                   <th className="py-2 px-2 w-16">Qty</th>
-                  {industryProfile.enableDimensions && <th className="py-2 px-2 w-20">Sq.Mtr</th>}
+                  {industryProfile.enableDimensions && (
+                    <th className="py-2 px-2 w-20">{items.some((it) => isSqFtUnit(it.unit)) ? 'Sqft/Mtr' : 'Sq.Mtr'}</th>
+                  )}
                   {industryProfile.enableMrp && <th className="py-2 px-2 w-20">MRP</th>}
-                  <th className="py-2 px-2 w-24">Rate</th>
+                  <th className="py-2 px-2 w-24">{getRateHeaderLabel(items)}</th>
                   <th className="py-2 px-2 w-16">Dis%</th>
                   {isGstBill && <th className="py-2 px-2 w-16">GST%</th>}
                   {isGstBill && (
@@ -1860,9 +1867,18 @@ export const SalesInvoiceFormPage: React.FC = () => {
                       </td>
                       {industryProfile.enableDimensions && (
                         <td className="py-2 px-1 font-mono text-slate-600">
-                          <div>{sq}</div>
-                          {area.sizeUnit === 'ft' && sqFtDisp && (
-                            <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
+                          {isSqFtUnit(row.unit) ? (
+                            <>
+                              <div>{sqFtDisp || '-'} ft²</div>
+                              {sq !== '-' && <div className="text-[10px] text-slate-400">{sq} m²</div>}
+                            </>
+                          ) : (
+                            <>
+                              <div>{sq}</div>
+                              {area.sizeUnit === 'ft' && sqFtDisp && (
+                                <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
+                              )}
+                            </>
                           )}
                         </td>
                       )}
@@ -2360,14 +2376,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
           <SelectField
             label="Unit"
             value={quickProdForm.unit}
-            onChange={(e) => {
-              const nextUnit = e.target.value;
-              setQuickProdForm({
-                ...quickProdForm,
-                unit: nextUnit,
-                sizeUnit: isSqFtUnit(nextUnit) ? 'ft' : quickProdForm.sizeUnit,
-              });
-            }}
+            onChange={(e) => setQuickProdForm(convertLineItemOnUnitChange(quickProdForm, e.target.value))}
           >
             <option value="Sq.Ft.">Sq.Ft.</option>
             <option value="Sq.Mtr.">Sq.Mtr.</option>
@@ -2378,7 +2387,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
             <option value="Kg">Kg</option>
           </SelectField>
           <InputField
-            label="Sales Rate (₹) *"
+            label={isSqFtUnit(quickProdForm.unit) ? 'Sales Rate in Feet (₹) *' : 'Sales Rate (₹) *'}
             type="number"
             step="0.01"
             required
@@ -2386,7 +2395,7 @@ export const SalesInvoiceFormPage: React.FC = () => {
             onChange={(e) => setQuickProdForm({ ...quickProdForm, salesRate: e.target.value })}
           />
           <InputField
-            label="Purchase Rate (₹)"
+            label={isSqFtUnit(quickProdForm.unit) ? 'Purchase Rate in Feet (₹)' : 'Purchase Rate (₹)'}
             type="number"
             step="0.01"
             value={quickProdForm.purchaseRate}
@@ -2407,10 +2416,10 @@ export const SalesInvoiceFormPage: React.FC = () => {
             <>
               <SelectField
                 label="Size Unit"
-                value={quickProdForm.sizeUnit || 'ft'}
-                onChange={(e) => setQuickProdForm({ ...quickProdForm, sizeUnit: e.target.value as 'ft' | 'm' })}
+                value={quickProdForm.sizeUnit || 'm'}
+                onChange={(e) => setQuickProdForm(convertLineItemOnSizeUnitChange(quickProdForm, e.target.value as 'ft' | 'm'))}
               >
-                <option value="ft">Feet (ft → ÷10.7639)</option>
+                <option value="ft">Feet (ft)</option>
                 <option value="m">Meters (m)</option>
               </SelectField>
               <InputField

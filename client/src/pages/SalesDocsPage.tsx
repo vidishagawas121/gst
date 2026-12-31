@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '../lib/api';
-import { buildUpiPaymentUri, calculateAreaMetrics, formatDateIN, formatINR, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
+import { buildUpiPaymentUri, calculateAreaMetrics, convertLineItemOnSizeUnitChange, convertLineItemOnUnitChange, formatDateIN, formatINR, getRateHeaderLabel, isSqFtUnit, resizeImageFileToDataUrl, resolveSizeUnit, toInputDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import {
   Badge,
@@ -459,7 +459,7 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
     unit: industryProfile.defaultUnit || 'Sq.Mtr.',
     sizeA: '',
     sizeB: '',
-    sizeUnit: 'ft' as 'ft' | 'm',
+    sizeUnit: resolveSizeUnit(undefined, industryProfile.defaultUnit),
     quantity: '',
     rate: '',
     discountPercent: '',
@@ -695,8 +695,11 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
     setItems((prev) =>
       prev.map((r, i) => {
         if (i !== idx) return r;
-        if (field === 'unit' && isSqFtUnit(String(value || ''))) {
-          return { ...r, unit: value, sizeUnit: 'ft' };
+        if (field === 'unit') {
+          return convertLineItemOnUnitChange(r, String(value || ''));
+        }
+        if (field === 'sizeUnit') {
+          return convertLineItemOnSizeUnitChange(r, value as 'ft' | 'm');
         }
         return { ...r, [field]: value };
       }),
@@ -1523,7 +1526,9 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-500 mb-0.5">Rate (₹)</label>
+                        <label className="block text-[11px] text-slate-500 mb-0.5">
+                          {isSqFtUnit(row.unit) ? 'Rate in Feet (₹)' : 'Rate (₹)'}
+                        </label>
                         <input
                           type="number"
                           step="0.01"
@@ -1582,8 +1587,10 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                     </>
                   )}
                   <th className="py-2 px-2 w-16">Qty</th>
-                  {industryProfile.enableDimensions && <th className="py-2 px-2 w-20">Sq.Mtr</th>}
-                  <th className="py-2 px-2 w-24">Rate</th>
+                  {industryProfile.enableDimensions && (
+                    <th className="py-2 px-2 w-20">{items.some((it) => isSqFtUnit(it.unit)) ? 'Sqft/Mtr' : 'Sq.Mtr'}</th>
+                  )}
+                  <th className="py-2 px-2 w-24">{getRateHeaderLabel(items)}</th>
                   <th className="py-2 px-2 w-16">Dis%</th>
                   {isGstBill && (
                     <>
@@ -1708,9 +1715,18 @@ export const SalesDocFormPage: React.FC<{ kind: 'quotations' | 'estimates' }> = 
                       </td>
                       {industryProfile.enableDimensions && (
                         <td className="py-2 px-2 text-slate-600 font-mono">
-                          <div>{sq}</div>
-                          {area.sizeUnit === 'ft' && sqFtDisp && (
-                            <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
+                          {isSqFtUnit(row.unit) ? (
+                            <>
+                              <div>{sqFtDisp || '-'} ft²</div>
+                              {sq !== '-' && <div className="text-[10px] text-slate-400">{sq} m²</div>}
+                            </>
+                          ) : (
+                            <>
+                              <div>{sq}</div>
+                              {area.sizeUnit === 'ft' && sqFtDisp && (
+                                <div className="text-[10px] text-slate-400">{sqFtDisp} ft²</div>
+                              )}
+                            </>
                           )}
                         </td>
                       )}

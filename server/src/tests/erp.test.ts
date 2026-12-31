@@ -17,7 +17,7 @@ describe('GST & Plywood Calculation Unit Tests', () => {
     expect(calculateSqMtr(8, 4, 1, 'ft', 'Sq.Mtr.')).toBe(2.973);
   });
 
-  it('bills converted Sq.Mtr. for both Sq.Mtr. and Sq.Ft. units regardless of stale useSqMtr=false', () => {
+  it('bills Sq.Ft. on sqFt x rate-in-feet and Sq.Mtr. on sqMtr x rate regardless of stale useSqMtr=false', () => {
     const res = calculateInvoiceTotals({
       companyStateCode: '27',
       placeOfSupplyStateCode: '27',
@@ -25,35 +25,34 @@ describe('GST & Plywood Calculation Unit Tests', () => {
         {
           productName: '18MM Plywood',
           unit: 'Sq.Ft.',
-          sizeA: 8,
-          sizeB: 4,
+          sizeA: 8.01,
+          sizeB: 4.0,
           sizeUnit: 'ft',
           quantity: 2,
           useSqMtr: false,
-          rate: 100,
+          rate: 74.32,
           gstPercent: 18,
         },
         {
           productName: '12MM Plywood',
           unit: 'Sq.Mtr.',
-          sizeA: 8,
-          sizeB: 4,
-          sizeUnit: 'ft',
-          quantity: 1,
+          sizeA: 2.44,
+          sizeB: 1.22,
+          sizeUnit: 'm',
+          quantity: 2,
           useSqMtr: false,
-          rate: 100,
+          rate: 800,
           gstPercent: 18,
         },
       ],
     });
-    expect(res.items[0].sqFt).toBe(64);
-    expect(res.items[0].sqMtr).toBe(5.946);
-    expect(res.items[0].billableQty).toBe(5.946);
-    expect(res.items[0].taxableValue).toBe(594.6);
-    expect(res.items[1].sqFt).toBe(32);
-    expect(res.items[1].sqMtr).toBe(2.973);
-    expect(res.items[1].billableQty).toBe(2.973);
-    expect(res.items[1].taxableValue).toBe(297.3);
+    expect(res.items[0].sqFt).toBe(64.08);
+    expect(res.items[0].sqMtr).toBe(5.953);
+    expect(res.items[0].billableQty).toBe(64.08);
+    expect(res.items[0].taxableValue).toBe(4762.43);
+    expect(res.items[1].sqMtr).toBe(5.954);
+    expect(res.items[1].billableQty).toBe(5.954);
+    expect(res.items[1].taxableValue).toBe(4763.2);
   });
 
   it('calculates intra-state CGST + SGST, multiple slabs, discounts, and rounding', () => {

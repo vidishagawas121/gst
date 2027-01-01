@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, Crown, Lock, Mail, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
+import { Building2, Crown, Eye, EyeOff, Mail, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
 import easyInvoiceLogo from '../assets/easyinvoice-logo.jpg';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -22,6 +22,8 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -231,28 +233,46 @@ export const LoginPage: React.FC = () => {
           <div className="relative">
             <InputField
               label={mode === 'signup' ? 'Password * (min 6 chars)' : 'Password'}
-              type="password"
+              type={showPassword ? 'text' : 'password'}
+              className="pr-9"
               placeholder={mode === 'signup' ? 'Create password' : 'Enter password'}
               required
               minLength={mode === 'signup' ? 6 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              title={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-2.5 top-7 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
           </div>
 
           {mode === 'signup' && (
             <div className="relative">
               <InputField
                 label="Confirm Password *"
-                type="password"
+                type={showConfirmPassword ? 'text' : 'password'}
+                className="pr-9"
                 placeholder="Re-enter password"
                 required
                 minLength={6}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
               />
-              <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-8" />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                title={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                className="absolute right-2.5 top-7 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           )}
 

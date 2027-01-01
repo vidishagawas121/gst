@@ -141,7 +141,8 @@ export function calculateAreaMetrics(
       return { sqFt, sqMtr, sizeUnit: resolved };
     }
     const sqMtr = round3(a * b * qty);
-    const sqFt = round3(sqMtr * SQFT_TO_SQMTR);
+    const perSheetFt = Math.round(a * b * SQFT_TO_SQMTR);
+    const sqFt = round3((perSheetFt > 0 ? perSheetFt : a * b * SQFT_TO_SQMTR) * qty);
     return { sqFt, sqMtr, sizeUnit: resolved };
   }
 

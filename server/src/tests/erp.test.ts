@@ -17,7 +17,7 @@ describe('GST & Plywood Calculation Unit Tests', () => {
     expect(calculateSqMtr(8, 4, 1, 'ft', 'Sq.Mtr.')).toBe(2.973);
   });
 
-  it('bills converted Sq.Ft. value even when dimensions are in meters (2.44x1.22 -> 32.042 sq.ft.) or feet (8x4 -> 32 sq.ft.)', () => {
+  it('bills identical whole-sheet Sq.Ft. value (32) whether entered in meters (2.44x1.22) or feet (8x4)', () => {
     const res = calculateInvoiceTotals({
       companyStateCode: '27',
       placeOfSupplyStateCode: '27',
@@ -30,7 +30,7 @@ describe('GST & Plywood Calculation Unit Tests', () => {
           sizeUnit: 'ft',
           quantity: 1,
           useSqMtr: false,
-          rate: 77,
+          rate: 240,
           gstPercent: 18,
         },
         {
@@ -41,7 +41,7 @@ describe('GST & Plywood Calculation Unit Tests', () => {
           sizeUnit: 'm',
           quantity: 1,
           useSqMtr: false,
-          rate: 77,
+          rate: 240,
           gstPercent: 18,
         },
       ],
@@ -49,11 +49,13 @@ describe('GST & Plywood Calculation Unit Tests', () => {
     expect(res.items[0].sqFt).toBe(32);
     expect(res.items[0].sqMtr).toBe(2.973);
     expect(res.items[0].billableQty).toBe(32);
-    expect(res.items[0].taxableValue).toBe(2464);
+    expect(res.items[0].taxableValue).toBe(7680);
+    expect(res.items[0].totalAmount).toBe(9062.4);
     expect(res.items[1].sqMtr).toBe(2.977);
-    expect(res.items[1].sqFt).toBe(32.044);
-    expect(res.items[1].billableQty).toBe(32.044);
-    expect(res.items[1].taxableValue).toBe(2467.39);
+    expect(res.items[1].sqFt).toBe(32);
+    expect(res.items[1].billableQty).toBe(32);
+    expect(res.items[1].taxableValue).toBe(7680);
+    expect(res.items[1].totalAmount).toBe(9062.4);
   });
 
   it('calculates intra-state CGST + SGST, multiple slabs, discounts, and rounding', () => {
@@ -84,9 +86,9 @@ describe('GST & Plywood Calculation Unit Tests', () => {
 
     expect(res.supplyType).toBe('INTRA_STATE');
     expect(res.items[0].sqMtr).toBe(29.768);
-    expect(res.items[0].sqFt).toBe(320.42);
-    expect(res.items[0].billableQty).toBe(320.42);
-    expect(res.items[0].taxableValue).toBe(24672.34);
+    expect(res.items[0].sqFt).toBe(320);
+    expect(res.items[0].billableQty).toBe(320);
+    expect(res.items[0].taxableValue).toBe(24640);
     expect(res.items[1].taxableValue).toBe(936);
     expect(res.slabBreakdown.length).toBe(2);
     expect(res.cgstTotal + res.sgstTotal).toBe(res.taxTotal);
